@@ -100,7 +100,7 @@ export class StaffAccountService {
 
   private async createInvited(actor: AuthenticatedUser, organizationId: string, role: StaffRole, fullName: string, email: string, employeeCode?: string): Promise<StaffCredentialResult> {
     let identity: { id: string };
-    try { identity = await this.supabase.invite(email, fullName); }
+    try { identity = await this.supabase.invite(email, fullName, role); }
     catch { throw new BadRequestException("The invitation could not be sent. Nothing was saved."); }
     try {
       const userId = await this.prisma.$transaction(async (tx) => {
@@ -160,7 +160,7 @@ export class StaffAccountService {
     const target = await this.target(organizationId, userId);
     this.authorize(actor, organizationId, target.role_code);
     if (target.status !== "invited" || !target.email) throw new ConflictException("Only a pending invitation can be sent again.");
-    try { await this.supabase.resendInvite(target.email, target.full_name); }
+    try { await this.supabase.resendInvite(target.email, target.full_name, target.role_code); }
     catch { throw new BadRequestException("The invitation could not be sent. Nothing was changed."); }
     await this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id,organization_id,action,target_type,target_id,details)
       VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,'account.invitation_resent','user',${userId}::uuid,jsonb_build_object('role',${target.role_code}::text))`;

@@ -100,7 +100,7 @@ describe("StaffAccountService", () => {
     const invited = await h.service.create(schoolAdmin(), ORG, { ...direct, method: "invite" });
     expect(invited.accountState).toBe("invited");
     expect(invited.temporaryPassword).toBeUndefined();
-    expect(h.supabase.invite).toHaveBeenCalledWith("ada@school.test", "Ada Teacher");
+    expect(h.supabase.invite).toHaveBeenCalledWith("ada@school.test", "Ada Teacher", "instructor");
   });
 
   it("cleans up an invitation whose application rows could not be saved", async () => {
@@ -148,7 +148,7 @@ describe("StaffAccountService", () => {
     it("re-sends the invitation of a pending account and audits it, without touching credentials", async () => {
       const h = harness({ target: pending });
       const result = await h.service.resendInvitation(schoolAdmin(), ORG, "t1");
-      expect(h.supabase.resendInvite).toHaveBeenCalledWith("p@school.test", "Pending");
+      expect(h.supabase.resendInvite).toHaveBeenCalledWith("p@school.test", "Pending", "instructor");
       expect(result.accountState).toBe("invited");
       expect(h.supabase.setStudentPassword).not.toHaveBeenCalled();
     });

@@ -110,7 +110,7 @@ export class OrganizationManagementService {
     let userId = existing[0]?.id;
     if (!userId) {
       let authUserId: string | null = null;
-      try { authUserId = (await this.supabaseAdmin.invite(email, fullName)).id; }
+      try { authUserId = (await this.supabaseAdmin.invite(email, fullName, "school_admin")).id; }
       catch (error) { const safe = classifyImportError(error); throw new BadRequestException(safe.message ?? "The administrator could not be invited."); }
       const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method) VALUES(${authUserId}::uuid,${email},${fullName},'invited','admin_created')
         ON CONFLICT (auth_user_id) DO UPDATE SET full_name=EXCLUDED.full_name RETURNING id`;
@@ -159,7 +159,7 @@ export class OrganizationManagementService {
     if (!target) throw new NotFoundException("Administrator was not found.");
     if (target.status !== "invited") throw new ConflictException("This person has already accepted the invitation.");
     if (!target.email) throw new BadRequestException("This administrator has no e-mail address to invite.");
-    await this.supabaseAdmin.resendInvite(target.email, target.full_name);
+    await this.supabaseAdmin.resendInvite(target.email, target.full_name, "school_admin");
     await this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id, organization_id, action, target_type, target_id, details)
       VALUES(${user.vistaUserId}::uuid, ${organizationId}::uuid, 'organization.administrator_invitation_reissued', 'user', ${userId}::uuid, '{}'::jsonb)`;
     return { userId, email: target.email, status: "invitation_sent" as const };
