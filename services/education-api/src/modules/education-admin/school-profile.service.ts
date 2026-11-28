@@ -86,7 +86,7 @@ export class SchoolProfileService {
     if (!target || target.role !== "instructor") throw new NotFoundException("Instructor was not found.");
     if (target.status !== "invited") throw new ConflictException("This person has already accepted the invitation.");
     if (!target.email) throw new BadRequestException("This instructor has no e-mail address to invite.");
-    await this.supabaseAdmin.resendInvite(target.email, target.full_name);
+    await this.supabaseAdmin.resendInvite(target.email, target.full_name, "instructor");
     await this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id, organization_id, action, target_type, target_id, details)
       VALUES(${user.vistaUserId}::uuid, ${organizationId}::uuid, 'member.invitation_reissued', 'user', ${userId}::uuid, jsonb_build_object('role', 'instructor'))`;
     return { userId, email: target.email, status: "invitation_sent" as const };

@@ -60,6 +60,25 @@ describeDb('real PostgreSQL Question Bank CSV/XLSX import', () => {
     expect(built?.questions.map((q) => Number(q.points))).toEqual([3, 1]);
   });
 
+  it('rolls back the whole import, including its new outcome, when a later row fails to persist', async () => {
+    const x = await school();
+    const file = csv([
+      ['FIRST-ROW', 'single_choice', 'easy', 'remember', 'First row', 'a', 'b', '', 'A', '1', 'e'],
+      ['FAIL-ROW', 'single_choice', 'easy', 'remember', 'Second row', 'a', 'b', '', 'A', '1', 'e'],
+    ]);
+    await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION public.vista_test_fail_import_question() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.code = 'FAIL-ROW' THEN RAISE EXCEPTION 'forced import persistence failure'; END IF; RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER vista_test_fail_import_question BEFORE INSERT ON public.learning_questions FOR EACH ROW EXECUTE FUNCTION public.vista_test_fail_import_question()`);
+    try {
+      const result = await bank.importCommit(admin, x.lesson.id, 'q.csv', file, { newObjective: 'Atomic outcome', publish: false, confirm: true, expectedSha256: sha(file) });
+      expect(result).toMatchObject({ created: 0, failed: 2, results: [{ rowNumber: 2, status: 'failed' }, { rowNumber: 3, status: 'failed' }] });
+      expect(await db.learning_questions.count({ where: { lesson_id: x.lesson.id } })).toBe(0);
+      expect(await db.learning_objectives.count({ where: { lesson_id: x.lesson.id } })).toBe(0);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER IF EXISTS vista_test_fail_import_question ON public.learning_questions');
+      await db.$executeRawUnsafe('DROP FUNCTION IF EXISTS public.vista_test_fail_import_question()');
+    }
+  });
+
   it('denies import to users without authoring rights in the owning school and never writes', async () => {
     const x = await school();
     const other = await createWorld(db);

@@ -8,15 +8,45 @@ describe("SupabaseAdminService", () => {
 
   it("reuses an existing auth identity without sending another invite", async () => {
     const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify({ users:[{ id:"auth-1", email:"student@example.com" }] }), { status:200 }));
-    await expect(service.invite("student@example.com", "Student One")).resolves.toMatchObject({ id:"auth-1" });
+    await expect(service.invite("student@example.com", "Student One", "instructor")).resolves.toMatchObject({ id:"auth-1" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("uses the configured redirect and classifies provider failure internally", async () => {
     const fetchMock = jest.spyOn(global, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ users:[] }), { status:200 })).mockResolvedValueOnce(new Response("raw smtp provider failure", { status:500 }));
-    await expect(service.invite("student@example.com", "Student One")).rejects.toMatchObject<Partial<ImportProvisioningError>>({ code:"ACCOUNT_INVITE_FAILED" });
+    await expect(service.invite("student@example.com", "Student One", "instructor")).rejects.toMatchObject<Partial<ImportProvisioningError>>({ code:"ACCOUNT_INVITE_FAILED" });
     expect(String(fetchMock.mock.calls[1][0])).toContain("redirect_to=https%3A%2F%2Fapp.example.com%2Flogin");
   });
+
+  it.each([["school_admin", "School Administrator"], ["instructor", "Instructor"]] as const)(
+    "sends server-derived display metadata for %s invitations",
+    async (role, label) => {
+      const fetchMock = jest.spyOn(global, "fetch")
+        .mockResolvedValueOnce(new Response(JSON.stringify({ users: [] }), { status: 200 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ id: "auth-invited" }), { status: 200 }));
+
+      await service.invite("person@example.com", "Person Name", role);
+
+      expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+        email: "person@example.com",
+        data: { full_name: "Person Name", role_display: label },
+      });
+    },
+  );
+
+  it.each([["school_admin", "School Administrator"], ["instructor", "Instructor"]] as const)(
+    "resends %s invitations with server-derived display metadata",
+    async (role, label) => {
+      const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+
+      await service.resendInvite("person@example.com", "Person Name", role);
+
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+        email: "person@example.com",
+        data: { full_name: "Person Name", role_display: label },
+      });
+    },
+  );
 
   it("creates a student identity with server-only service credentials", async () => {
     const fetchMock = jest.spyOn(global, "fetch")

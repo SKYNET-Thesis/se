@@ -3,6 +3,11 @@ import { ConfigService } from "@nestjs/config";
 import { ImportProvisioningError } from "./import-errors";
 
 type SupabaseAdminUser = { id: string; email?: string };
+export type InvitationRole = "school_admin" | "instructor";
+const INVITATION_ROLE_LABELS: Record<InvitationRole, string> = {
+  school_admin: "School Administrator",
+  instructor: "Instructor",
+};
 
 export interface SupabasePasswordSession {
   access_token: string;
@@ -158,7 +163,7 @@ export class SupabaseAdminService {
     return { id: body.id, email: body.email, lastSignInAt: body.last_sign_in_at ?? null };
   }
 
-  async invite(email: string, fullName: string): Promise<SupabaseAdminUser> {
+  async invite(email: string, fullName: string, role: InvitationRole): Promise<SupabaseAdminUser> {
     const baseUrl = this.config.get<string>("SUPABASE_URL")?.replace(/\/$/, "");
     const serviceRole = this.config.get<string>("SUPABASE_SERVICE_ROLE_KEY");
     if (!baseUrl || !serviceRole) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", "Supabase Admin configuration is incomplete.");
@@ -168,14 +173,14 @@ export class SupabaseAdminService {
     const redirectTo = this.config.get<string>("SUPABASE_INVITE_REDIRECT_URL")?.trim();
     if (redirectTo) inviteUrl.searchParams.set("redirect_to", redirectTo);
     let response: Response;
-    try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName } }) }); }
+    try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName, role_display: INVITATION_ROLE_LABELS[role] } }) }); }
     catch (error) { throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", error instanceof Error ? error.message : "Invite network failure."); }
     if (!response.ok) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", `Invite HTTP ${response.status}: ${await response.text()}`);
     return response.json() as Promise<SupabaseAdminUser>;
   }
 
   /** Sends the invitation e-mail again to a person who has not accepted it yet (the caller has verified that locally). */
-  async resendInvite(email: string, fullName: string): Promise<void> {
+  async resendInvite(email: string, fullName: string, role: InvitationRole): Promise<void> {
     const baseUrl = this.config.get<string>("SUPABASE_URL")?.replace(/\/$/, "");
     const serviceRole = this.config.get<string>("SUPABASE_SERVICE_ROLE_KEY");
     if (!baseUrl || !serviceRole) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", "Supabase Admin configuration is incomplete.");
@@ -183,7 +188,7 @@ export class SupabaseAdminService {
     const redirectTo = this.config.get<string>("SUPABASE_INVITE_REDIRECT_URL")?.trim();
     if (redirectTo) inviteUrl.searchParams.set("redirect_to", redirectTo);
     let response: Response;
-    try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName } }), signal: AbortSignal.timeout(10_000) }); }
+    try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName, role_display: INVITATION_ROLE_LABELS[role] } }), signal: AbortSignal.timeout(10_000) }); }
     catch (error) { throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", error instanceof Error ? error.message : "Invite network failure."); }
     if (!response.ok) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", `Invite HTTP ${response.status}`);
   }

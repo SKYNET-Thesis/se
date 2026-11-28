@@ -44,6 +44,19 @@ describe("OrganizationManagementService", () => {
     await expect(service.assignAdministrator(sysAdmin, "org-1", { email: "h@s.test", fullName: "Head" })).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it("assigns the School Administrator role from the server-owned invitation path", async () => {
+    invite.mockResolvedValueOnce({ id: "auth-new" });
+    queryRaw.mockResolvedValueOnce([{ id: "org-1", status: "active" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "user-new" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await service.assignAdministrator(sysAdmin, "org-1", { email: "head@school.test", fullName: "School Head" });
+
+    expect(invite).toHaveBeenCalledWith("head@school.test", "School Head", "school_admin");
+  });
+
   it("protects the last active administrator", async () => {
     queryRaw.mockResolvedValueOnce([{ id: "m-1", status: "active" }]).mockResolvedValueOnce([{ n: 0 }]);
     await expect(service.revokeAdministrator(sysAdmin, "org-1", "user-1")).rejects.toBeInstanceOf(ConflictException);
@@ -61,7 +74,7 @@ describe("OrganizationManagementService", () => {
       await expect(service.reissueAdministratorInvitation(sysAdmin, "org-1", "u")).rejects.toBeInstanceOf(ConflictException);
       queryRaw.mockResolvedValueOnce([{ email: "h@x.test", full_name: "H", status: "invited" }]);
       await expect(service.reissueAdministratorInvitation(sysAdmin, "org-1", "u")).resolves.toMatchObject({ status: "invitation_sent" });
-      expect(resendInvite).toHaveBeenCalledTimes(1);
+      expect(resendInvite).toHaveBeenCalledWith("h@x.test", "H", "school_admin");
     });
     it("never lets an operator disable themselves or a platform administrator", async () => {
       await expect(service.setAccountStatus(sysAdmin, "u-sys", "disabled")).rejects.toThrow(/own account/);
