@@ -472,8 +472,8 @@ export class EducationAdminService {
     }
     const email = row.email?.trim().toLowerCase() || null; const code = (kind === "teachers" ? row.employeeCode : row.studentCode)!.trim(); const fullName = `${row.firstName.trim()} ${row.lastName.trim()}`;
     let authUserId: string | null = null;
-    if (email) authUserId = (await this.supabaseAdmin.invite(email, fullName)).id;
-    const roleCode = "instructor"; const accountState = "invited";
+    const roleCode = "instructor" as const; const accountState = "invited";
+    if (email) authUserId = (await this.supabaseAdmin.invite(email, fullName, roleCode)).id;
     await this.prisma.$transaction(async tx => {
       const rows = await tx.$queryRaw<{ id: string }[]>`INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method) VALUES(${authUserId}::uuid,${email},${fullName},'invited','admin_created') ON CONFLICT (auth_user_id) DO UPDATE SET full_name=EXCLUDED.full_name RETURNING id`;
       const userId = rows[0]?.id; if (!userId) throw new ImportProvisioningError("ACCOUNT_PROVISIONING_FAILED", "Domain user insert returned no row.");

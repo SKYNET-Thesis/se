@@ -62,7 +62,7 @@ describe("SchoolProfileService", () => {
     it("sends the invitation again and audits it", async () => {
       queryRaw.mockResolvedValueOnce([{ email: "t@x.test", full_name: "T", status: "invited", role: "instructor", membership_status: "active" }]);
       await expect(service.reissueInstructorInvitation(admin, "org-1", "u-t")).resolves.toMatchObject({ email: "t@x.test", status: "invitation_sent" });
-      expect(resendInvite).toHaveBeenCalledWith("t@x.test", "T");
+      expect(resendInvite).toHaveBeenCalledWith("t@x.test", "T", "instructor");
       expect(executeRaw).toHaveBeenCalledTimes(1);
     });
   });
