@@ -16,11 +16,11 @@ export type ImportRowResult = { rowNumber: number; status: 'created' | 'failed';
 export class QuestionBankService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async authorOrg(user: AuthenticatedUser, organizationId: string | null): Promise<void> {
+  private async authorOrg(user: AuthenticatedUser, organizationId: string | null, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<void> {
     if (user.status !== 'active') throw new NotFoundException('Question was not found.');
     if (user.systemPermissions.includes('org.manage')) return;
     if (!organizationId) throw new NotFoundException('Question was not found.');
-    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+    const rows = await db.$queryRaw<{ id: string }[]>`
       SELECT m.id FROM public.memberships m
       JOIN public.role_permissions rp ON rp.role_id=m.role_id
       JOIN public.permissions p ON p.id=rp.permission_id
@@ -160,9 +160,9 @@ export class QuestionBankService {
   }
 
   /**
-   * Imports every valid, non-duplicate row as a DRAFT question of the lesson (publish only on request). The commit is bound to the previewed
-   * file by `expectedSha256`, re-validates the file at commit time, and is idempotent: auto-generated codes derive from the file hash and row,
-   * so repeating the same file reports its rows as duplicates instead of creating copies. Rows succeed or fail independently.
+   * Imports valid, non-duplicate rows atomically (DRAFT unless publish is requested). The commit is bound to the previewed file by
+   * `expectedSha256`, re-validates it at commit time, and is idempotent: auto-generated codes derive from the file hash and row, so repeating
+   * the same file reports its rows as duplicates. Any persistence failure rolls back every importable row and any new Learning Outcome.
    */
   async importCommit(user: AuthenticatedUser, lessonId: string, filename: string, file: Buffer, opts: { objectiveId?: string; newObjective?: string; publish: boolean; expectedSha256?: string; confirm?: boolean }) {
     await this.lessonOrg(user, lessonId); // authorization first: an unauthorized caller must be refused before any request validation is revealed
@@ -172,30 +172,96 @@ export class QuestionBankService {
     const importable = preview.items.filter((i) => i.status === 'valid');
     if (!importable.length) return { ...preview, created: 0, failed: 0, results: [] as ImportRowResult[] };
     const parsed = new Map(parseQuestionRows(readImportTable(filename, file)).map((r) => [r.rowNumber, r]));
-    const rowObjectives = new Map((await this.prisma.learning_objectives.findMany({ where: { lesson_id: lessonId }, select: { id: true, code: true } })).map((o) => [o.code.normalize('NFKC').trim().toLowerCase(), o.id]));
     let defaultObjectiveId = opts.objectiveId;
     const needsDefault = importable.some((i) => !parsed.get(i.rowNumber)!.mapping.learningObjective);
     if (needsDefault) {
       if (!defaultObjectiveId) {
         if (!opts.newObjective?.trim()) throw new BadRequestException('Choose or enter a Learning Outcome for the imported questions.');
-        defaultObjectiveId = (await this.createObjective(user, lessonId, opts.newObjective)).id;
+        if (opts.newObjective.trim().length > 500) throw new BadRequestException('Learning outcome text must be 1–500 characters.');
       } else if (!(await this.prisma.learning_objectives.count({ where: { id: defaultObjectiveId, lesson_id: lessonId } }))) throw new BadRequestException('Learning Outcome must belong to the lesson.');
     }
     const batch = preview.fileSha256.slice(0, 8).toUpperCase();
-    const results: ImportRowResult[] = [];
-    for (const item of importable) {
-      const row = parsed.get(item.rowNumber)!;
-      const objectiveId = row.mapping.learningObjective ? rowObjectives.get(row.mapping.learningObjective.normalize('NFKC').trim().toLowerCase()) : defaultObjectiveId;
-      try {
-        const audit = `import:${batch}:row${item.rowNumber}`;
-        const content = { ...(row.content as VersionContentDto), sourceReference: [row.content?.sourceReference, audit].filter(Boolean).join(' | ').slice(0, 500) };
-        const out = await this.authorLessonQuestion(user, lessonId, { code: row.code ?? `IMP-${batch}-${item.rowNumber}`, content, objectiveId, publish: opts.publish, domain: row.mapping.topic });
-        results.push({ rowNumber: item.rowNumber, status: 'created', versionId: out.versionId, points: row.points });
-      } catch (error) {
-        results.push({ rowNumber: item.rowNumber, status: 'failed', message: error instanceof Error ? error.message : 'Unknown error' });
-      }
+    try {
+      const results = await this.prisma.$transaction(async (tx) => {
+        // Serialize outcome numbering and keep the optional new outcome in the same unit of work as every imported question.
+        await tx.$queryRaw`SELECT id FROM public.learning_lessons WHERE id=${lessonId}::uuid FOR UPDATE`;
+        const lesson = await tx.learning_lessons.findUnique({ where: { id: lessonId }, include: { learning_courses: true } });
+        if (!lesson) throw new NotFoundException('Lesson was not found.');
+        await this.authorOrg(user, lesson.learning_courses.organization_id, tx);
+        await this.assertCourseWritable(lesson.course_id, tx);
+        const rowObjectives = new Map((await tx.learning_objectives.findMany({ where: { lesson_id: lessonId }, select: { id: true, code: true } })).map((o) => [o.code.normalize('NFKC').trim().toLowerCase(), o.id]));
+        let transactionDefaultObjectiveId = defaultObjectiveId;
+        if (needsDefault && !transactionDefaultObjectiveId) {
+          const text = opts.newObjective!.trim();
+          if (!text || text.length > 500) throw new BadRequestException('Learning outcome text must be 1–500 characters.');
+          const last = await tx.learning_objectives.aggregate({ where: { lesson_id: lessonId }, _max: { ordinal: true } });
+          const ordinal = (last._max.ordinal ?? 0) + 1;
+          transactionDefaultObjectiveId = (await tx.learning_objectives.create({ data: { lesson_id: lessonId, code: `LO-${ordinal}`, description: text, ordinal }, select: { id: true } })).id;
+        }
+        if (needsDefault && !(await tx.learning_objectives.count({ where: { id: transactionDefaultObjectiveId, lesson_id: lessonId } }))) throw new BadRequestException('Learning Outcome must belong to the lesson.');
+        const transactionResults: ImportRowResult[] = [];
+        for (const item of importable) {
+          const row = parsed.get(item.rowNumber)!;
+          const objectiveId = row.mapping.learningObjective ? rowObjectives.get(row.mapping.learningObjective.normalize('NFKC').trim().toLowerCase()) : transactionDefaultObjectiveId;
+          if (!objectiveId) throw new BadRequestException(`Learning Outcome for row ${item.rowNumber} does not belong to this lesson.`);
+          const audit = `import:${batch}:row${item.rowNumber}`;
+          const content = { ...(row.content as VersionContentDto), sourceReference: [row.content?.sourceReference, audit].filter(Boolean).join(' | ').slice(0, 500) };
+          const out = await this.authorLessonQuestionInTransaction(tx, user, lesson, { code: row.code ?? `IMP-${batch}-${item.rowNumber}`, content, objectiveId, publish: opts.publish, domain: row.mapping.topic });
+          transactionResults.push({ rowNumber: item.rowNumber, status: 'created', versionId: out.versionId, points: row.points });
+        }
+        return transactionResults;
+      }, { timeout: 30_000 });
+      return { ...preview, created: results.length, failed: 0, results };
+    } catch (error) {
+      // No row has committed when any persistence step fails. Preserve the row report shape and mark the entire batch failed.
+      const message = error instanceof Error ? error.message : 'Import transaction failed.';
+      const results: ImportRowResult[] = importable.map((item) => ({ rowNumber: item.rowNumber, status: 'failed', message, points: item.points }));
+      return { ...preview, created: 0, failed: results.length, results };
     }
-    return { ...preview, created: results.filter((r) => r.status === 'created').length, failed: results.filter((r) => r.status === 'failed').length, results };
+  }
+
+  private async authorLessonQuestionInTransaction(
+    tx: Prisma.TransactionClient,
+    user: AuthenticatedUser,
+    lesson: { id: string; course_id: string; learning_courses: { organization_id: string | null } },
+    input: { code?: string; content: VersionContentDto; objectiveId: string; publish: boolean; domain?: string },
+  ) {
+    await this.assertCourseWritable(lesson.course_id, tx);
+    this.validateContent(input.content, input.publish);
+    try {
+      const question = await tx.learning_questions.create({ data: {
+        organization_id: lesson.learning_courses.organization_id as never,
+        code: input.code?.trim() || `Q-${Date.now().toString(36).toUpperCase()}`,
+        course_id: lesson.course_id,
+        lesson_id: lesson.id,
+        domain: input.domain?.trim() || null,
+        created_by: user.vistaUserId,
+      } });
+      const version = await tx.learning_question_versions.create({ data: {
+        question_id: question.id,
+        version_number: 1,
+        type: input.content.type,
+        difficulty: input.content.difficulty,
+        cognitive_level: input.content.cognitiveLevel,
+        stem: input.content.stem.trim(),
+        options: input.content.options as unknown as Prisma.InputJsonValue,
+        answer_key: input.content.answerKey,
+        explanation: input.content.explanation?.trim() || null,
+        source_reference: input.content.sourceReference?.trim() || null,
+        authored_by: user.vistaUserId,
+      } });
+      await tx.learning_question_version_objectives.createMany({ data: [{ question_version_id: version.id, objective_id: input.objectiveId }] });
+      if (input.publish) {
+        await tx.learning_question_versions.update({ where: { id: version.id }, data: { status: 'in_review', updated_at: new Date() } });
+        const objectiveCount = await tx.learning_question_version_objectives.count({ where: { question_version_id: version.id } });
+        if (!objectiveCount) throw new BadRequestException('At least one Learning Outcome is required before publishing.');
+        await tx.learning_question_versions.update({ where: { id: version.id }, data: { status: 'published', reviewed_by: user.vistaUserId, published_by: user.vistaUserId, updated_at: new Date() } });
+      }
+      return { questionId: question.id, versionId: version.id, status: input.publish ? 'published' : 'draft' };
+    } catch (error) {
+      if (this.unique(error)) throw new ConflictException('Question code already exists in this organization.');
+      throw error;
+    }
   }
 
   private async lessonOrg(user: AuthenticatedUser, lessonId: string) {
