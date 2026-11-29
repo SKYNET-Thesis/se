@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Apple, Check, Copy, Laptop, MonitorDown, Terminal } from 'lucide-react';
+import { Apple, Laptop, MonitorDown, Terminal } from 'lucide-react';
 import { desktopRelease, detectDesktopArchitecture, detectDesktopOS, isSafePublicDownloadUrl, type DesktopArchitecture, type DesktopOS } from '../data/desktop-release';
 
 const PLATFORMS: Array<{ id: Exclude<DesktopOS, 'unknown'>; label: string; Icon: typeof Apple }> = [
@@ -28,7 +28,6 @@ export function DownloadPage() {
   const [selectedOS, setSelectedOS] = useState<DesktopOS>(initial.os);
   const [architecture, setArchitecture] = useState<DesktopArchitecture>(initial.architecture);
   const [manuallySelected, setManuallySelected] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -45,17 +44,6 @@ export function DownloadPage() {
   }, [manuallySelected]);
 
   const candidates = desktopRelease.artifacts.filter((artifact) => artifact.os === selectedOS);
-  const copyInstallerCommand = async () => {
-    if (!desktopRelease.installerCommandVerified) return;
-    try {
-      await navigator.clipboard.writeText(desktopRelease.proposedInstallerCommand);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <main className="min-h-screen bg-white text-[#141519]">
       <div className="mx-auto max-w-[1440px] px-5 pb-20 pt-10 sm:px-8 lg:px-16 lg:pt-16">
@@ -141,18 +129,6 @@ export function DownloadPage() {
           <p className="mt-2 text-[15px] leading-6 text-[#475467]">{selectedOS === 'unknown' ? 'Choose an operating system to view verified requirements.' : desktopRelease.minimumRequirements[selectedOS]}</p>
         </section>
 
-        {selectedOS === 'linux' && <section aria-labelledby="quick-install-title" className="pt-9">
-          <h2 id="quick-install-title" className="text-[30px] font-medium tracking-[-0.025em]">VISTA Quick Install</h2>
-          <p className="mt-3 max-w-[72ch] text-[15px] leading-6 text-[#475467]">Install VISTA Lab Station directly from your terminal. The installer checks your system and guides you through each optional setup step.</p>
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-[#E1E1E4] bg-[#F6F6F8] px-4 py-4 sm:px-5">
-            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm text-[#475467]">{desktopRelease.proposedInstallerCommand}</code>
-            <button type="button" aria-label="Copy installer command" disabled={!desktopRelease.installerCommandVerified} onClick={() => void copyInstallerCommand()} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-[#D5D5D9] px-3 text-sm font-medium text-[#595b62] disabled:cursor-not-allowed disabled:opacity-60">
-              {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <p className="mt-3 text-sm text-[#667085]">Not published: the HTTPS endpoint and installer source are not verified yet. Do not run this command until release approval.</p>
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#667085]"><span>Installer source is not publicly available yet.</span></div>
-        </section>}
       </div>
     </main>
   );
