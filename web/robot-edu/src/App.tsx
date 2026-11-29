@@ -54,6 +54,7 @@ import { SchoolQueryProvider } from './queries/SchoolQueryProvider';
 import { StudentAssignmentDetail } from './pages/StudentAssignmentDetail';
 import { StudentAssignments } from './pages/StudentAssignments';
 import { TeacherSubmissionReview } from './pages/teacher/TeacherSubmissionReview';
+import { DownloadPage } from './pages/DownloadPage';
 
 import { SchoolCourses } from './pages/school/SchoolCourses';
 import { SchoolOfferings } from './pages/school/SchoolOfferings';
@@ -70,6 +71,7 @@ export function App() {
             <ProgramsProvider>
               <RoutedErrorBoundary><Routes>
                 <Route path="login" element={<Login />} />
+                <Route path="download" element={<DownloadPage />} />
                 <Route path="forgot-password" element={<ForgotPassword />} />
                 <Route path="reset-password" element={<ResetPassword />} />
                 <Route path="accept-invitation" element={<AcceptInvitation />} />
