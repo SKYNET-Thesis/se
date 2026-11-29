@@ -93,15 +93,13 @@ describe('DownloadPage', () => {
     expect(container.textContent).toContain('Choose an operating system');
   });
 
-  it('shows only the proposed installer command without enabling an unverified URL or copy action', async () => {
+  it('does not show an installer command until its endpoint and installer source are verified', async () => {
     await render();
     act(() => container.querySelector<HTMLButtonElement>('[data-platform="linux"]')?.click());
-    expect(container.textContent).toContain('VISTA Quick Install');
-    expect(container.textContent).toContain('curl -fsSL https://skynex.best/install.sh | bash');
-    expect(container.querySelector('button[aria-label="Copy installer command"]')?.hasAttribute('disabled')).toBe(true);
+    expect(container.textContent).not.toContain('VISTA Quick Install');
+    expect(container.textContent).not.toContain('curl -fsSL');
+    expect(container.querySelector('button[aria-label="Copy installer command"]')).toBeNull();
     expect(container.querySelector('a[href*="install-linux.sh"]')).toBeNull();
-    expect(container.textContent).toContain('Not published');
-    expect(container.textContent).toContain('Installer source is not publicly available yet.');
   });
 
   it('does not show a Linux command while Windows or macOS is selected', async () => {

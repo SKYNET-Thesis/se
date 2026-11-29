@@ -14,8 +14,6 @@ export const desktopRelease = {
   releaseDate: '2026-11-29',
   status: 'release-candidate-not-publicly-approved',
   previousReleasesUrl: 'https://github.com/leduc121/vista_lab/releases',
-  proposedInstallerCommand: 'curl -fsSL https://skynex.best/install.sh | bash',
-  installerCommandVerified: false,
   artifacts: [
     { os: 'linux', architecture: 'x64', packageType: 'AppImage', artifactUrl: null, sizeBytes: 199606972, sha256: '170670d517ffb72ff3da915bb35032309a7ac6039395bc4cf14c288913d6dfb1', availability: 'release-candidate' },
     { os: 'linux', architecture: 'x64', packageType: 'DEB', artifactUrl: null, sizeBytes: 148159408, sha256: '2355c39fc3971855f9e78c1dc896240ab3e0782e652664822255246a94e6dea2', availability: 'release-candidate' },
