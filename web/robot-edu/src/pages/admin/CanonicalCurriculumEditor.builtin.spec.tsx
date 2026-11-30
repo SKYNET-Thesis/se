@@ -93,4 +93,17 @@ describe('Course Builder with the built-in Course 1 content', () => {
     await act(async () => { actions.current?.openPreview(); });
     await waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Meet Your Robot'));
   });
+
+  it('does not offer to reorder the modules of the built-in course, whose content follows their order', async () => {
+    await render();
+    await click(/Structure & Publishing/, '[role="tab"]');
+    const move = await waitFor(() => {
+      const found = container.querySelector('button[aria-label="Move Meet Your Robot down"]') as HTMLButtonElement | null;
+      if (!found) throw new Error('module row not rendered');
+      return found;
+    });
+    expect(move.disabled).toBe(true);
+    const edit = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Edit') as HTMLButtonElement;
+    expect(edit.disabled).toBe(false);
+  });
 });

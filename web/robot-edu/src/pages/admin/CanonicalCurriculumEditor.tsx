@@ -870,7 +870,7 @@ export function CanonicalCurriculumEditor({
                   key={x.id}
                   value={x}
                   as="div"
-                  dragListener={!isArchived}
+                  dragListener={!isArchived && !builtIn}
                   onDragStart={handleLessonDragStart}
                   onDragEnd={handleLessonDragEnd}
                   whileDrag={{ scale: 1.01, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20 }}
@@ -879,6 +879,7 @@ export function CanonicalCurriculumEditor({
                     active={lessonId === x.id}
                     label={x.title}
                     disabled={isArchived}
+                    orderLocked={builtIn}
                     onSelect={() => {
                       setLessonId(x.id);
                       setSectionId(undefined);
@@ -1284,6 +1285,7 @@ function Row({
   onDown,
   active,
   disabled,
+  orderLocked,
   badge,
   statusAction,
 }: {
@@ -1294,6 +1296,8 @@ function Row({
   onDown: () => void;
   active?: boolean;
   disabled?: boolean;
+  /** The position cannot change (built-in course), while the item itself stays editable. */
+  orderLocked?: boolean;
   badge?: ReactNode;
   statusAction?: {
     label: string;
@@ -1313,9 +1317,9 @@ function Row({
       <div className="flex items-center justify-between gap-2 mb-1">
         <div
           className={`cursor-grab active:cursor-grabbing text-ink-subtle hover:text-ink p-1 touch-none select-none ${
-            disabled ? 'cursor-not-allowed opacity-40' : ''
+            disabled || orderLocked ? 'cursor-not-allowed opacity-40' : ''
           }`}
-          title="Drag to reorder"
+          title={orderLocked ? 'The order of built-in modules is fixed' : 'Drag to reorder'}
           aria-hidden="true"
         >
           <GripVerticalIcon className="h-4 w-4 shrink-0" />
@@ -1351,7 +1355,7 @@ function Row({
             size="sm"
             variant="ghost"
             onClick={onUp}
-            disabled={disabled}
+            disabled={disabled || orderLocked}
             title="Move item up"
           >
             ↑
@@ -1361,7 +1365,7 @@ function Row({
             size="sm"
             variant="ghost"
             onClick={onDown}
-            disabled={disabled}
+            disabled={disabled || orderLocked}
             title="Move item down"
           >
             ↓

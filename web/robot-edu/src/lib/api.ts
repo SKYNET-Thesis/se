@@ -608,6 +608,7 @@ export const educationAdminApi = {
   createCourseOffering: (organizationId:string, token:string, body:{courseId:string;code:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings`,token,'POST',body),
   updateCourseOffering: (organizationId:string, offeringId:string, token:string, body:{code?:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}`,token,'PATCH',body),
   activateCourseOffering: (organizationId:string, offeringId:string, token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}/activate`,token,'POST'),
+  existingStudentCodes: (organizationId:string,token:string,codes:string[]) => apiRequest<{ existing: string[] }>(`/education-admin/organizations/${organizationId}/user-imports/existing-student-codes`,token,'POST',{ codes }),
   importUsers: (organizationId:string,token:string,body:ApiRecord) => apiRequest<ApiSchoolImportResult>(`/education-admin/organizations/${organizationId}/user-imports`,token,'POST',body),
   issueStudentPasswordRecovery: (organizationId:string,studentId:string,token:string) => apiRequest<ApiStudentPasswordRecoveryCode>(`/education-admin/organizations/${organizationId}/students/${studentId}/password-recovery`,token,'POST'),
   reissueStudentTemporaryPassword: (organizationId:string,studentId:string,token:string) => apiRequest<{studentId:string;temporaryPassword:string;temporaryPasswordExpiresAt:string;schoolCode?:string|null}>(`/education-admin/organizations/${organizationId}/students/${studentId}/temporary-password/reissue`,token,'POST',{confirm:true}),
@@ -773,7 +774,12 @@ async function postQuestionFile<T>(path: string, token: string, file: File, fiel
   if (!response.ok) { const payload = await response.json().catch(() => null) as { message?: string | string[] } | null; throw new ApiError(response.status, [payload?.message ?? `Import failed (${response.status}).`].flat().join(' ')); }
   return response.json() as Promise<T>;
 }
+export interface UnpublishedQuestion { versionId: string; questionId: string; code: string; type: string; status: 'draft' | 'in_review'; stem: string; options: Array<{ id: string; text: string }>; answerKey: string[]; explanation: string | null; objectiveCodes: string[] }
+
 export const quizAuthoringApi = {
+  unpublished: (lessonId: string, token: string) => apiGet<UnpublishedQuestion[]>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/unpublished`, token),
+  submitReview: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/review`, token, 'POST', {}),
+  publishVersion: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/publish`, token, 'POST', {}),
   importPreview: (lessonId: string, token: string, file: File) => postQuestionFile<QuestionImportPreview>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import/preview`, token, file),
   importCommit: (lessonId: string, token: string, file: File, fields: { objectiveId?: string; newObjective?: string; expectedSha256?: string; confirm?: string; publish?: string }) => postQuestionFile<QuestionImportResult>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import`, token, file, fields as Record<string, string>),
   downloadTemplate: async (token: string, format: 'csv' | 'xlsx') => {

@@ -12,7 +12,7 @@ import { ParseImportFileDto } from "./dto/parse-import-file.dto";
 import { AllocateClassroomRobotDto } from "./dto/allocate-classroom-robot.dto";
 import { UpsertClassroomMemberDto } from "./dto/upsert-classroom-member.dto";
 import { AssignClassroomOfferingDto } from "./dto/assign-classroom-offering.dto";
-import { ImportSchoolUsersDto } from "./dto/import-school-users.dto";
+import { ExistingStudentCodesDto, ImportSchoolUsersDto } from "./dto/import-school-users.dto";
 import { MemberCandidateQueryDto, SchoolPeopleQueryDto } from "./dto/school-admin-query.dto";
 import { EducationAdminService } from "./education-admin.service";
 import { SchoolAdminQueryService } from "./school-admin-query.service";
@@ -61,6 +61,8 @@ export class EducationAdminController {
   @Post('organizations/:organizationId/course-offerings') createCourseOffering(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) organizationId: string, @Body() dto: CreateCourseOfferingDto) { return this.educationAdmin.createCourseOffering(user, organizationId, dto); }
   @Patch('organizations/:organizationId/course-offerings/:offeringId') updateCourseOffering(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) organizationId: string, @Param('offeringId', ParseUUIDPipe) offeringId: string, @Body() dto: UpdateCourseOfferingDto) { return this.educationAdmin.updateCourseOffering(user, organizationId, offeringId, dto); }
   @Post('organizations/:organizationId/course-offerings/:offeringId/activate') activateCourseOffering(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) organizationId: string, @Param('offeringId', ParseUUIDPipe) offeringId: string) { return this.educationAdmin.activateCourseOffering(user, organizationId, offeringId); }
+  /** Read-only (POST only because the list can be long). */
+  @Post("organizations/:organizationId/user-imports/existing-student-codes") existingStudentCodes(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) organizationId: string, @Body() dto: ExistingStudentCodesDto) { return this.educationAdmin.existingStudentCodes(user, organizationId, dto.codes); }
   @Header("Cache-Control", "no-store, private") @Header("Pragma", "no-cache") @Post("organizations/:organizationId/user-imports") importUsers(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) organizationId: string, @Body() dto: ImportSchoolUsersDto) { return this.educationAdmin.importUsers(user, organizationId, dto); }
   @Header("Cache-Control", "no-store, private") @Header("Pragma", "no-cache") @Post("organizations/:organizationId/students/:studentId/temporary-password/reissue") reissueStudentTemporaryPassword(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) organizationId: string, @Param("studentId", ParseUUIDPipe) studentId: string, @Body() dto: ReissueStudentTemporaryPasswordDto) { return this.educationAdmin.reissueStudentTemporaryPassword(user, organizationId, studentId, dto.confirm); }
   @Header("Cache-Control", "no-store, private") @Header("Pragma", "no-cache") @Post("organizations/:organizationId/students/:studentId/password-recovery") issueStudentPasswordRecovery(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) organizationId: string, @Param("studentId", ParseUUIDPipe) studentId: string) { return this.educationAdmin.issueStudentPasswordRecovery(user, organizationId, studentId); }

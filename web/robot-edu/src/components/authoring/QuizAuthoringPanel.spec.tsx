@@ -7,6 +7,7 @@ import { QuizAuthoringPanel } from './QuizAuthoringPanel';
 
 const api = vi.hoisted(() => ({
   questions: vi.fn(), assignment: vi.fn(), preview: vi.fn(), createAssignment: vi.fn(), updateAssignment: vi.fn(), addQuestion: vi.fn(), removeQuestion: vi.fn(), reorderQuestions: vi.fn(),
+  unpublished: vi.fn(async () => []), submitReview: vi.fn(), publishVersion: vi.fn(),
 }));
 vi.mock('../../lib/api', () => ({ quizAuthoringApi: api }));
 const assignment = { id: 'as-1', title: 'Safety quiz', instructions: 'Read carefully.', constraints: { kind: 'knowledge_check', passPercent: 80 }, questions: [] };

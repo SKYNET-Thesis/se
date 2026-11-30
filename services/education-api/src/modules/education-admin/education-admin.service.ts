@@ -385,6 +385,18 @@ export class EducationAdminService {
     return { rows: table.length - 1, csv: table.map((row) => row.map(quote).join(",")).join("\n") + "\n" };
   }
 
+  /**
+   * Read-only help for the import preview: which of these student codes the school already has. Same matching and the
+   * same authorization as the import itself, so the preview cannot report "Ready" for a student the import leaves unchanged.
+   */
+  async existingStudentCodes(user: AuthenticatedUser, organizationId: string, codes: string[]) {
+    await this.assertOrganizationPermission(user, organizationId, "education.members.provision");
+    const requested = [...new Set(codes.map((code) => code.trim().toLowerCase()).filter(Boolean))];
+    if (!requested.length) return { existing: [] as string[] };
+    const rows = await this.prisma.$queryRaw<Array<{ code: string }>>`SELECT lower(student_code) AS code FROM public.education_school_user_profiles WHERE organization_id=${organizationId}::uuid AND person_type='student' AND student_code IS NOT NULL AND lower(student_code)=ANY(${requested}::text[])`;
+    return { existing: rows.map((row) => row.code) };
+  }
+
   async importUsers(user: AuthenticatedUser, organizationId: string, dto: ImportSchoolUsersDto) {
     await this.assertOrganizationPermission(user, organizationId, "education.members.provision");
     const seenEmails = new Set<string>(); const seenCodes = new Set<string>();

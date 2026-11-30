@@ -13,7 +13,7 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
 
 const requiredTitle = (value: string, label: string): string => {
   const title = value.trim();
@@ -190,6 +190,7 @@ export class LearningService {
     const course = await this.authorCourse(user, courseId);
     if (course.status === 'archived') throw new ConflictException('An archived course cannot change curriculum.');
     await assertCurriculumMutable(this.prisma, courseId, 'Reordering lessons');
+    await assertLessonOrderMutable(this.prisma, courseId);
     const current = await this.prisma.learning_lessons.findMany({ where: { course_id: courseId }, select: { id: true } });
     if (current.length !== orderedIds.length || !current.every(l => orderedIds.includes(l.id))) throw new BadRequestException('Reorder must include every lesson exactly once.');
     return this.prisma.$transaction(async tx => {

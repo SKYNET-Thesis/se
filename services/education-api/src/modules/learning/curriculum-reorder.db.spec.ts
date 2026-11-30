@@ -40,6 +40,13 @@ describeDb('real PostgreSQL curriculum reordering', () => {
     return (await db.learning_activities.findMany({ where: { section_id: id }, orderBy: { ordinal: 'asc' }, select: { id: true } })).map((row) => row.id);
   }
 
+  it('refuses to reorder the modules of the built-in course and leaves their order unchanged', async () => {
+    const x = await fixture();
+    await db.learning_lessons.update({ where: { id: x.lessons[0].id }, data: { content: { courseOverview: { label: 'Course 1' } } } });
+    await expect(learning.reorderCourseLessons(administrator as never, x.course.id, [...x.lessons].reverse().map((row) => row.id))).rejects.toBeInstanceOf(ConflictException);
+    await expect(ordinals('course', x.course.id)).resolves.toEqual(x.lessons.map((row) => row.id));
+  });
+
   it('persists successful lesson, section, and activity reorders', async () => {
     const x = await fixture();
     await learning.reorderCourseLessons(administrator as never, x.course.id, [...x.lessons].reverse().map((row) => row.id));

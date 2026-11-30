@@ -29,6 +29,8 @@ export class QuestionBankController {
     return this.bank.quizAuthoringQuestions(user, lessonId, search, type, page, pageSize);
   }
 
+  @Get('quiz-authoring/lessons/:lessonId/unpublished') unpublished(@CurrentUser() user: AuthenticatedUser, @Param('lessonId', ParseUUIDPipe) lessonId: string) { return this.bank.unpublishedForLesson(user, lessonId); }
+
   @Get('quiz-authoring/import-template') importTemplate(@Query('format') format = 'csv', @Res({ passthrough: true }) res: { set(h: Record<string, string>): void }) {
     if (format !== 'csv' && format !== 'xlsx') throw new BadRequestException('Template format must be csv or xlsx.');
     res.set({ 'Content-Disposition': `attachment; filename="question-bank-template.${format}"`, 'Content-Type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

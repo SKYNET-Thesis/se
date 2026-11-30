@@ -9,7 +9,7 @@ import { useRole } from '../../contexts/RoleContext';
 import { educationAdminApi, type ApiSchoolImportResult } from '../../lib/api';
 import { importInvalidations } from '../../queries/schoolAdminQueries';
 import { importResultView } from '../../utils/importResult';
-import { filterImportRows, importSummary, parseSchoolCsv, rowStatus, template, type ImportKind, type ImportRow, type ImportStatus } from '../../utils/schoolImport';
+import { filterImportRows, importSummary, markExistingStudents, parseSchoolCsv, rowStatus, template, type ImportKind, type ImportRow, type ImportStatus } from '../../utils/schoolImport';
 
 const PAGE_SIZE = 10;
 const dash = (value?: string) => value || '—';
@@ -31,6 +31,9 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
   const [copyError, setCopyError] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [codeCheckFailed, setCodeCheckFailed] = useState(false);
+  // Only the latest chosen file may update the preview.
+  const uploadSequence = useRef(0);
   const summary = useMemo(() => importSummary(rows), [rows]);
   const filteredRows = useMemo(() => filterImportRows(rows, filter, query), [rows, filter, query]);
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
@@ -43,15 +46,26 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
     setCopySuccess(null);
   }, [reviewOpen]);
   const resetReviewControls = () => { setFilter('All'); setQuery(''); setPage(1); };
-  const switchKind = (next: ImportKind) => { setKind(next); setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); };
-  const chooseAnother = () => { setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); if (fileRef.current) fileRef.current.value = ''; };
+  const switchKind = (next: ImportKind) => { uploadSequence.current++; setCodeCheckFailed(false); setKind(next); setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); };
+  const chooseAnother = () => { uploadSequence.current++; setCodeCheckFailed(false); setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); if (fileRef.current) fileRef.current.value = ''; };
   const upload = async (file: File) => {
+    // Taken before any await, so the file chosen last wins however long reading or checking takes.
+    const sequence = ++uploadSequence.current;
+    setCodeCheckFailed(false);
     setFileName(file.name); setResult(null); setProvisionError(null); resetReviewControls();
     try {
       // .xlsx is read on the server (bounded reader, no formulas); .csv is read locally. Both end up in the same review and validation.
       const text = file.name.toLowerCase().endsWith('.xlsx') ? (await educationAdminApi.parseImportFile(organizationId, token, file)).csv : await file.text();
-      setRows(parseSchoolCsv(kind, text));
-    } catch (error) { setRows([{ row: 1, firstName: '', lastName: '', fullName: '', email: '', errors: [error instanceof Error ? error.message : 'The file could not be read.'] }]); }
+      if (sequence !== uploadSequence.current) return;
+      let parsed = parseSchoolCsv(kind, text);
+      const codes = kind === 'students' ? parsed.filter(row => row.errors.length === 0 && row.studentCode).map(row => row.studentCode!) : [];
+      if (codes.length && organizationId) {
+        try { parsed = markExistingStudents(parsed, (await educationAdminApi.existingStudentCodes(organizationId, token, codes)).existing); }
+        catch { if (sequence === uploadSequence.current) setCodeCheckFailed(true); }
+        if (sequence !== uploadSequence.current) return;
+      }
+      setRows(parsed);
+    } catch (error) { if (sequence !== uploadSequence.current) return; setRows([{ row: 1, firstName: '', lastName: '', fullName: '', email: '', errors: [error instanceof Error ? error.message : 'The file could not be read.'] }]); }
     setReviewOpen(true);
   };
   const download = () => { const link = document.createElement('a'); const url = URL.createObjectURL(new Blob([template(kind)], { type: 'text/csv' })); link.href = url; link.download = `vista-${kind}-template.csv`; link.click(); URL.revokeObjectURL(url); };
@@ -100,6 +114,7 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
     </section>
     <Dialog open={reviewOpen} onClose={() => setReviewOpen(false)} size="xl" title={`Review ${noun} import`} description={<><span>Review and validate {summary.Records} {noun} records before importing them.</span><span className="mt-1 block text-xs">{fileName}</span></>} footer={result && resultView ? resultView.tone === 'failed' ? <><Button variant="secondary" onClick={retryFailed}>Try again</Button><Button onClick={() => setReviewOpen(false)}>Close</Button></> : <><p className="mr-auto self-center text-xs text-ink-muted">{resultView.persistence ? 'All records were saved successfully.' : 'Some records were saved successfully.'}</p>{result.failed > 0 && <Button variant="secondary" onClick={retryFailed}>Retry failed</Button>}<Button variant="secondary" onClick={() => navigate('/school/users')}>View users</Button><Button onClick={() => setReviewOpen(false)}>Done</Button></> : <><p className="mr-auto self-center text-xs text-ink-muted">Ready means the row passed validation. No account has been created yet.</p><Button variant="secondary" onClick={() => setReviewOpen(false)}>Cancel</Button>{summary.Ready > 0 && summary.Ready !== rows.length ? <Button variant="secondary" onClick={() => { const skipped = rows.length - summary.Ready; if (window.confirm(`Import only the ${summary.Ready} ready record(s)? ${skipped} record(s) with problems will be skipped and no account will be created for them.`)) void submitImport(rows.filter(row => rowStatus(row) === 'Ready')); }} loading={provisioning} disabled={!organizationId}>Import {summary.Ready} ready only</Button> : null}<Button onClick={() => void submitImport()} loading={provisioning} disabled={!organizationId || rows.length === 0 || summary.Ready !== rows.length}>Confirm import</Button></>}>
       <div className="space-y-5">
+        {codeCheckFailed && <p role="alert" className="rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">Student codes could not be checked against the school. Existing students may show as Ready; the import leaves them unchanged.</p>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Metric label="Records" value={summary.Records} /><Metric label="Ready" value={summary.Ready} tone="text-ok" /><Metric label="Duplicate" value={summary.Duplicate} tone="text-warn" /><Metric label="Needs review" value={summary['Needs review']} tone="text-danger" /></div>
         <div className="flex flex-col justify-between gap-3 border-y border-line py-3 lg:flex-row lg:items-center">
           <div className="flex flex-wrap gap-1" aria-label="Import row filters">{(['All', 'Ready', 'Duplicate', 'Needs review'] as const).map(item => <button key={item} type="button" onClick={() => updateFilter(item)} className={filter === item ? 'rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white' : 'rounded-md px-3 py-1.5 text-sm text-ink-muted hover:bg-sunken'}>{item} {item === 'All' ? summary.Records : summary[item]}</button>)}</div>
