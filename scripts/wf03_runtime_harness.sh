@@ -17,6 +17,8 @@ esac
 [ -f "$FIX" ] && [ -f "$ENV_FILE" ] || { echo "run scripts/local_integration_stack.sh up first" >&2; exit 1; }
 for port in 8015 8016; do ss -ltn | grep -q "127.0.0.1:$port " && { echo "port $port already in use (run '$0 down')" >&2; exit 1; }; done
 mkdir -p "$RUN"
+# wf03-safety-long-run restarts R1 from this path during its disconnect-recovery step
+cp services/robot-runtime/config/runtime.fake-follower.example.json /tmp/r1-local.json
 ROBOT_ID=$(python3 -c "import json;print(json.load(open('$FIX'))['robotId'])")
 VISTA_CHECKIK_MODE=fake_follower VISTA_CHECKIK_ADAPTER_TOKEN=$ADAPTER_TOKEN nohup python3 web/checkIk/wf03_command_adapter.py --port 8016 >"$RUN/adapter.log" 2>&1 & echo $! >"$RUN/adapter.pid"
 VISTA_RUNTIME_TOKEN=$TOKEN VISTA_CHECKIK_ADAPTER_TOKEN=$ADAPTER_TOKEN nohup python3 services/robot-runtime/src/server.py --config services/robot-runtime/config/runtime.fake-follower.example.json >"$RUN/r1.log" 2>&1 & echo $! >"$RUN/r1.pid"
