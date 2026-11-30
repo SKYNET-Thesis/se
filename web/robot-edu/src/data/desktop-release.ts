@@ -21,7 +21,7 @@ export const desktopRelease = {
     { os: 'linux', architecture: 'arm64', packageType: 'AppImage', artifactUrl: null, availability: 'unavailable' },
     { os: 'macos', architecture: 'arm64', packageType: 'DMG', artifactUrl: null, availability: 'unavailable' },
     { os: 'macos', architecture: 'x64', packageType: 'DMG', artifactUrl: null, availability: 'unavailable' },
-  ],
+  ] as readonly DesktopArtifact[],
   minimumRequirements: {
     linux: 'Linux x86_64; the DEB declares and installs its runtime libraries. Minimum OS version, RAM, and storage are not verified on a clean system.',
     windows: 'Windows x64; no verified installer is available. Minimum Windows version, RAM, and storage are unknown.',
