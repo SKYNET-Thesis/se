@@ -489,7 +489,7 @@ export class LearningService {
 
   async myLearning(user: AuthenticatedUser) {
     return this.prisma.$queryRaw`
-      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,l.id AS lesson_id,l.title AS lesson_title,
+      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,a.constraints,a.assignment_type,l.id AS lesson_id,l.title AS lesson_title,
         a.challenge_id,ch.title AS challenge_title,
         c.id AS classroom_id,c.name AS classroom_name,co.title AS course_title,
         COALESCE(ca.due_at, a.due_at) AS due_at,
@@ -565,7 +565,7 @@ export class LearningService {
     const classroomId = rows[0].classroom_id;
     await this.classroom(user, classroomId);
     const canManage = await this.scope.canManageClassroom(user, classroomId);
-    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR ca.status='published')`;
+    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR (ca.status='published' AND EXISTS (SELECT 1 FROM public.learning_enrollments e JOIN public.learning_classroom_members cm ON cm.classroom_id=e.classroom_id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' JOIN public.learning_classrooms c ON c.id=e.classroom_id AND c.organization_id=m.organization_id WHERE e.classroom_id=ca.classroom_id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')))`;
     if (!assignment[0]) throw new NotFoundException("Assignment was not found.");
     return assignment[0];
   }

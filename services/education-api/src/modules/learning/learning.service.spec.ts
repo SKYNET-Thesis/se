@@ -46,6 +46,9 @@ describe("LearningService assignment delivery", () => {
     expect(sql).toContain('learning_rubric_criteria');
     expect(sql).toContain('AS rubric');
     expect(sql).toContain("ca.status='published'");
+    expect(sql).toContain('learning_enrollments');
+    expect(sql).toContain("e.learner_user_id=?::uuid");
+    expect(sql).toContain("e.status='active'");
     classroomSpy.mockRestore();
   });
 

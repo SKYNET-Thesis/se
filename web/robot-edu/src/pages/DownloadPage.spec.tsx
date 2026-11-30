@@ -71,6 +71,17 @@ describe('DownloadPage', () => {
     expect(container.textContent).toContain('Coming soon');
   });
 
+  it('returns to only the assigned Lab after visiting Download', async () => {
+    const id = '7fef64a0-04be-44fb-9fa2-c42cf949f865';
+    window.history.replaceState({}, '', `/download?returnTo=${encodeURIComponent(`/my-learning/${id}`)}`);
+    await render();
+    expect(container.querySelector('header a[href*="my-learning"]')?.getAttribute('href')).toBe(`/my-learning/${id}`);
+    window.history.replaceState({}, '', '/download?returnTo=https%3A%2F%2Fevil.test');
+    await render();
+    expect(container.querySelector('header a[href="/"]')).not.toBeNull();
+    window.history.replaceState({}, '', '/');
+  });
+
   it('selects desktop OS after mount and preserves manual selection', async () => {
     vi.stubGlobal('navigator', {
       userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',

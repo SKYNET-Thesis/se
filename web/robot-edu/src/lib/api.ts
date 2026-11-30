@@ -293,6 +293,8 @@ export interface ApiRobotResource { id: string; name: string; serialNo: string; 
 export interface ApiTeachingClassroom extends ApiClassroom { code: string; status: string; organization_name: string; student_count: number; /** Active students with an active enrollment in this classroom (what students can actually receive). Absent on older APIs. */ enrolled_student_count?: number; assignment_count: number; }
 export interface ApiMyLearning {
   classroom_assignment_id: string;
+  constraints?: unknown;
+  assignment_type?: string | null;
   title: string;
   instructions?: string | null;
   lesson_id: string;
