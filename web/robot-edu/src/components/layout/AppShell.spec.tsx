@@ -60,6 +60,7 @@ describe('AppShell focused learning navigation', () => {
     expect(persistentSidebar?.className).not.toContain('w-[240px]');
     expect(persistentSidebar?.className).not.toContain('lg:flex');
     expect(container.querySelector('button[aria-label="Open navigation"]')?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('button[aria-label="Open navigation"]')?.getAttribute('aria-haspopup')).toBe('dialog');
     expect(container.textContent).toContain('Activity content');
 
     await act(async () => { (container.querySelector('button[aria-label="Open navigation"]') as HTMLButtonElement).click(); });
@@ -100,6 +101,14 @@ describe('AppShell focused learning navigation', () => {
     await act(async () => { window.dispatchEvent(middle); });
     expect(middle.defaultPrevented).toBe(false);                       // inside the drawer the browser moves focus as usual
     visible.mockRestore();
+  });
+
+  it('keeps the mobile drawer within narrow screens and above the device safe area', async () => {
+    await renderAt('/courses/course-1/lessons/lesson-2/activities/reading-1');
+    await act(async () => { (container.querySelector('button[aria-label="Open navigation"]') as HTMLButtonElement).click(); });
+    const drawer = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(drawer.className).toContain('w-[min(300px,88vw)]');
+    expect(drawer.className).toContain('pb-[calc(1rem+env(safe-area-inset-bottom))]');
   });
 
   it('places the notification bell before Settings and the account avatar in the global header', async () => {

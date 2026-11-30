@@ -84,7 +84,8 @@ export function AppShell() {
               onClick={() => setDrawerOpen(true)}
               className="rounded-md p-2 text-ink-muted hover:bg-sunken hover:text-ink"
               aria-label="Open navigation"
-              aria-expanded={drawerOpen}>
+              aria-expanded={drawerOpen}
+              aria-haspopup="dialog">
 
               <MenuIcon className="h-5 w-5" />
             </button>
@@ -113,7 +114,7 @@ export function AppShell() {
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
-            className="absolute inset-y-0 left-0 flex w-[280px] flex-col bg-surface px-3 py-4 shadow-pop"
+            className="absolute inset-y-0 left-0 flex w-[min(300px,88vw)] flex-col bg-surface px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 shadow-pop"
             initial={{ x: -24, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -24, opacity: 0 }}
