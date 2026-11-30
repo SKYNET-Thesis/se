@@ -32,6 +32,29 @@ import { AttachmentUploader } from '../components/submission/AttachmentUploader'
 import { acceptsAttachments } from '../components/submission/submissionState';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
+/** Outcome stored by the original knowledge check, which kept no question snapshot. Shown as recorded; never rebuilt or regraded. */
+function recordedKnowledgeCheck(value: unknown): { score: number; passPercent: number | null; passed: boolean } | null {
+  const result = value as { kind?: unknown; score?: unknown; passPercent?: unknown; passed?: unknown } | null | undefined;
+  if (result?.kind !== 'knowledge_check_result' || typeof result.score !== 'number' || typeof result.passed !== 'boolean') return null;
+  return { score: result.score, passPercent: typeof result.passPercent === 'number' ? result.passPercent : null, passed: result.passed };
+}
+
+function RecordedQuizResult({ title, result, submittedAt, attemptsTo }: { title: string; result: { score: number; passPercent: number | null; passed: boolean }; submittedAt?: string | null; attemptsTo: string }) {
+  return (
+    <div className="mx-auto w-full max-w-2xl px-4 py-9">
+      <section aria-labelledby="recorded-result" className="rounded-xl border border-line bg-surface p-6">
+        <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">{title}</p>
+        <h1 id="recorded-result" className="mt-1 text-xl font-semibold text-ink">Recorded result</h1>
+        <p className="mt-3 text-sm text-ink">Score: {result.score}%{result.passPercent === null ? '' : ` · Pass mark: ${result.passPercent}%`}</p>
+        <p className="mt-1 text-sm font-semibold text-ink">{result.passed ? 'Passed' : 'Not passed'}</p>
+        {submittedAt && <p className="mt-1 text-sm text-ink-muted">Submitted {new Date(submittedAt).toLocaleString()}</p>}
+        <p className="mt-4 text-sm text-ink-muted">Question-by-question detail was not recorded for this attempt, so only the stored outcome is shown.</p>
+        <Link to={attemptsTo} className="mt-4 inline-block text-sm font-medium text-accent hover:text-accent-hover">Back to your attempts</Link>
+      </section>
+    </div>
+  );
+}
+
 interface PracticeState { attempt: ApiAttempt; assignment: ApiClassroomAssignment; program: ApiProgram; lesson: LessonDetailResponse | null; }
 type LearningTarget = { label: string; frame: 'learning_preview_v1'; arm: 'left' | 'right'; position: { x: number; y: number; z: number } };
 const emptyWorkspace = { blocks: { languageVersion: 0, blocks: [] } };
@@ -383,6 +406,8 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
       ? data.attempt.result_snapshot as import('../lib/api').KnowledgeCheckSubmissionResult : null;
     return <KnowledgeCheckAttempt title={data.assignment.title} snapshot={publicQuiz} result={prior} analytics={<QuizResultDashboard attemptId={data.attempt.id} token={session.access_token} retakeTo={`/my-learning/${data.attempt.classroom_assignment_id}`} />} initialDraft={data.attempt.draft_response?.answers} draftSavedAt={data.attempt.draft_saved_at} readOnly={data.attempt.status !== 'in_progress'} confirmSubmit backTo={{ to: `/my-learning/${data.attempt.classroom_assignment_id}`, label: 'Back to this quiz: attempts, remaining attempts and retake' }} onSaveDraft={(answers) => learnerApi.saveQuizDraft(data.attempt.id, answers, session.access_token).then(() => undefined)} onSubmit={(answers) => learnerApi.submitKnowledgeCheck(data.attempt.id, { answers }, session.access_token)} />;
     }
+    const recorded = recordedKnowledgeCheck(data.attempt.result_snapshot);
+    if (recorded) return <RecordedQuizResult title={data.assignment.title} result={recorded} submittedAt={data.attempt.submitted_at} attemptsTo={`/my-learning/${data.attempt.classroom_assignment_id}`} />;
     return <EmptyState icon={<FileQuestionIcon />} title="Knowledge Check stays in Lesson Detail" description="This attempt does not contain a published server-graded quiz snapshot. Return to the lesson to open its quiz." action={<Link to={data.lesson ? `/courses/${data.lesson.course_id}/lessons/${data.lesson.id}` : '/courses'} className="inline-flex h-9 items-center rounded-md border border-line-strong px-3.5 text-sm font-medium text-ink hover:bg-sunken">Return to lesson</Link>} />;
   }
 
