@@ -6,6 +6,9 @@ import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface
 import { LearningScopeService } from "../learning/learning-scope.service";
 import { CreateStaffAccountDto, StaffPasswordChangeDto, StaffRole } from "./dto/staff-account.dto";
 import { SupabaseAdminService } from "./supabase-admin.service";
+import { ConfigService } from "@nestjs/config";
+import { MailService } from "./mail.service";
+import { credentialEmail } from "./credential-email";
 import { staffTempPasswordEnabled } from "./staff-temp-password.feature";
 
 const DEFAULT_TTL_HOURS = 72;
@@ -14,6 +17,10 @@ const FIRST_LOGIN_TX = { timeout: 30_000, maxWait: 10_000 };
 export interface StaffCredentialResult {
   userId: string; organizationId: string; role: StaffRole; fullName: string; email: string;
   accountState: "password_change_required" | "invited";
+  /** Invitation path only: false when the e-mail already had a sign-in identity (linked, nothing sent). */
+  invitationSent?: boolean;
+  /** Direct creation / credential re-issue only: whether the login details were e-mailed to the account's own address. */
+  emailStatus?: "sent" | "failed" | "not_configured" | "skipped";
   /** Present exactly once, only in the response to the authorized administrator. Never stored, never logged. */
   temporaryPassword?: string; temporaryPasswordExpiresAt?: string;
 }
@@ -27,9 +34,32 @@ export interface StaffCredentialResult {
 @Injectable()
 export class StaffAccountService {
   private readonly logger = new Logger(StaffAccountService.name);
-  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly supabase: SupabaseAdminService) {}
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly supabase: SupabaseAdminService, private readonly mail?: MailService, private readonly config?: ConfigService) {}
 
-  capabilities() { return { staffDirectAccountsEnabled: staffTempPasswordEnabled() }; }
+  capabilities() { return { staffDirectAccountsEnabled: staffTempPasswordEnabled(), mailConfigured: this.mail?.isConfigured() === true }; }
+
+  private loginUrl() {
+    const origin = (this.config?.get<string>("WEB_ORIGIN") ?? process.env.WEB_ORIGIN ?? "").split(",")[0]?.trim().replace(/\/$/, "");
+    return `${origin || "https://skynex.best"}/login`;
+  }
+
+  /**
+   * E-mails the login details to the account's own address. Never rolls the account back: a failure (or no mail configuration) is reported as emailStatus and the
+   * administrator still sees the credentials once. Neither the password nor the message is logged.
+   */
+  private async emailCredentials(result: StaffCredentialResult, organizationId: string, actor: AuthenticatedUser, wanted: boolean): Promise<StaffCredentialResult["emailStatus"]> {
+    if (!wanted) return "skipped";
+    if (!this.mail?.isConfigured()) return "not_configured";
+    const org = await this.prisma.$queryRaw<Array<{ name: string }>>`SELECT name FROM public.organizations WHERE id=${organizationId}::uuid LIMIT 1`;
+    const message = credentialEmail({ fullName: result.fullName, roleLabel: result.role === "school_admin" ? "School Administrator" : "Instructor", schoolName: org[0]?.name ?? "your school", email: result.email, temporaryPassword: result.temporaryPassword!, expiresAt: new Date(result.temporaryPasswordExpiresAt!), loginUrl: this.loginUrl() });
+    let status: "sent" | "failed" = "sent";
+    try { await this.mail.send({ to: result.email, ...message }); } catch { status = "failed"; }
+    try {
+      await this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id,organization_id,action,target_type,target_id,details)
+        VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,${status === "sent" ? "account.credentials_emailed" : "account.credentials_email_failed"},'user',${result.userId}::uuid,'{}'::jsonb)`;
+    } catch { /* auditing the delivery must not change the outcome */ }
+    return status;
+  }
 
   /** Who may provision which role. Cross-school and escalation attempts look like "not found" (no tenant disclosure). */
   private authorize(user: AuthenticatedUser, organizationId: string, role: StaffRole) {
@@ -61,19 +91,20 @@ export class StaffAccountService {
       if (code[0]) throw new ConflictException("This employee code is already used in this school.");
     }
     return dto.method === "direct"
-      ? this.createDirect(user, organizationId, dto.role, fullName, email, employeeCode)
+      ? this.createDirect(user, organizationId, dto.role, fullName, email, employeeCode, dto.sendEmail !== false)
       : this.createInvited(user, organizationId, dto.role, fullName, email, employeeCode);
   }
 
-  private async createDirect(actor: AuthenticatedUser, organizationId: string, role: StaffRole, fullName: string, email: string, employeeCode?: string): Promise<StaffCredentialResult> {
+  private async createDirect(actor: AuthenticatedUser, organizationId: string, role: StaffRole, fullName: string, email: string, employeeCode?: string, sendEmail = true): Promise<StaffCredentialResult> {
     if (!staffTempPasswordEnabled()) throw new ConflictException("Direct account creation is not enabled on this server.");
     const password = this.newPassword();
     const expiresAt = new Date(Date.now() + this.ttlHours() * 3_600_000);
     let identity: { id: string };
+    let created!: StaffCredentialResult;
     try {
-      const created = await this.supabase.createStaffIdentity(email, password);
-      if (!created.created) throw new ConflictException("An account with this e-mail address already exists.");
-      identity = created.user;
+      const made = await this.supabase.createStaffIdentity(email, password);
+      if (!made.created) throw new ConflictException("An account with this e-mail address already exists.");
+      identity = made.user;
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       throw new BadRequestException("The account could not be created. Nothing was saved.");
@@ -89,17 +120,19 @@ export class StaffAccountService {
           VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,'account.created','user',${id}::uuid,jsonb_build_object('method','direct','role',${role}::text,'email',${email}::text))`;
         return id;
       }, FIRST_LOGIN_TX);
-      return { userId, organizationId, role, fullName, email, accountState: "password_change_required", temporaryPassword: password, temporaryPasswordExpiresAt: expiresAt.toISOString() };
+      created = { userId, organizationId, role, fullName, email, accountState: "password_change_required", temporaryPassword: password, temporaryPasswordExpiresAt: expiresAt.toISOString() };
     } catch (error) {
       // Application persistence failed: remove the Auth identity so no half-created account can sign in. Never report success.
       try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_account_cleanup_failed", authUserId: identity.id }); }
       this.logger.error({ event: "staff_account_create_failed", reason: error instanceof Error ? error.constructor.name : "unknown" });
       throw new BadRequestException("The account could not be created. Nothing was saved.");
     }
+    created.emailStatus = await this.emailCredentials(created, organizationId, actor, sendEmail);
+    return created;
   }
 
   private async createInvited(actor: AuthenticatedUser, organizationId: string, role: StaffRole, fullName: string, email: string, employeeCode?: string): Promise<StaffCredentialResult> {
-    let identity: { id: string };
+    let identity: { id: string; alreadyExisted?: boolean };
     try { identity = await this.supabase.invite(email, fullName, role); }
     catch { throw new BadRequestException("The invitation could not be sent. Nothing was saved."); }
     try {
@@ -112,7 +145,7 @@ export class StaffAccountService {
           VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,'account.invited','user',${id}::uuid,jsonb_build_object('method','invite','role',${role}::text,'email',${email}::text))`;
         return id;
       }, FIRST_LOGIN_TX);
-      return { userId, organizationId, role, fullName, email, accountState: "invited" };
+      return { userId, organizationId, role, fullName, email, accountState: "invited", invitationSent: !identity.alreadyExisted };
     } catch (error) {
       try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_invite_cleanup_failed", authUserId: identity.id }); }
       this.logger.error({ event: "staff_invite_failed", reason: error instanceof Error ? error.constructor.name : "unknown" });
@@ -176,7 +209,7 @@ export class StaffAccountService {
     return this.issue(actor, organizationId, target, "account.credentials_reset");
   }
 
-  private async issue(actor: AuthenticatedUser, organizationId: string, target: { id: string; auth_user_id: string | null; email: string | null; full_name: string; role_code: StaffRole }, action: string): Promise<StaffCredentialResult> {
+  private async issue(actor: AuthenticatedUser, organizationId: string, target: { id: string; auth_user_id: string | null; email: string | null; full_name: string; role_code: StaffRole }, action: string, sendEmail = true): Promise<StaffCredentialResult> {
     const password = this.newPassword(); const expiresAt = new Date(Date.now() + this.ttlHours() * 3_600_000);
     try { await this.supabase.setStudentPassword(target.auth_user_id!, password); }
     catch { throw new BadRequestException("The credentials could not be issued. Nothing was changed."); }
@@ -194,7 +227,9 @@ export class StaffAccountService {
     // Access tokens carry iat with one-second precision and the guard rejects iat <= password_changed_at: do not hand out credentials that could
     // be used within the same second as the cutoff (that session would be treated as stale).
     if (cutoff) await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.floor(cutoff!.getTime() / 1000) * 1000 + 1000 - Date.now())));
-    return { userId: target.id, organizationId, role: target.role_code, fullName: target.full_name, email: target.email ?? "", accountState: "password_change_required", temporaryPassword: password, temporaryPasswordExpiresAt: expiresAt.toISOString() };
+    const result: StaffCredentialResult = { userId: target.id, organizationId, role: target.role_code, fullName: target.full_name, email: target.email ?? "", accountState: "password_change_required", temporaryPassword: password, temporaryPasswordExpiresAt: expiresAt.toISOString() };
+    result.emailStatus = target.email ? await this.emailCredentials(result, organizationId, actor, sendEmail) : "skipped";
+    return result;
   }
 
   /** The mandatory first-login change. Server-verified: needs the temporary password, sets a different permanent one, clears the gate, rotates sessions. */
