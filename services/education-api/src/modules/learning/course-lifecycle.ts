@@ -99,3 +99,14 @@ export async function curriculumDeliverability(db: LifecycleDb, courseId: string
     WHERE l.course_id=${courseId}::uuid
     ORDER BY l.ordinal`;
 }
+
+/**
+ * Course 1 generates its learning items from the module order (see activityIdsForLesson), and is recognised by the module
+ * with ordinal 1: reordering its modules would change or hide what learners already have.
+ */
+export async function assertLessonOrderMutable(db: LifecycleDb, courseId: string): Promise<void> {
+  const rows = await db.$queryRaw<{ builtIn: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id=${courseId}::uuid
+      AND l.ordinal=1 AND l.content->'courseOverview'->>'label'='Course 1') AS "builtIn"`;
+  if (rows[0]?.builtIn) throw new ConflictException('The modules of the built-in course cannot be reordered.');
+}
