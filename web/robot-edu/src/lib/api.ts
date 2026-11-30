@@ -293,6 +293,8 @@ export interface ApiRobotResource { id: string; name: string; serialNo: string; 
 export interface ApiTeachingClassroom extends ApiClassroom { code: string; status: string; organization_name: string; student_count: number; /** Active students with an active enrollment in this classroom (what students can actually receive). Absent on older APIs. */ enrolled_student_count?: number; assignment_count: number; }
 export interface ApiMyLearning {
   classroom_assignment_id: string;
+  constraints?: unknown;
+  assignment_type?: string | null;
   title: string;
   instructions?: string | null;
   lesson_id: string;
@@ -318,8 +320,8 @@ export interface ApiSchoolOverview { studentsCount:number; teachersCount:number;
 export interface ApiSchoolPerson { membershipStatus?:'active'|'suspended'; id:string; displayName:string; role:'student'|'instructor'; studentCode?:string|null; employeeCode?:string|null; gradeLevel?:string|null; email:string|null; accountState:'active'|'invited'|'account_setup_pending'|'password_change_required'; passwordChangeRequired?:boolean; temporaryPasswordExpiresAt?:string|null; }
 export interface ApiMemberCandidate { userId:string; displayName:string; organizationRole:'student'|'instructor'; schoolCode:string|null; accountState:'active'|'invited'|'account_setup_pending'; alreadyMember:boolean; }
 export interface ApiPage<T> { items:T[]; page:number; pageSize:number; total:number; }
-export type ApiImportErrorCode='VALIDATION_ERROR'|'DUPLICATE_USER'|'ACCOUNT_INVITE_FAILED'|'ACCOUNT_PROVISIONING_FAILED'|'DATABASE_WRITE_FAILED'|'NOT_AUTHORIZED'|'UNKNOWN_IMPORT_ERROR';
-export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean}>; }
+export type ApiImportErrorCode='VALIDATION_ERROR'|'DUPLICATE_USER'|'ACCOUNT_INVITE_FAILED'|'ACCOUNT_INVITE_INVALID_EMAIL'|'ACCOUNT_INVITE_RATE_LIMITED'|'ACCOUNT_PROVISIONING_FAILED'|'DATABASE_WRITE_FAILED'|'NOT_AUTHORIZED'|'UNKNOWN_IMPORT_ERROR';
+export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';invitationSent?:boolean;code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean}>; }
 export interface ApiClassroomStudentPreviewRow { row:number;firstName:string;lastName:string;studentCode:string;gradeLevel:string;email:string|null;status:'new_student'|'existing_student'|'already_in_class'|'needs_review';errors:string[];warnings:string[]; }
 export interface ApiClassroomStudentPreview { processed:number;newStudents:number;existingStudents:number;alreadyInClass:number;needsReview:number;rows:ApiClassroomStudentPreviewRow[]; }
 export interface ApiClassroomStudentImportResult { processed:number;createdAndAdded:number;existingAdded:number;unchanged:number;failed:number;results:Array<{row:number;status:'created_and_added'|'existing_added'|'unchanged'|'failed';code?:ApiImportErrorCode;message?:string;name:string;studentCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;setupCode?:string}>;schoolCode?:string; }
@@ -547,11 +549,11 @@ export const studentAuthApi = {
   recover: (body: { schoolCode: string; studentCode: string; recoveryCode: string; password: string }) => apiPublicPost<{ status: "password_updated" }>("/auth/students/recover", body),
   changePassword: (token: string, body: { currentPassword: string; newPassword: string }) => apiRequest<ApiStudentAuthSession>("/auth/students/password", token, "PATCH", body),
 };
-export interface ApiStaffCredential { userId:string; organizationId:string; role:'school_admin'|'instructor'; fullName:string; email:string; accountState:'password_change_required'|'invited'; temporaryPassword?:string; temporaryPasswordExpiresAt?:string; }
-export interface ApiCreateStaffAccount { method:'direct'|'invite'; role:'school_admin'|'instructor'; fullName:string; email:string; employeeCode?:string; }
+export interface ApiStaffCredential { userId:string; organizationId:string; role:'school_admin'|'instructor'; fullName:string; email:string; accountState:'password_change_required'|'invited'; temporaryPassword?:string; temporaryPasswordExpiresAt?:string; invitationSent?:boolean; emailStatus?:'sent'|'failed'|'not_configured'|'skipped'; }
+export interface ApiCreateStaffAccount { method:'direct'|'invite'; role:'school_admin'|'instructor'; fullName:string; email:string; employeeCode?:string; sendEmail?:boolean; }
 /** School Administrator / Instructor provisioning and the mandatory first-login change. The server enforces every rule; this is transport only. */
 export const staffAccountApi = {
-  capabilities: () => apiPublicGet<{ staffDirectAccountsEnabled:boolean }>("/auth/staff/capabilities"),
+  capabilities: () => apiPublicGet<{ staffDirectAccountsEnabled:boolean; mailConfigured?:boolean }>("/auth/staff/capabilities"),
   create: (token:string, organizationId:string, body:ApiCreateStaffAccount) => apiRequest<ApiStaffCredential>(`/education-admin/organizations/${organizationId}/accounts`, token, "POST", body),
   recoverPending: (token:string, organizationId:string, userId:string) => apiRequest<ApiStaffCredential>(`/education-admin/organizations/${organizationId}/accounts/${userId}/recover-pending`, token, "POST"),
   resendInvitation: (token:string, organizationId:string, userId:string) => apiRequest<ApiStaffCredential>(`/education-admin/organizations/${organizationId}/accounts/${userId}/resend-invitation`, token, "POST"),
@@ -608,6 +610,7 @@ export const educationAdminApi = {
   createCourseOffering: (organizationId:string, token:string, body:{courseId:string;code:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings`,token,'POST',body),
   updateCourseOffering: (organizationId:string, offeringId:string, token:string, body:{code?:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}`,token,'PATCH',body),
   activateCourseOffering: (organizationId:string, offeringId:string, token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}/activate`,token,'POST'),
+  existingStudentCodes: (organizationId:string,token:string,codes:string[]) => apiRequest<{ existing: string[] }>(`/education-admin/organizations/${organizationId}/user-imports/existing-student-codes`,token,'POST',{ codes }),
   importUsers: (organizationId:string,token:string,body:ApiRecord) => apiRequest<ApiSchoolImportResult>(`/education-admin/organizations/${organizationId}/user-imports`,token,'POST',body),
   issueStudentPasswordRecovery: (organizationId:string,studentId:string,token:string) => apiRequest<ApiStudentPasswordRecoveryCode>(`/education-admin/organizations/${organizationId}/students/${studentId}/password-recovery`,token,'POST'),
   reissueStudentTemporaryPassword: (organizationId:string,studentId:string,token:string) => apiRequest<{studentId:string;temporaryPassword:string;temporaryPasswordExpiresAt:string;schoolCode?:string|null}>(`/education-admin/organizations/${organizationId}/students/${studentId}/temporary-password/reissue`,token,'POST',{confirm:true}),
@@ -663,7 +666,7 @@ export const catalogApi = {
   archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),
   unpublishCourse: (courseId:string,token:string) => apiRequest<{id:string;status:string}>(`/admin/courses/${courseId}/unpublish`,token,'POST'),
   createLesson: (courseId:string,token:string,body:{title:string;content?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/courses/${courseId}/lessons`,token,'POST',body),
-  updateLesson: (lessonId:string,token:string,body:{title?:string;content?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/lessons/${lessonId}`,token,'PATCH',body),
+  updateLesson: (lessonId:string,token:string,body:{title?:string;content?:Record<string,unknown>;expectedContent?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/lessons/${lessonId}`,token,'PATCH',body),
   reorderLessons: async (courseId:string,token:string,orderedIds:string[]) => {
     if (!courseId) throw new Error('Course ID is required to reorder lessons.');
     return apiRequest<ApiRecord>(`/admin/courses/${encodeURIComponent(courseId)}/lessons/order`,token,'POST',{orderedIds});
@@ -773,7 +776,12 @@ async function postQuestionFile<T>(path: string, token: string, file: File, fiel
   if (!response.ok) { const payload = await response.json().catch(() => null) as { message?: string | string[] } | null; throw new ApiError(response.status, [payload?.message ?? `Import failed (${response.status}).`].flat().join(' ')); }
   return response.json() as Promise<T>;
 }
+export interface UnpublishedQuestion { versionId: string; questionId: string; code: string; type: string; status: 'draft' | 'in_review'; stem: string; options: Array<{ id: string; text: string }>; answerKey: string[]; explanation: string | null; objectiveCodes: string[] }
+
 export const quizAuthoringApi = {
+  unpublished: (lessonId: string, token: string) => apiGet<UnpublishedQuestion[]>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/unpublished`, token),
+  submitReview: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/review`, token, 'POST', {}),
+  publishVersion: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/publish`, token, 'POST', {}),
   importPreview: (lessonId: string, token: string, file: File) => postQuestionFile<QuestionImportPreview>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import/preview`, token, file),
   importCommit: (lessonId: string, token: string, file: File, fields: { objectiveId?: string; newObjective?: string; expectedSha256?: string; confirm?: string; publish?: string }) => postQuestionFile<QuestionImportResult>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import`, token, file, fields as Record<string, string>),
   downloadTemplate: async (token: string, format: 'csv' | 'xlsx') => {

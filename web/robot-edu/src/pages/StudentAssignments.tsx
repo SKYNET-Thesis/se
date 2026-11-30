@@ -8,6 +8,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { learnerApi, type ApiMyLearning } from '../lib/api';
+import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
+import { requiresDesktopLab } from '../lib/desktopLabLink';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { cn } from '../utils/cn';
 
@@ -286,6 +288,7 @@ export function StudentAssignments() {
                               </>
                             )}
                           </div>
+                          {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={item.classroom_assignment_id} />}
                         </article>
                       );
                     })}
@@ -391,6 +394,7 @@ export function StudentAssignments() {
                               </Button>
                             )}
                           </div>
+                          {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={item.classroom_assignment_id} />}
                         </article>
                       );
                     })}

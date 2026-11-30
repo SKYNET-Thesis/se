@@ -60,6 +60,24 @@ describeDb('real PostgreSQL Question Bank CSV/XLSX import', () => {
     expect(built?.questions.map((q) => Number(q.points))).toEqual([3, 1]);
   });
 
+  it('lists drafts imported without publishing and publishes them so the quiz can use them', async () => {
+    const x = await school();
+    const file = csv([['', 'single_choice', 'easy', 'remember', 'Draft first?', 'y', 'n', '', 'A', '2', 'e']]);
+    const out = await bank.importCommit(admin, x.lesson.id, 'q.csv', file, { newObjective: 'Obj', publish: false, confirm: true, expectedSha256: sha(file) });
+    expect(out.created).toBe(1);
+
+    const [draft] = await bank.unpublishedForLesson(admin, x.lesson.id);
+    expect(draft).toMatchObject({ status: 'draft', stem: 'Draft first?', answerKey: ['a'] });
+    expect(draft.objectiveCodes).toHaveLength(1);
+
+    await bank.submitReview(admin, draft.versionId);
+    expect((await bank.unpublishedForLesson(admin, x.lesson.id))[0].status).toBe('in_review');
+    await bank.publish(admin, draft.versionId);
+    expect(await bank.unpublishedForLesson(admin, x.lesson.id)).toEqual([]);
+    const quiz = await bank.createQuizAssignment(admin, x.lesson.id, 'From draft', 'go', 50);
+    await expect(bank.addToAssignment(admin, quiz.id, { questionVersionId: draft.versionId, ordinal: 1, points: 2 } as never)).resolves.toBeDefined();
+  });
+
   it('rolls back the whole import, including its new outcome, when a later row fails to persist', async () => {
     const x = await school();
     const file = csv([

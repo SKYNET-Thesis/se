@@ -13,13 +13,27 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
 
 const requiredTitle = (value: string, label: string): string => {
   const title = value.trim();
   if (!title) throw new BadRequestException(`${label} cannot be empty.`);
   return title;
 };
+
+/** Deterministic JSON (sorted keys) used to compare lesson content. */
+export function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Shallow merge of a lesson-content PATCH into the stored content: unsent keys are preserved, `null` deletes a key. */
+export function mergeLessonContent(current: unknown, patch: Record<string, unknown>): Record<string, unknown> {
+  const base = current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
+  for (const [key, value] of Object.entries(patch)) { if (value === null) delete base[key]; else base[key] = value; }
+  return base;
+}
 
 @Injectable()
 export class LearningService {
@@ -178,18 +192,35 @@ export class LearningService {
     return this.prisma.learning_lessons.create({ data: { course_id: courseId, title: requiredTitle(input.title, 'Lesson title')!, content: (input.content ?? {}) as Prisma.InputJsonValue, ordinal: ordinal + 1 } });
   }
 
-  async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown> }) {
+  async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown>; expectedContent?: Record<string, unknown> }) {
     const lesson = await this.prisma.learning_lessons.findUnique({ where: { id: lessonId } }); if (!lesson) throw new NotFoundException('Lesson was not found.'); const course = await this.authorCourse(user, lesson.course_id);
     if (course.status === 'archived') throw new ConflictException('An archived course cannot change curriculum.');
     // Titles are cosmetic; lesson body content is meaning-bearing for enrolled learners.
     if (input.content !== undefined) await assertCurriculumMutable(this.prisma, lesson.course_id, 'Changing lesson content');
-    return this.prisma.learning_lessons.update({ where: { id: lessonId }, data: { ...(input.title === undefined ? {} : { title: requiredTitle(input.title, 'Lesson title') }), ...(input.content === undefined ? {} : { content: input.content as Prisma.InputJsonValue }) } });
+    if (input.content !== undefined && (input.content === null || typeof input.content !== 'object' || Array.isArray(input.content))) throw new BadRequestException('Lesson content must be an object.');
+    if (input.expectedContent !== undefined && (input.expectedContent === null || typeof input.expectedContent !== 'object' || Array.isArray(input.expectedContent))) throw new BadRequestException('expectedContent must be an object.');
+    const title = input.title === undefined ? undefined : requiredTitle(input.title, 'Lesson title');
+    // A title-only rename touches no body content: no merge and no precondition are needed, so it keeps the plain single-statement update.
+    if (input.content === undefined && input.expectedContent === undefined) return this.prisma.learning_lessons.update({ where: { id: lessonId }, data: { ...(title === undefined ? {} : { title }) } });
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the row so two saves cannot interleave between the precondition check and the write.
+      const rows = await tx.$queryRaw<Array<{ content: unknown }>>`SELECT content FROM public.learning_lessons WHERE id=${lessonId}::uuid FOR UPDATE`;
+      if (!rows[0]) throw new NotFoundException('Lesson was not found.');
+      // Optimistic concurrency without a schema change: the client states the content it edited from; a different current content means someone else saved first.
+      if (input.expectedContent !== undefined && stableJson(rows[0].content) !== stableJson(input.expectedContent)) {
+        throw new ConflictException({ code: 'LESSON_CHANGED', message: 'This lesson was changed by someone else since you opened it. Reload it and apply your change again.' });
+      }
+      // Integrity: a PATCH changes only the fields it names. Top-level keys that are not sent are kept (courseOverview.label identifies the built-in course); null removes a key.
+      const content = input.content === undefined ? undefined : mergeLessonContent(rows[0].content, input.content);
+      return tx.learning_lessons.update({ where: { id: lessonId }, data: { ...(title === undefined ? {} : { title }), ...(content === undefined ? {} : { content: content as Prisma.InputJsonValue }) } });
+    });
   }
 
   async reorderCourseLessons(user: AuthenticatedUser, courseId: string, orderedIds: string[]) {
     const course = await this.authorCourse(user, courseId);
     if (course.status === 'archived') throw new ConflictException('An archived course cannot change curriculum.');
     await assertCurriculumMutable(this.prisma, courseId, 'Reordering lessons');
+    await assertLessonOrderMutable(this.prisma, courseId);
     const current = await this.prisma.learning_lessons.findMany({ where: { course_id: courseId }, select: { id: true } });
     if (current.length !== orderedIds.length || !current.every(l => orderedIds.includes(l.id))) throw new BadRequestException('Reorder must include every lesson exactly once.');
     return this.prisma.$transaction(async tx => {
@@ -489,7 +520,7 @@ export class LearningService {
 
   async myLearning(user: AuthenticatedUser) {
     return this.prisma.$queryRaw`
-      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,l.id AS lesson_id,l.title AS lesson_title,
+      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,a.constraints,a.assignment_type,l.id AS lesson_id,l.title AS lesson_title,
         a.challenge_id,ch.title AS challenge_title,
         c.id AS classroom_id,c.name AS classroom_name,co.title AS course_title,
         COALESCE(ca.due_at, a.due_at) AS due_at,
@@ -565,7 +596,7 @@ export class LearningService {
     const classroomId = rows[0].classroom_id;
     await this.classroom(user, classroomId);
     const canManage = await this.scope.canManageClassroom(user, classroomId);
-    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR ca.status='published')`;
+    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR (ca.status='published' AND EXISTS (SELECT 1 FROM public.learning_enrollments e JOIN public.learning_classroom_members cm ON cm.classroom_id=e.classroom_id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' JOIN public.learning_classrooms c ON c.id=e.classroom_id AND c.organization_id=m.organization_id WHERE e.classroom_id=ca.classroom_id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')))`;
     if (!assignment[0]) throw new NotFoundException("Assignment was not found.");
     return assignment[0];
   }

@@ -17,6 +17,61 @@ or operator evidence. Verify each claim before relying on it.
   implementation evidence for the claimed outcome.
 - **UNKNOWN** — available repository evidence does not establish the fact.
 
+## 2026-11-30 (handoff) — merged state and open WF-01–WF-04 items (added by Claude Agent 02)
+
+Point-in-time notes. Verify against the checkout and PRs before relying on them. Replaces the two earlier 2026-11-30 sections.
+
+### Revisions
+- `develop` `3ea0d7d`: [#295](https://github.com/SKYNET-Thesis/se/pull/295) (merge `ca97728`) and [#296](https://github.com/SKYNET-Thesis/se/pull/296) (merge `3ea0d7d`) are **merged**.
+- `main` `26c4a1d` and `skynex.best/version.json` `26c4a1d`: #295/#296 are **not deployed**. `main..develop` changes no migration, Prisma schema, Terraform or workflow file. No acceptance record exists for `26c4a1d`.
+- **CI — VERIFIED (PR runs):** all non-skipped checks succeeded for both PR heads (`f8a466b`, `6c0ff72`); each head tree equals its merge tree. DB regression in `fresh-bootstrap`: #295 `passed 305 failed 0 skipped 0`; #296 `passed 308 failed 0 skipped 0`, including `lab-session.db`, `question-bank-import.db`, `curriculum-reorder.db` and `existing-student-codes.db`. Deploy jobs were skipped. Pushes to `develop` do not run CI.
+- Not covered: browser E2E for #295/#296, and any Production check of them.
+
+### Code defects still open
+| ID | WF | Item | Owner of the work |
+|---|---|---|---|
+| D02 (P3) | 01 | Same generic "Account invitation could not be sent" for an invalid address and a rate limit (`education-admin/import-errors.ts`) | Claude 01 |
+| D03 (P3) | 01 | "Invitation sent" shown when the identity already existed and nothing was sent (`pages/school/AddTeacherDialog.tsx`) | Claude 01 |
+| D08 (P3) | 01 | Instructor stays "Invited" after signing in; state follows `email_verified_at` (observed with a pre-created identity; e-mail invitation path not verified) | Claude 01 |
+| Lesson content integrity | 02 | `PATCH /admin/lessons/:lessonId` replaces the whole `content` (`updateCourseLesson`, `learning.service.ts`). The web module editor now sends the full object (#295); the server does not protect other clients. Draft courses and published courses without learners are exposed. Changing the API behaviour needs owner approval | Claude 01 |
+| Concurrent editing | 02 | No version or precondition: the last module save wins. A version column would need an owner-approved migration | Claude 01 |
+| O02 (low) | 01/02 | Some write routes validate the body (400) before tenant authorization (404). Recorded as an observation in the E2E register; routes were not re-enumerated today | Unassigned |
+| D10 (P3, info) | all | Console warning: `upgrade-insecure-requests` ignored in a report-only CSP | Unassigned |
+
+No open WF-03 or WF-04 Web code defect was found in the registers read for this note; this was not a new audit.
+
+### Owner decisions
+- **D-11** (WF-01): legacy `PUT …/robot-allocation` adds a robot instead of replacing. Recommendation: keep "add", deprecate `PUT` (`docs/final-acceptance/D11_LEGACY_ALLOCATION_PUT_OWNER_REVIEW.md`). No code change if accepted.
+- **D06 follow-up** (WF-01): accept that an existing student can no longer be re-submitted from the import preview (#296).
+- **Course 1** (WF-02): activities are read-only in Course Builder; editing needs a data migration. Module reorder is blocked since #296.
+- **Direct staff accounts** (WF-01): whether to enable `STAFF_TEMP_PASSWORD_ENABLED`; the button was not shown on Production (server setting not inspected). E-mailing a generated password is not implemented.
+- **N-18** (WF-01): needs a definition of an expired invitation.
+- **Mixed grading** (WF-02/04): no formula approved.
+- D-16 (exact-match multiple choice) is already approved; not open.
+
+### Acceptance not run (not defects, not PASS)
+- After a deploy of `develop`: the steps in #295 and #296 descriptions.
+- WF-01: Lab Session extend, force end, stop, concurrent start, expiry.
+- WF-02: authoring and publishing with owner-approved test content.
+- WF-03: evidence artifact retest (final-acceptance D-03/D-08, IAM reported applied by the owner; these IDs differ from D03/D08 above), Twin provenance retest (D-09), late-ACK and run-lost fixes on Production, assigned lab from Desktop, deep link (#294 and `vista_lab` #12 open), physical SO-101, VLA.
+- WF-04: instructor opens cloud evidence; rubric scoring and the release gate (D-06) on Production; AI analysis metadata (no records).
+- O01 (observation): first click on some dialog confirm buttons was ignored in headless automation; not reproduced for a user. Not confirmed as a defect.
+
+### Close the Web, then prepare the real robot
+Each Production step is an owner action or needs explicit approval.
+1. Decide D-11, the D06 behaviour change and whether D02/D03/D08, lesson content and concurrency go into this release.
+2. Release PR `develop` → `main`, deploy with the `aws-demo` approvals; keep the previous image as rollback target. Confirm `version.json`.
+3. Run the post-deploy steps of #295/#296 and the WF acceptance above; record the result against the deployed SHA.
+4. System Admin → `/admin/robots`: grant the target organization an entitlement; School Admin allocates the robot to the class. Observed 30/11: VISTA Academy's entitlement for `VISTA-WF01-DEMO-ROBOT-01` ended 27/11, so its classes have no eligible robot.
+5. Before touching hardware, follow `docs/operations/PHYSICAL_COMMISSIONING_RUNBOOK_20261127.md` §0–§5 and `SO101_PHYSICAL_TEST_RUNBOOK.md` (owner and a second person on site, e-stop verified before torque, simulation checkpoint green).
+6. Production MQTT command dispatch is recorded as OFF (`docs/operations/DESKTOP_TWIN_AI_HANDOFF_20261124.md`). That note says no device certificate existed on 24/11, while runbook §5 assumes one is installed: confirm which is true. Enabling dispatch needs a separate owner approval.
+7. Desktop 0.1.1 is an unpublished candidate (published: 0.1.0). Codex owns Desktop, installer and deep link.
+
+### Work split and other notes
+- Claude 01: staff accounts, Create School Admin, e-mail, D02/D03/D08, lesson content and concurrency. Codex: A07, Download page, installer, Robotics integration, deep link. Claude 02: Web QA/UI, fixes, Report 6.
+- Report 6 (user guides) is kept outside the repository; screens changed by #295/#296 need new screenshots after deployment.
+- Open PRs: #294 (Codex); #162, #183, #153, #172, #224 are older.
+
 ## Production release, 2026-11-24 (added; sections below predate it)
 
 - **VISTA EDUCATION PLATFORM: PRODUCTION DEPLOYED AND VERIFIED** (Education API and Web; public, deployment and infrastructure acceptance passed, **signed-in acceptance still pending**, see below) at main `77db65a75fc14696bb99032a2795bed25b98ab7b` (merge of release PR #195, deploy run #345, all 8 jobs passed, schema-gate compatible against project `ovijutkvaaxohauvuxbj`). `version.json` reports this SHA on `skynex.best`, `www.skynex.best` and the CloudFront domain; API health 200; container healthy. Rollback target: image `5c5667b` (ECR digest `sha256:fcc3c20f...`, also on the host as `/opt/vista/previous-image`).

@@ -13,7 +13,7 @@ import { LabSessionService } from "./lab-session.service";
 export class LabSessionController {
   constructor(private readonly labSessions: LabSessionService) {}
 
-  /** Robots allocated to the classroom with derived status (any member of the classroom). */
+  /** Robots allocated to the classroom with derived status (any member of the classroom, or the School Admin of its organization). */
   @Get("classrooms/:classroomId/lab-robots")
   robots(@CurrentUser() user: AuthenticatedUser, @Param("classroomId", ParseUUIDPipe) classroomId: string) { return this.labSessions.classroomRobots(user, classroomId); }
 

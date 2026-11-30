@@ -561,3 +561,33 @@ describe('CourseContentEditor: Programming Assignment activity', () => {
     expect(container.querySelector('[data-testid="programming-assignment-panel"]')!.getAttribute('data-readonly')).toBe('true');
   });
 });
+
+describe('CourseContentEditor when lessons cannot be loaded', () => {
+  let root: Root;
+  let container: HTMLDivElement;
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mockApi.lessons.mockResolvedValue(sampleLessons);
+    mockApi.sections.mockRejectedValue(new Error('Lesson was not found.'));
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); });
+
+  it('says the lessons could not be loaded and offers a retry, never "No lessons in this module"', async () => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <CourseContentEditor course={course} token="token-xyz" onDirtyChange={vi.fn()} />
+        </QueryClientProvider>,
+      );
+    });
+    await waitFor(() => expect(container.textContent).toContain('Lessons could not be loaded'));
+    expect(container.textContent).toContain('Lesson was not found.');
+    expect(container.textContent).not.toContain('No lessons in this module');
+    mockApi.sections.mockResolvedValue(sampleSections);
+    const retry = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Retry') as HTMLButtonElement;
+    await act(async () => { retry.click(); });
+    await waitFor(() => expect(container.textContent).toContain('What is Robotics?'));
+  });
+});

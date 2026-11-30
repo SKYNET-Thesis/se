@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Apple, Laptop, MonitorDown, Terminal } from 'lucide-react';
 import { desktopRelease, detectDesktopArchitecture, detectDesktopOS, isSafePublicDownloadUrl, type DesktopArchitecture, type DesktopOS } from '../data/desktop-release';
+import { desktopLabReturnPath } from '../lib/desktopLabLink';
 
 const PLATFORMS: Array<{ id: Exclude<DesktopOS, 'unknown'>; label: string; Icon: typeof Apple }> = [
   { id: 'macos', label: 'macOS', Icon: Apple },
@@ -24,6 +25,7 @@ function readBrowserHints(): { os: DesktopOS; architecture: DesktopArchitecture;
 }
 
 export function DownloadPage() {
+  const returnTo = desktopLabReturnPath(new URLSearchParams(window.location.search).get('returnTo'));
   const initial = readBrowserHints();
   const [selectedOS, setSelectedOS] = useState<DesktopOS>(initial.os);
   const [architecture, setArchitecture] = useState<DesktopArchitecture>(initial.architecture);
@@ -53,7 +55,7 @@ export function DownloadPage() {
             <span aria-hidden="true" className="h-5 w-px bg-[#E1E1E4]" />
             <span className="text-sm text-[#475467]">Lab Station</span>
           </div>
-          <a href="/" className="text-sm font-medium text-[#475467] underline decoration-[#d0d0d4] underline-offset-4 hover:text-[#141519]">Back to VISTA</a>
+          <a href={returnTo || '/'} className="text-sm font-medium text-[#475467] underline decoration-[#d0d0d4] underline-offset-4 hover:text-[#141519]">{returnTo ? 'Back to assigned Lab' : 'Back to VISTA'}</a>
         </header>
 
         <section aria-labelledby="download-title" className="pt-12 sm:pt-16">

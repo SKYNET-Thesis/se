@@ -18,7 +18,7 @@ export function AddTeacherDialog({ open, organizationId, token, onClose, onCreat
       const result = await educationAdminApi.importUsers(organizationId, token, { kind: 'teachers', rows: [{ firstName: form.firstName.trim(), lastName: form.lastName.trim(), employeeCode: form.employeeCode.trim(), email: form.email.trim() }] });
       const row = result.results[0];
       if (!row || row.status === 'failed') { setError(row?.message ?? 'The instructor could not be added. Check the fields and try again.'); return; }
-      setDone(row.status === 'unchanged' ? 'An instructor with this employee code already exists.' : `Invitation sent to ${form.email.trim()}.`); onCreated();
+      setDone(row.status === 'unchanged' ? 'An instructor with this employee code already exists.' : row.invitationSent === false ? `${form.email.trim()} already has a VISTA sign-in, so it was linked to this school and NO invitation e-mail was sent. They can sign in with their existing password.` : `Invitation sent to ${form.email.trim()}.`); onCreated();
     } catch (e) { setError(e instanceof Error ? e.message : 'The request failed.'); } finally { setBusy(false); }
   };
   return (

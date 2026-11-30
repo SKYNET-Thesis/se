@@ -264,6 +264,20 @@ export class QuestionBankService {
     }
   }
 
+  /** Versions of a lesson that learners cannot see yet (draft or in review), for an author to check and publish. Includes the answer key. */
+  async unpublishedForLesson(user: AuthenticatedUser, lessonId: string) {
+    await this.lessonOrg(user, lessonId);
+    const versions = await this.prisma.learning_question_versions.findMany({
+      where: { status: { in: ['draft', 'in_review'] }, question: { is: { lesson_id: lessonId } } },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }], take: 200,
+      include: { question: true, objectives: { include: { objective: true } } },
+    });
+    return versions.map((v) => ({
+      versionId: v.id, questionId: v.question_id, code: v.question.code, type: v.type, status: v.status, stem: v.stem,
+      options: v.options, answerKey: v.answer_key, explanation: v.explanation, objectiveCodes: v.objectives.map((m) => m.objective.code),
+    }));
+  }
+
   private async lessonOrg(user: AuthenticatedUser, lessonId: string) {
     const lesson = await this.prisma.learning_lessons.findUnique({ where: { id: lessonId }, include: { learning_courses: true } });
     if (!lesson) throw new NotFoundException('Lesson was not found.');

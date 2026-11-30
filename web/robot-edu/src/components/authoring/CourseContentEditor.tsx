@@ -153,6 +153,15 @@ export function CourseContentEditor({
     return map;
   }, [lessons, sectionsQueries]);
 
+  // A failed request is not an empty module: the outline reports it and offers a retry.
+  const sectionErrors: Record<string, { message: string; retry: () => void }> = {};
+  lessons.forEach((l, index) => {
+    const query = sectionsQueries[index];
+    if (query?.isError && !query.data) {
+      sectionErrors[l.id] = { message: query.error instanceof Error ? query.error.message : 'Request failed.', retry: () => void query.refetch() };
+    }
+  });
+
   // Find currently active lesson, section, and activity
   const activeLesson = lessons.find((l) => l.id === selectedLessonId);
   const activeSections = selectedLessonId ? sectionsByLesson[selectedLessonId] ?? [] : [];
@@ -565,6 +574,7 @@ export function CourseContentEditor({
             courseTitle={course.title}
             lessons={lessons}
             sectionsByLesson={sectionsByLesson}
+            sectionErrors={sectionErrors}
             selectedActivityId={selectedActivityId}
             selectedLessonId={selectedLessonId}
             selectedSectionId={selectedSectionId}

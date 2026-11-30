@@ -8,7 +8,7 @@ const schoolAdmin = (org = ORG) => ({ vistaUserId: "u-sa", authUserId: "a-sa", s
 const instructor = { vistaUserId: "u-in", authUserId: "a-in", systemPermissions: [], memberships: [{ organizationId: ORG, status: "active", roleCode: "instructor", permissions: [] }] } as never;
 const scope = { isSystemAdministrator: (u: { systemPermissions: string[] }) => u.systemPermissions.includes("org.manage") } as never;
 
-function harness(options: { duplicateEmail?: boolean; failInsert?: boolean; orgStatus?: string; target?: Record<string, unknown>; lastSignInAt?: string | null; created?: boolean } = {}) {
+function harness(options: { mail?: "sent" | "failed" | "off"; duplicateEmail?: boolean; failInsert?: boolean; orgStatus?: string; target?: Record<string, unknown>; lastSignInAt?: string | null; created?: boolean } = {}) {
   const logs: unknown[] = [];
   const writes: string[] = [];
   const tx = {
@@ -35,9 +35,10 @@ function harness(options: { duplicateEmail?: boolean; failInsert?: boolean; orgS
     resendInvite: jest.fn(async () => undefined),
     getAuthUser: jest.fn(async () => ({ id: "auth-t", lastSignInAt: options.lastSignInAt ?? null })),
   };
-  const service = new StaffAccountService(prisma as never, scope, supabase as never);
+  const mail = { isConfigured: () => options.mail !== "off" && options.mail !== undefined, send: jest.fn(async () => { if (options.mail === "failed") throw new Error("smtp down"); }) };
+  const service = new StaffAccountService(prisma as never, scope, supabase as never, mail as never, { get: () => "https://skynex.best" } as never);
   (service as unknown as { logger: unknown }).logger = { error: (m: unknown) => logs.push(m), warn: (m: unknown) => logs.push(m), log: (m: unknown) => logs.push(m) };
-  return { service, prisma, supabase, tx, logs, writes };
+  return { service, prisma, supabase, tx, logs, writes, mail };
 }
 const direct = { method: "direct" as const, role: "instructor" as const, fullName: "Ada Teacher", email: "Ada@School.Test", employeeCode: "E-1" };
 
@@ -160,6 +161,41 @@ describe("StaffAccountService", () => {
     it("reports delivery failure without claiming success", async () => {
       const h = harness({ target: pending }); h.supabase.resendInvite.mockRejectedValueOnce(new Error("smtp down"));
       await expect(h.service.resendInvitation(schoolAdmin(), ORG, "t1")).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe("e-mailing the login details", () => {
+    it("sends the credentials to the new account's own address and reports sent; the password is not logged", async () => {
+      const h = harness({ mail: "sent" });
+      const r = await h.service.create(schoolAdmin(), ORG, direct);
+      expect(r.emailStatus).toBe("sent");
+      const [message] = h.mail.send.mock.calls[0] as unknown as [{ to: string; text: string; subject: string }];
+      expect(message.to).toBe("ada@school.test");
+      expect(message.text).toContain(r.temporaryPassword!); expect(message.text).toContain("https://skynex.best/login");
+      expect(JSON.stringify(h.logs)).not.toContain(r.temporaryPassword!);
+    });
+    it("a delivery failure never undoes the account: emailStatus failed and the administrator still receives the credentials once", async () => {
+      const h = harness({ mail: "failed" });
+      const r = await h.service.create(schoolAdmin(), ORG, direct);
+      expect(r.emailStatus).toBe("failed"); expect(r.temporaryPassword).toBeTruthy();
+      expect(h.supabase.deleteStudentIdentity).not.toHaveBeenCalled();
+    });
+    it("without mail configuration the account is created and the status says not_configured; sendEmail=false is skipped", async () => {
+      expect((await harness({ mail: "off" }).service.create(schoolAdmin(), ORG, direct)).emailStatus).toBe("not_configured");
+      const h = harness({ mail: "sent" });
+      expect((await h.service.create(schoolAdmin(), ORG, { ...direct, sendEmail: false })).emailStatus).toBe("skipped");
+      expect(h.mail.send).not.toHaveBeenCalled();
+    });
+    it("re-issued credentials (reset and recover) are e-mailed too, and an invitation never carries a password", async () => {
+      const row = { id: "t1", auth_user_id: "auth-t", email: "p@school.test", full_name: "Pending", status: "active", password_change_required: true, role_code: "instructor" };
+      const h = harness({ mail: "sent", target: row });
+      expect((await h.service.resetTemporary(schoolAdmin(), ORG, "t1")).emailStatus).toBe("sent");
+      const invited = await harness({ mail: "sent" }).service.create(schoolAdmin(), ORG, { ...direct, method: "invite" });
+      expect(invited.temporaryPassword).toBeUndefined(); expect(invited.emailStatus).toBeUndefined();
+    });
+    it("the capability reports whether mail is configured", () => {
+      expect(harness({ mail: "sent" }).service.capabilities().mailConfigured).toBe(true);
+      expect(harness({ mail: "off" }).service.capabilities().mailConfigured).toBe(false);
     });
   });
 });

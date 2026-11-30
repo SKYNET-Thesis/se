@@ -19,6 +19,8 @@ import { catalogApi, curriculumApi, type ApiCourse, type ApiRecord } from '../..
 import { AddContentMenu } from '../../components/authoring/AddContentMenu';
 import { ActivityEditorPanel, type ActivityEditorDraft } from '../../components/authoring/ActivityEditorPanel';
 import { CourseContentEditor, type CurriculumSnapshot } from '../../components/authoring/CourseContentEditor';
+import { BuiltInCourseOutline } from '../../components/authoring/BuiltInCourseOutline';
+import { isBuiltInCourse } from '../../components/authoring/builtInCourse';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { LearnerPreviewModal } from '../../components/authoring/LearnerPreviewModal';
 import { ReadinessChecklistModal } from '../../components/authoring/ReadinessChecklistModal';
@@ -90,6 +92,17 @@ const types = [
 ];
 
 const assignmentTypes = new Set(['guided_practice', 'knowledge_check', 'simulation', 'challenge', 'physical_lab']);
+
+/**
+ * What saving the module dialog sends. The API replaces `content` as a whole, so the other fields are carried over,
+ * and an unchanged summary sends no content at all (a published, delivered course accepts title changes only).
+ */
+export function moduleUpdate(current: { content?: Record<string, unknown> | null } | undefined, draft: { title: string; summary: string }) {
+  if (!current) throw new Error('This module is no longer in the list. Reload the page and try again.');
+  const before = typeof current.content?.summary === 'string' ? current.content.summary : '';
+  // The server merges a content PATCH into the stored content (unsent keys are kept) and rejects the save with 409 LESSON_CHANGED when the stored content is no longer the one this edit started from.
+  return draft.summary === before ? { title: draft.title } : { title: draft.title, content: { summary: draft.summary }, expectedContent: current.content ?? {} };
+}
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Could not save curriculum changes.');
 
@@ -200,10 +213,12 @@ export function CanonicalCurriculumEditor({
   const lessonList = reorderedLessons ?? lessons.data ?? [];
   const lesson = lessonList.find((x) => x.id === lessonId);
 
+  const builtIn = isBuiltInCourse(lessons.data ?? []);
+
   const sections = useQuery({
     queryKey: ['curriculum', lessonId, 'sections'],
     queryFn: () => curriculumApi.sections(lessonId!, token) as Promise<Section[]>,
-    enabled: Boolean(lessonId),
+    enabled: Boolean(lessonId) && !builtIn,
   });
 
   const sectionList = reorderedSections ?? sections.data ?? [];
@@ -286,9 +301,9 @@ export function CanonicalCurriculumEditor({
   });
 
   const saveLesson = useMutation({
-    mutationFn: ({ id, x }: { id: string; x: LessonDraft }) =>
+    mutationFn: async ({ id, x }: { id: string; x: LessonDraft }) =>
       Promise.all([
-        catalogApi.updateLesson(id, token, { title: x.title, content: { summary: x.summary } }),
+        catalogApi.updateLesson(id, token, moduleUpdate(lessonList.find((item) => item.id === id), x)),
         catalogApi.setLessonPrerequisites(id, token, x.prerequisiteLessonIds),
       ]),
     onSuccess: async () => { await done('Module saved.', invalidateLessons)(); closeDialogAfterSuccess(); },
@@ -610,9 +625,11 @@ export function CanonicalCurriculumEditor({
   };
 
   // Preview / readiness data: the Content Editor's curriculum in that view, the selected lesson's tree in Structure view.
-  const modalLessons = viewMode === 'content' && contentSnapshot ? contentSnapshot.lessons : lessonList;
-  const modalSections = viewMode === 'content' && contentSnapshot ? contentSnapshot.sections : sectionList;
-  const modalLessonId = viewMode === 'content' && contentSnapshot ? contentSnapshot.selectedLessonId : lessonId;
+  // The built-in outline reports no snapshot; one left by the editor before the course was recognised must not be used.
+  const useSnapshot = viewMode === 'content' && !builtIn && contentSnapshot !== null;
+  const modalLessons = useSnapshot ? contentSnapshot.lessons : lessonList;
+  const modalSections = useSnapshot ? contentSnapshot.sections : sectionList;
+  const modalLessonId = useSnapshot ? contentSnapshot.selectedLessonId : lessonId;
 
   const openPreview = (snapshot?: CurriculumSnapshot) => {
     if (snapshot) setContentSnapshot(snapshot);
@@ -748,7 +765,9 @@ export function CanonicalCurriculumEditor({
         </button>
       </div>
 
-      {viewMode === 'content' ? (
+      {viewMode === 'content' && builtIn ? (
+        <BuiltInCourseOutline lessons={lessonList} />
+      ) : viewMode === 'content' ? (
         <CourseContentEditor
           course={course}
           token={token}
@@ -852,7 +871,7 @@ export function CanonicalCurriculumEditor({
                   key={x.id}
                   value={x}
                   as="div"
-                  dragListener={!isArchived}
+                  dragListener={!isArchived && !builtIn}
                   onDragStart={handleLessonDragStart}
                   onDragEnd={handleLessonDragEnd}
                   whileDrag={{ scale: 1.01, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20 }}
@@ -861,6 +880,7 @@ export function CanonicalCurriculumEditor({
                     active={lessonId === x.id}
                     label={x.title}
                     disabled={isArchived}
+                    orderLocked={builtIn}
                     onSelect={() => {
                       setLessonId(x.id);
                       setSectionId(undefined);
@@ -888,9 +908,9 @@ export function CanonicalCurriculumEditor({
         {/* Pane 2: Sections */}
         <Pane
           title={lesson ? 'Lessons' : 'Select a module'}
-          badge={lesson ? sectionList.length : undefined}
+          badge={lesson && !builtIn ? sectionList.length : undefined}
           add="Add lesson"
-          disabled={!lesson || isArchived}
+          disabled={!lesson || isArchived || builtIn}
           onAdd={() => {
             setEditId(null);
             setSectionDraft({ title: '' });
@@ -898,6 +918,10 @@ export function CanonicalCurriculumEditor({
         >
           {!lesson ? (
             <p className="py-8 text-center text-xs text-ink-muted">Select a module on the left to view its lessons.</p>
+          ) : builtIn ? (
+            <p className="py-8 text-center text-xs text-ink-muted">Built-in content: the activities of this module are shown in the Content Editor view and are read-only.</p>
+          ) : sections.isError ? (
+            <p role="alert" className="py-8 text-center text-xs text-danger">Lessons could not be loaded: {errorMessage(sections.error)}</p>
           ) : sectionList.length === 0 ? (
             <p className="py-8 text-center text-xs text-ink-muted">No lessons yet. Click "Add lesson" to create one.</p>
           ) : (
@@ -1262,6 +1286,7 @@ function Row({
   onDown,
   active,
   disabled,
+  orderLocked,
   badge,
   statusAction,
 }: {
@@ -1272,6 +1297,8 @@ function Row({
   onDown: () => void;
   active?: boolean;
   disabled?: boolean;
+  /** The position cannot change (built-in course), while the item itself stays editable. */
+  orderLocked?: boolean;
   badge?: ReactNode;
   statusAction?: {
     label: string;
@@ -1291,9 +1318,9 @@ function Row({
       <div className="flex items-center justify-between gap-2 mb-1">
         <div
           className={`cursor-grab active:cursor-grabbing text-ink-subtle hover:text-ink p-1 touch-none select-none ${
-            disabled ? 'cursor-not-allowed opacity-40' : ''
+            disabled || orderLocked ? 'cursor-not-allowed opacity-40' : ''
           }`}
-          title="Drag to reorder"
+          title={orderLocked ? 'The order of built-in modules is fixed' : 'Drag to reorder'}
           aria-hidden="true"
         >
           <GripVerticalIcon className="h-4 w-4 shrink-0" />
@@ -1329,7 +1356,7 @@ function Row({
             size="sm"
             variant="ghost"
             onClick={onUp}
-            disabled={disabled}
+            disabled={disabled || orderLocked}
             title="Move item up"
           >
             ↑
@@ -1339,7 +1366,7 @@ function Row({
             size="sm"
             variant="ghost"
             onClick={onDown}
-            disabled={disabled}
+            disabled={disabled || orderLocked}
             title="Move item down"
           >
             ↓

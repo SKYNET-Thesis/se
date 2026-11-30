@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 
 export const STAFF_ROLES = ["school_admin", "instructor"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -11,6 +11,8 @@ export class CreateStaffAccountDto {
   @IsEmail() @MaxLength(254) email!: string;
   /** Required for instructors (same rule as the Instructor import). */
   @IsOptional() @IsString() @MinLength(1) @MaxLength(64) employeeCode?: string;
+  /** Direct creation only: e-mail the login details to the new account (default true; when mail is not configured the credentials are shown once instead). */
+  @IsOptional() @IsBoolean() sendEmail?: boolean;
 }
 
 export class StaffPasswordChangeDto {

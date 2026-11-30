@@ -21,7 +21,7 @@ export class UpdateCourseDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(32, { each: true }) tags?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(5) @ArrayUnique() @IsUUID('4', { each: true }) prerequisiteCourseIds?: string[];
 }
-export class CreateLessonDto { @IsString() @Matches(/\S/, nonBlank) @MaxLength(240) title!: string; @IsOptional() content?: Record<string, unknown>; }
+export class CreateLessonDto { @IsString() @Matches(/\S/, nonBlank) @MaxLength(240) title!: string; @IsOptional() content?: Record<string, unknown>; /** Optimistic concurrency: the content this edit started from. */ @IsOptional() expectedContent?: Record<string, unknown>; }
 export class UpdateLessonDto { @IsOptional() @IsString() @Matches(/\S/, nonBlank) @MaxLength(240) title?: string; @IsOptional() content?: Record<string, unknown>; }
 export class ReorderLessonsDto { @IsArray() @ArrayUnique() @IsUUID('4', { each: true }) orderedIds!: string[]; }
 export class LessonPrerequisitesDto { @IsArray() @ArrayUnique() @IsUUID('4', { each: true }) prerequisiteLessonIds!: string[]; }

@@ -56,6 +56,13 @@ export function parseSchoolCsv(kind: ImportKind | string, source?: string): Impo
   const file = readSchoolCsv(kind as ImportKind, source);
   return file.ok ? file.rows : [{ row: 1, firstName: '', lastName: '', fullName: '', email: '', errors: [file.message] }];
 }
+/** Marks otherwise-valid student rows whose code the school already has (`existing` is lower case, as the API returns it). */
+export function markExistingStudents(rows: ImportRow[], existing: string[]): ImportRow[] {
+  const taken = new Set(existing);
+  return rows.map((row) => row.errors.length === 0 && row.studentCode && taken.has(row.studentCode.trim().toLowerCase())
+    ? { ...row, errors: ['Duplicate: this student code already exists in this school. To give the student a new password or code, use Teachers & students.'] }
+    : row);
+}
 export function rowStatus(row:ImportRow):ImportStatus{return row.errors.some(error=>error.startsWith('Duplicate'))?'Duplicate':row.errors.length?'Needs review':'Ready';}
 export function importSummary(rows:ImportRow[]){return rows.reduce((summary,row)=>{summary[rowStatus(row)]++;return summary;},{Records:rows.length,Ready:0,Duplicate:0,'Needs review':0} as Record<'Records'|ImportStatus,number>);}
 export function filterImportRows(rows:ImportRow[],status:'All'|ImportStatus,query:string){const needle=query.trim().toLowerCase();return rows.filter(row=>(status==='All'||rowStatus(row)===status)&&(!needle||[row.fullName,row.email,row.employeeCode,row.studentCode,row.gradeLevel,row.guardianEmail].some(value=>value?.toLowerCase().includes(needle))));}

@@ -33,8 +33,8 @@ describe('DownloadPage', () => {
     expect(desktopRelease.previousReleasesUrl).toBe('https://github.com/leduc121/vista_lab/releases');
     const linux = desktopRelease.artifacts.filter((artifact) => artifact.os === 'linux' && artifact.availability === 'release-candidate');
     expect(linux.map((artifact) => artifact.sha256)).toEqual([
-      '170670d517ffb72ff3da915bb35032309a7ac6039395bc4cf14c288913d6dfb1',
-      '2355c39fc3971855f9e78c1dc896240ab3e0782e652664822255246a94e6dea2',
+      '9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1',
+      '7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452',
     ]);
     expect(linux.every((artifact) => artifact.artifactUrl === null)).toBe(true);
   });
@@ -69,6 +69,17 @@ describe('DownloadPage', () => {
     }
     expect(container.querySelectorAll('a[download]')).toHaveLength(0);
     expect(container.textContent).toContain('Coming soon');
+  });
+
+  it('returns to only the assigned Lab after visiting Download', async () => {
+    const id = '7fef64a0-04be-44fb-9fa2-c42cf949f865';
+    window.history.replaceState({}, '', `/download?returnTo=${encodeURIComponent(`/my-learning/${id}`)}`);
+    await render();
+    expect(container.querySelector('header a[href*="my-learning"]')?.getAttribute('href')).toBe(`/my-learning/${id}`);
+    window.history.replaceState({}, '', '/download?returnTo=https%3A%2F%2Fevil.test');
+    await render();
+    expect(container.querySelector('header a[href="/"]')).not.toBeNull();
+    window.history.replaceState({}, '', '/');
   });
 
   it('selects desktop OS after mount and preserves manual selection', async () => {
