@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { curriculumApi, type ApiCourse } from '../../lib/api';
 import type { Lesson, Section } from '../../pages/admin/CanonicalCurriculumEditor';
+import { isBuiltInCourse } from './builtInCourse';
 
 export interface ReadinessChecklistModalProps {
   open: boolean;
@@ -45,17 +46,17 @@ export function ReadinessChecklistModal({
   // The backend publishes a course only when it has a lesson (module) and every module has at least one
   // published section containing a published activity (Course 1 / legacy courses are exempt).
   // Sections are per module, so the other modules' sections are read from the same cache the outline uses.
+  const legacyCourse = isBuiltInCourse(lessons);
   const otherModules = lessons.filter((l) => l.id !== currentLessonId);
   const loaded = useQueries({
     queries: otherModules.map((l) => ({
       queryKey: ['curriculum', l.id, 'sections'],
       queryFn: () => curriculumApi.sections(l.id, token ?? '') as Promise<Section[]>,
-      enabled: open && Boolean(token),
+      enabled: open && Boolean(token) && !legacyCourse,
     })),
   });
   const deliverable = (list: Section[] | undefined) =>
     list?.some((s) => s.status === 'published' && s.learning_activities?.some((a) => a.status === 'published'));
-  const legacyCourse = lessons.some((l) => l.ordinal === 1 && (l.content as { courseOverview?: { label?: string } } | undefined)?.courseOverview?.label === 'Course 1');
   const moduleState = lessons.map((l) => {
     if (l.id === currentLessonId) return { lesson: l, ok: Boolean(deliverable(sections)), pending: false };
     const q = loaded[otherModules.findIndex((m) => m.id === l.id)];

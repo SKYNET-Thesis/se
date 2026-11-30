@@ -96,10 +96,17 @@ export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelec
     } finally { setBusyId(null); }
   };
   const rows = mediaQuery.data ?? [];
+  // The API answers "not found" when the caller does not author this course (a school course belongs to that school's authors).
+  const noAccess = (mediaQuery.error as { status?: number } | null)?.status === 404;
   const icon = (type: MediaAsset['type']) => type === 'video' ? <VideoIcon className="h-5 w-5 text-blue-600" /> : type === 'audio' ? <MusicIcon className="h-5 w-5 text-amber-600" /> : type === 'image' ? <ImageIcon className="h-5 w-5 text-emerald-600" /> : <FileTextIcon className="h-5 w-5 text-indigo-600" />;
   const preview = previewAsset && previewQuery.data?.url ? assetOf(previewAsset, previewQuery.data.url) : null;
 
-  const body = (
+  const body = noAccess ? (
+  <p role="status" className="rounded-lg border border-line bg-sunken/40 p-4 text-sm text-ink">
+    The Learning Media library of this course is not available to your account. Files of a school course are managed by
+    authors of that school; System Administrators manage the files of global courses.
+  </p>
+  ) : (
   <div className="space-y-4">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-1 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 py-1.5"><SearchIcon className="h-4 w-4 text-ink-subtle" /><input placeholder="Search files by name..." value={search} onChange={(event) => setSearch(event.target.value)} className="w-full bg-transparent text-sm outline-none text-ink" aria-label="Search library assets" /></div>
@@ -118,7 +125,10 @@ export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelec
       <Button type="button" size="sm" variant="ghost" onClick={() => { setShowArchived((value) => !value); setNotice(null); setError(null); }} aria-pressed={showArchived}>{showArchived ? 'Back to library' : 'Show archived'}</Button></div>
     {notice && <p role="status" className="rounded-md bg-ok-soft p-3 text-sm text-ok">{notice}</p>}
     {error && <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
-    {mediaQuery.isError && <p role="alert" className="text-sm text-danger">Learning Media library could not be loaded.</p>}
+    {mediaQuery.isError && <div role="alert" className="flex items-center gap-3 text-sm text-danger">
+      <span>Learning Media library could not be loaded: {mediaQuery.error instanceof Error ? mediaQuery.error.message : 'Request failed.'}</span>
+      <Button type="button" size="sm" variant="secondary" onClick={() => void mediaQuery.refetch()}>Retry</Button>
+    </div>}
     <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
       {mediaQuery.isLoading ? <p role="status" className="p-8 text-center text-sm text-ink-muted">Loading course media…</p> : rows.length === 0 ? <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-ink-muted" role="status">{search ? 'No files match your search.' : showArchived ? 'No archived files.' : 'No learning media is available in this course yet.'}</p> : rows.map((row) => { const asset = assetOf(row); return <div key={row.id} className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3.5"><div className="flex min-w-0 flex-1 items-start gap-3"><div className="mt-0.5 shrink-0">{icon(asset.type)}</div><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><h5 className="min-w-0 truncate text-sm font-semibold text-ink" title={asset.name}>{asset.name}</h5><Badge tone="neutral" className="shrink-0">{asset.format}</Badge></div><p className="mt-1 text-xs text-ink-muted">{asset.size} · {asset.uploadedAt} · {showArchived ? `Archived${row.archive_reason ? ` — ${row.archive_reason}` : ''}` : 'Ready'}</p></div></div><div className="ml-3 flex shrink-0 items-center gap-2"><Button size="sm" variant="ghost" icon={<EyeIcon className="h-3.5 w-3.5" />} onClick={() => setPreviewAsset(row)} aria-label={`Preview ${asset.name}`}>Preview</Button>{showArchived ? <Button size="sm" variant="secondary" loading={busyId === row.id} disabled={busyId !== null} onClick={() => void changeArchive(row, false)} aria-label={`Restore ${asset.name}`}>Restore</Button> : <>{!selectionMode && <Button size="sm" variant="ghost" loading={busyId === row.id} disabled={busyId !== null} onClick={() => void changeArchive(row, true)} aria-label={`Archive ${asset.name}`}>Archive</Button>}{selectionMode && (disallowKinds?.[asset.type] ? <span className="max-w-[11rem] text-right text-xs text-ink-muted">{disallowKinds[asset.type]}</span> : <Button size="sm" variant="primary" onClick={() => { onSelectAsset?.(asset); onClose(); }}>Use file</Button>)}</>}</div></div>; })}
     </div>

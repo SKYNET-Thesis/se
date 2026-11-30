@@ -76,6 +76,14 @@ describeDb('real PostgreSQL Classroom Lab Session', () => {
     expect(await open(w.robotA.id)).toHaveLength(1);
   });
 
+  it('lets the School Admin of the school list a classroom\'s robots without membership, and nobody from another school', async () => {
+    const w = await world();
+    const adminOf = (organizationId: string) => user(randomUUID(), [{ id: 'm', organizationId, roleCode: 'school_admin', status: 'active', permissions: ['education.classroom.resource.allocate'] }]);
+    const listed = await service.classroomRobots(adminOf(w.x.org.id), w.room1.id);
+    expect(listed.map((item) => item.robotId)).toEqual([w.robotA.id]);
+    await expect(service.classroomRobots(adminOf(randomUUID()), w.room1.id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('serializes simultaneous Start requests from two classrooms: exactly one wins, never two open rows', async () => {
     for (let round = 0; round < 5; round += 1) {
       const w = await world();

@@ -136,7 +136,8 @@ describe('CanonicalCurriculumEditor', () => {
     input('Require Motion').click();
     button('Save').click();
     await tick();
-    expect(api.updateLesson).toHaveBeenCalledWith('lesson-a', 'token', { title: 'Introduction', content: { summary: 'Old' } });
+    // the summary did not change, so the lesson content is not rewritten
+    expect(api.updateLesson).toHaveBeenCalledWith('lesson-a', 'token', { title: 'Introduction' });
     expect(api.setLessonPrerequisites).toHaveBeenCalledWith('lesson-a', 'token', ['lesson-b']);
   });
 
