@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import React, { act, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -90,8 +90,8 @@ describe('RoleProvider session refresh stability', () => {
   });
 
   it('ignores an older concurrent refresh response after a newer token response wins', async () => {
-    let finishOlder!: (access: { systemRoleCodes: string[]; memberships: [] }) => void;
-    let finishNewer!: (access: { systemRoleCodes: string[]; memberships: [] }) => void;
+    let finishOlder!: (access: { systemRoleCodes: string[]; memberships: { status: string; roleCode: string }[] }) => void;
+    let finishNewer!: (access: { systemRoleCodes: string[]; memberships: { status: string; roleCode: string }[] }) => void;
     mocks.roles.mockResolvedValueOnce({ systemRoleCodes: ['system_admin'], memberships: [] })
       .mockImplementationOnce(() => new Promise((resolve) => { finishOlder = resolve; }))
       .mockImplementationOnce(() => new Promise((resolve) => { finishNewer = resolve; }));
