@@ -66,6 +66,7 @@ export function V2Header() {
                 </a>
               </li>
             ))}
+            <li><Link to="/download" className="group relative inline-flex h-11 items-center text-[14px] font-medium text-[var(--v2-muted)] transition-colors hover:text-[var(--v2-text)]">Download</Link></li>
           </ul>
         </nav>
         <div className="flex items-center gap-2">
@@ -82,6 +83,7 @@ export function V2Header() {
             {NAV.map((item) => (
               <li key={item.id}><a href={`#${item.id}`} onClick={() => setOpen(false)} aria-current={current === item.id ? 'location' : undefined} className="v2-display flex min-h-14 items-center text-[32px] font-medium">{item.label}</a></li>
             ))}
+            <li><Link to="/download" onClick={() => setOpen(false)} className="v2-display flex min-h-14 items-center text-[32px] font-medium">Download</Link></li>
           </ul>
         </nav>
       </div>
