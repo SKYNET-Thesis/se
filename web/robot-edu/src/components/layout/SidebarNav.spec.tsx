@@ -91,4 +91,11 @@ describe('SidebarNav role-based navigation', () => {
     await renderNav('student', '/my-learning/assignment-1');
     expect(current()).toEqual(['My Learning']);
   });
+  it('A07: a student has no redirect-only Dashboard item, and course/lesson pages keep My Learning selected', async () => {
+    await renderNav('student', '/courses/c1/lessons/l2');
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    expect(hrefs).not.toContain('/');
+    expect(hrefs).toContain('/my-learning');
+    expect(Array.from(container.querySelectorAll('a[aria-current="page"]')).map((a) => a.textContent)).toEqual(['My Learning']);
+  });
 });

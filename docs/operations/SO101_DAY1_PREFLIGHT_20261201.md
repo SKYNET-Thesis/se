@@ -41,3 +41,27 @@ Unexpected motion, any joint limit hit, thermal/current fault, lost Shadow while
 
 ## E. Not part of tomorrow
 Dual-arm, VLA, enabling Deep Link, publishing installers, any Terraform/IAM change.
+
+## F. Which runtime is "real"? (do not mix them up)
+| Chain | What it is | May be reported as |
+|---|---|---|
+| Web → API → **R1** (`adapterMode=fake_follower`) → CHECKIK fake adapter | platform path test; provenance `MOCK_RUNTIME` | **never** as real simulation or physical |
+| **Desktop** local MuJoCo workspace (Edge, SO-101 model, measured frames over IPC) → Twin viewer | real MuJoCo physics, local to the Desktop | real simulation (only with the Desktop run + screenshots + evidence id) |
+| Desktop Edge + SO-101 follower on serial, torque enabled | physical | physical acceptance (only after steps 1–12 above on 01/12) |
+
+## G. Local WF-03 harness (platform path, MOCK_RUNTIME) — exact commands
+Prerequisite: ≥3 GiB available RAM, nothing else heavy running. The WF-03 fixture is **single use**: always start from a fresh stack.
+```
+cd <worktree>
+scripts/local_integration_stack.sh down; scripts/local_integration_stack.sh up
+scripts/wf03_runtime_harness.sh up        # CHECKIK adapter :8016 + R1 :8015 + API restarted with VISTA_ROBOT_RUNTIME_MAP
+```
+Readiness (all must hold before the spec): `curl :8015/health`, `curl -H "Authorization: Bearer <runtime token>" :8015/status` → `checkik.reachable=true`, `snapshot.mode=fake_follower`; API `GET /me/.../readiness` → `runtimeOnline=true`. Then, from `web/robot-edu`, export the variables listed in `scripts/wf03_runtime_harness.sh` header comments plus `PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE` (for `wf03-safety-long-run`), `DIGITAL_TWIN_SCOPE_SECRET`, `LEARNING_MEDIA_S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY`, and run `npx playwright test tests/e2e/wf03-runtime-evidence.spec.ts --workers=1`. Each spec that consumes the fixture needs its own fresh stack. Verified 2026-11-30 on develop with this harness (each on a fresh stack): `wf03-runtime-evidence` 1/1 and `wf03-safety-long-run` 4/4 (Stop, End-session, expiry, runtime disconnect → quarantine → recovery releases). The safety spec additionally needs `VISTA_E2E_ADMIN_DATABASE_URL=postgresql://vista_test:intpw@127.0.0.1:55497/vista_test_int?sslmode=disable`, `VISTA_RUNTIME_TOKEN=wf03-local-runtime-token-not-a-secret` and `VISTA_CHECKIK_ADAPTER_TOKEN=wf03-local-adapter-token-not-a-secret`; the harness writes `/tmp/r1-local.json` for its recovery step. These runs are MOCK_RUNTIME, not real simulation. Clean-up: `scripts/wf03_runtime_harness.sh down; scripts/local_integration_stack.sh down`.
+Root cause of the earlier `runtimeOnline=false`: the stack script starts neither R1 nor CHECKIK and sets no `VISTA_ROBOT_RUNTIME_MAP`/`VISTA_RUNTIME_TOKEN`, so the API could not reach a runtime.
+
+## H. Real-simulation and physical sequence for 01/12 (Desktop, in this order)
+1. Start Desktop v0.1.1 from `dist/v0.1.1-main-23e4870-canonical/` (AppImage), sign in as the test student/instructor; Settings → choose the SO-101 MuJoCo scene (`mujoco-menagerie-reference/robotstudio_so101/scene.xml`); confirm the workspace loads under EGL.
+2. Local simulation run → joint frames visible; Twin viewer shows the measured frames with provenance and freshness.
+3. Only then connect the leader/follower (section C steps 2–9), new calibration for both arms, record/replay a short trajectory.
+4. Evidence: upload/attach, then instructor review → rubric → release → student result → Gradebook (web, section C step 12).
+5. Safe shutdown (section C step 11) and write the evidence sheet. Physical acceptance stays NOT RUN until step 3 passes on the real pair.
