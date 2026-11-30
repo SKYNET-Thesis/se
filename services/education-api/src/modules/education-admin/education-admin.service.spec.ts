@@ -289,6 +289,17 @@ describe("EducationAdminService role derivation and provisioning scope", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
+  it("reports which student codes already exist in the school, comparing without regard to case or spaces", async () => {
+    queryRaw.mockResolvedValue([{ code: "s1" }]);
+    await expect(service.existingStudentCodes(schoolAdmin, "school-a", [" S1 ", "S2", "s1"])).resolves.toEqual({ existing: ["s1"] });
+    expect(queryRaw.mock.calls[0].slice(1)).toEqual(["school-a", ["s1", "s2"]]);
+  });
+
+  it("does not disclose another school's student codes", async () => {
+    await expect(service.existingStudentCodes(schoolAdmin, "school-b", ["S1"])).rejects.toBeInstanceOf(NotFoundException);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
   it("rejects provisioning outside the authenticated organization before mutation", async () => {
     await expect(service.importUsers(schoolAdmin, "school-b", { kind: "students", rows: [{ firstName: "Bao", lastName: "Ngoc", studentCode: "S1", gradeLevel: "Grade 3" }] })).rejects.toBeInstanceOf(NotFoundException);
     expect(queryRaw).not.toHaveBeenCalled(); expect(invite).not.toHaveBeenCalled();
