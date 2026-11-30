@@ -43,7 +43,7 @@ export class EducationAdminService {
              m.id AS membership_id, m.status AS membership_status, r.code AS role_code,
              p.employee_code, p.student_code, p.grade_level, p.guardian_email,
              CASE ${pending} WHEN p.account_state='account_setup_pending' OR u.auth_user_id IS NULL THEN 'account_setup_pending'
-                  WHEN u.email_verified_at IS NULL THEN 'invited' ELSE 'active' END AS account_state
+                  WHEN u.status = 'invited' THEN 'invited' ELSE 'active' END AS account_state
       FROM public.memberships m
       JOIN public.users u ON u.id = m.user_id
       JOIN public.roles r ON r.id = m.role_id
@@ -412,7 +412,7 @@ export class EducationAdminService {
       : await this.prisma.$queryRaw<Array<{ code: string }>>`SELECT lower(student_code) AS code FROM public.education_school_user_profiles WHERE organization_id=${organizationId}::uuid AND student_code IS NOT NULL AND lower(student_code)=ANY(${requestedCodes}::text[])`;
     const schoolCode = dto.kind === "students" && requestedCodes.length ? await this.ensureSchoolCode(organizationId) : undefined;
     const existingCodes = new Set(existingRows.map(item => item.code));
-    const results = [] as Array<{ row: number; status: "created" | "unchanged" | "failed"; code?: ImportErrorCode; message?: string; name?: string; schoolCode?: string; studentCode?: string; setupCode?: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string; credentialProvisioningPending?: boolean }>;
+    const results = [] as Array<{ row: number; status: "created" | "unchanged" | "failed"; invitationSent?: boolean; code?: ImportErrorCode; message?: string; name?: string; schoolCode?: string; studentCode?: string; setupCode?: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string; credentialProvisioningPending?: boolean }>;
     for (const { index, row, code, errors } of prepared) {
       if (errors.length) { results.push({ row: index + 2, status: "failed", code: "VALIDATION_ERROR", message: errors.join(" "), name: `${row.firstName} ${row.lastName}`.trim(), ...(dto.kind === "teachers" ? { schoolCode: row.employeeCode } : { studentCode: row.studentCode }) }); continue; }
       if (existingCodes.has(code) && dto.kind === "teachers") { results.push({ row: index + 2, status: "unchanged", name: `${row.firstName} ${row.lastName}`.trim(), schoolCode: row.employeeCode }); continue; }
@@ -485,14 +485,15 @@ export class EducationAdminService {
     const email = row.email?.trim().toLowerCase() || null; const code = (kind === "teachers" ? row.employeeCode : row.studentCode)!.trim(); const fullName = `${row.firstName.trim()} ${row.lastName.trim()}`;
     let authUserId: string | null = null;
     const roleCode = "instructor" as const; const accountState = "invited";
-    if (email) authUserId = (await this.supabaseAdmin.invite(email, fullName, roleCode)).id;
+    let invitationSent = false;
+    if (email) { const identity = await this.supabaseAdmin.invite(email, fullName, roleCode); authUserId = identity.id; invitationSent = !identity.alreadyExisted; }
     await this.prisma.$transaction(async tx => {
       const rows = await tx.$queryRaw<{ id: string }[]>`INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method) VALUES(${authUserId}::uuid,${email},${fullName},'invited','admin_created') ON CONFLICT (auth_user_id) DO UPDATE SET full_name=EXCLUDED.full_name RETURNING id`;
       const userId = rows[0]?.id; if (!userId) throw new ImportProvisioningError("ACCOUNT_PROVISIONING_FAILED", "Domain user insert returned no row.");
       await tx.$executeRaw`INSERT INTO public.memberships(user_id,organization_id,role_id,status) SELECT ${userId}::uuid,${organizationId}::uuid,r.id,'active' FROM public.roles r WHERE r.code=${roleCode} ON CONFLICT(user_id,organization_id) DO UPDATE SET role_id=EXCLUDED.role_id,status='active'`;
       await tx.$executeRaw`INSERT INTO public.education_school_user_profiles(organization_id,user_id,person_type,employee_code,student_code,grade_level,guardian_email,account_state) VALUES(${organizationId}::uuid,${userId}::uuid,'teacher',${code},NULL,NULL,NULL,${accountState}) ON CONFLICT(organization_id,user_id) DO UPDATE SET employee_code=EXCLUDED.employee_code,account_state=EXCLUDED.account_state,updated_at=now()`;
     });
-    return { status: "created" as const };
+    return { status: "created" as const, invitationSent };
   }
 
   private async ensureSchoolCode(organizationId: string): Promise<string> {

@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { ImportProvisioningError } from "./import-errors";
+import { ImportProvisioningError, inviteFailureCode } from "./import-errors";
 
 type SupabaseAdminUser = { id: string; email?: string };
 export type InvitationRole = "school_admin" | "instructor";
@@ -163,19 +163,20 @@ export class SupabaseAdminService {
     return { id: body.id, email: body.email, lastSignInAt: body.last_sign_in_at ?? null };
   }
 
-  async invite(email: string, fullName: string, role: InvitationRole): Promise<SupabaseAdminUser> {
+  /** `alreadyExisted: true` means the e-mail already has a sign-in identity: it is linked and NOTHING is sent (callers must not report an invitation). */
+  async invite(email: string, fullName: string, role: InvitationRole): Promise<SupabaseAdminUser & { alreadyExisted?: boolean }> {
     const baseUrl = this.config.get<string>("SUPABASE_URL")?.replace(/\/$/, "");
     const serviceRole = this.config.get<string>("SUPABASE_SERVICE_ROLE_KEY");
     if (!baseUrl || !serviceRole) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", "Supabase Admin configuration is incomplete.");
     const existing = await this.findByEmail(email, baseUrl, serviceRole);
-    if (existing) return existing;
+    if (existing) return { ...existing, alreadyExisted: true };
     const inviteUrl = new URL(`${baseUrl}/auth/v1/invite`);
     const redirectTo = this.config.get<string>("SUPABASE_INVITE_REDIRECT_URL")?.trim();
     if (redirectTo) inviteUrl.searchParams.set("redirect_to", redirectTo);
     let response: Response;
     try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName, role_display: INVITATION_ROLE_LABELS[role] } }) }); }
     catch (error) { throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", error instanceof Error ? error.message : "Invite network failure."); }
-    if (!response.ok) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", `Invite HTTP ${response.status}: ${await response.text()}`);
+    if (!response.ok) throw new ImportProvisioningError(inviteFailureCode(response.status, await response.text()), `Invite HTTP ${response.status}`);
     return response.json() as Promise<SupabaseAdminUser>;
   }
 
@@ -190,7 +191,7 @@ export class SupabaseAdminService {
     let response: Response;
     try { response = await fetch(inviteUrl, { method: "POST", headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}`, "Content-Type": "application/json" }, body: JSON.stringify({ email, data: { full_name: fullName, role_display: INVITATION_ROLE_LABELS[role] } }), signal: AbortSignal.timeout(10_000) }); }
     catch (error) { throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", error instanceof Error ? error.message : "Invite network failure."); }
-    if (!response.ok) throw new ImportProvisioningError("ACCOUNT_INVITE_FAILED", `Invite HTTP ${response.status}`);
+    if (!response.ok) throw new ImportProvisioningError(inviteFailureCode(response.status, await response.text().catch(() => "")), `Invite HTTP ${response.status}`);
   }
 
   private async findStudentIdentityByAlias(email: string, baseUrl: string, serviceRole: string): Promise<SupabaseAdminUser | null> {

@@ -37,6 +37,7 @@
     "class-validator": "^0.14.1",
     "jose": "5.10.0",
     "mqtt": "^5.10.4",
+    "nodemailer": "^10.6.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -50,6 +51,7 @@
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.2.1",
     "jest": "^30.5.2",
     "prisma": "^5.21.0",
