@@ -17,6 +17,18 @@ or operator evidence. Verify each claim before relying on it.
   implementation evidence for the claimed outcome.
 - **UNKNOWN** — available repository evidence does not establish the fact.
 
+## 2026-11-30 — Production defects, Report 6 and agent split (added; sections below predate it)
+
+Point-in-time notes written by Claude Agent 02. Verify against the checkout and PRs before relying on them.
+
+- **Revisions:** `main` `26c4a1d` (merge of #293) is what `skynex.best/version.json` reported on 30/11; `develop` `37441e2` had the same tree. No acceptance record exists for `26c4a1d`.
+- **Open PR [#295](https://github.com/SKYNET-Thesis/se/pull/295) into `develop` — IMPLEMENTED, not merged, not deployed.** Four defects observed on Production `26c4a1d`: Course Builder showed Course 1 as empty (409 on section authoring); "Open result" dead end on quiz attempts without a question snapshot; School Admin Lab Session panel "Classroom was not found" (`lab-robots` access); Media Library load error for a System Administrator on a school course (authorization unchanged, message fixed). CI result: see the PR checks. Production acceptance steps are in the PR description.
+- **Open after #295:** built-in Course 1 activities are read-only in Course Builder (editing needs a data migration and an owner decision); `PATCH /admin/lessons/:id` still replaces `content` as a whole, so every client must send the full object; modules of a built-in course can still be reordered although its activities depend on module order.
+- **Other open PRs:** #294 and `vista_lab` #12 (Web to Desktop deep link, Codex); #162, #183, #153, #172, #224 are older.
+- **Observed on Production 30/11:** the School Admin page showed no "Create instructor account" button, so direct staff account creation appears not to be enabled (server setting not inspected). Desktop 0.1.1 is a release candidate, not published; the only published package is 0.1.0.
+- **Report 6 (user guides):** draft with Production screenshots is kept outside the repository by Claude Agent 02; screenshots of the screens changed by #295 must be retaken after deployment.
+- **Work split set by the owner:** Claude 01 — staff accounts, Create School Admin, e-mail delivery. Codex — A07, Download page, installer, desktop deep link. Claude 02 — Web QA and UI, these fixes, Report 6.
+
 ## Production release, 2026-11-24 (added; sections below predate it)
 
 - **VISTA EDUCATION PLATFORM: PRODUCTION DEPLOYED AND VERIFIED** (Education API and Web; public, deployment and infrastructure acceptance passed, **signed-in acceptance still pending**, see below) at main `77db65a75fc14696bb99032a2795bed25b98ab7b` (merge of release PR #195, deploy run #345, all 8 jobs passed, schema-gate compatible against project `ovijutkvaaxohauvuxbj`). `version.json` reports this SHA on `skynex.best`, `www.skynex.best` and the CloudFront domain; API health 200; container healthy. Rollback target: image `5c5667b` (ECR digest `sha256:fcc3c20f...`, also on the host as `/opt/vista/previous-image`).

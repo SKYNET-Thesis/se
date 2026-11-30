@@ -97,7 +97,8 @@ const assignmentTypes = new Set(['guided_practice', 'knowledge_check', 'simulati
  * What saving the module dialog sends. The API replaces `content` as a whole, so the other fields are carried over,
  * and an unchanged summary sends no content at all (a published, delivered course accepts title changes only).
  */
-export function moduleUpdate(current: { content?: Record<string, unknown> | null }, draft: { title: string; summary: string }) {
+export function moduleUpdate(current: { content?: Record<string, unknown> | null } | undefined, draft: { title: string; summary: string }) {
+  if (!current) throw new Error('This module is no longer in the list. Reload the page and try again.');
   const before = typeof current.content?.summary === 'string' ? current.content.summary : '';
   return draft.summary === before ? { title: draft.title } : { title: draft.title, content: { ...(current.content ?? {}), summary: draft.summary } };
 }
@@ -299,9 +300,9 @@ export function CanonicalCurriculumEditor({
   });
 
   const saveLesson = useMutation({
-    mutationFn: ({ id, x }: { id: string; x: LessonDraft }) =>
+    mutationFn: async ({ id, x }: { id: string; x: LessonDraft }) =>
       Promise.all([
-        catalogApi.updateLesson(id, token, moduleUpdate(lessonList.find((item) => item.id === id) ?? {}, x)),
+        catalogApi.updateLesson(id, token, moduleUpdate(lessonList.find((item) => item.id === id), x)),
         catalogApi.setLessonPrerequisites(id, token, x.prerequisiteLessonIds),
       ]),
     onSuccess: async () => { await done('Module saved.', invalidateLessons)(); closeDialogAfterSuccess(); },

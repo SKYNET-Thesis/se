@@ -295,6 +295,7 @@ export class LabSessionService {
     if (!room[0]) throw labSessionError("not_found", "CLASSROOM_NOT_FOUND", "Classroom was not found.");
     // Same rule as classroomSessions: the School Admin who allocates this school's robots may see them without being a classroom member.
     await this.scope.assertClassroomAccess(user, classroomId).catch(async (denied) => {
+      if (!(denied instanceof NotFoundException)) throw denied;
       await this.schoolAdminOrganization(user, room[0].organization_id).catch(() => { throw denied; });
     });
     await this.reconcileClassroom(classroomId);

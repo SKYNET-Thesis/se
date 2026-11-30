@@ -14,4 +14,8 @@ describe('saving a module', () => {
       content: { version: 1, summary: 'New summary', courseOverview: { label: 'Course 1' }, conceptSections: [{ title: 'A', content: 'B' }] },
     });
   });
+
+  it('refuses to save when the module is no longer in the list, rather than writing content over an unknown state', () => {
+    expect(() => moduleUpdate(undefined, { title: 'Intro', summary: 'New summary' })).toThrow('Reload');
+  });
 });
