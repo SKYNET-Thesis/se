@@ -17,6 +17,9 @@ Scope: ONE pair, owner present, a second person at the E-stop. No dual-arm, no V
 4. **Desktop build** [CODEX]: published 0.1.0 vs candidate 0.1.1 (AppImage/DEB RC, no public URL). Decide which build runs tomorrow; Deep Link stays OFF.
 5. **Identity handover** [OWNER]: only ONE client may use the Thing id. Stop R1/CHECKIK first; confirm the Shadow goes stale (>15 s) before starting the Desktop runtime (IOT_READINESS §4).
 
+6. **Facts verified read-only on the Edge workstation (30/11):** user is in `dialout` and `plugdev`; no serial device attached yet (`/dev/serial/by-id` absent, expected); LeRobot calibration files from earlier sessions exist under `~/.cache/huggingface/lerobot/calibration/{robots/so_follower,teleoperators/so_leader}` (names such as `arm_right`, `Teleop`, `so_follower`) — they belong to unknown earlier hardware: **recalibrate the pair tomorrow, do not trust them**; device certificate files present in `~/vista-edge-certs/` (cert ACTIVE in AWS IoT, Thing has exactly one principal); API secret has `VISTA_IOT_ENABLED=true`, 4 SQS queues empty.
+7. **Desktop artifacts:** canonical v0.1.1 candidate (source `23e4870`) = AppImage `9a83dca0…`, DEB `7d1b9105…` (Desktop `main` pins these; web manifest now matches, was stale). Not published as a GitHub Release (only 0.1.0 pre-release exists), so Download shows "Coming soon" and the Deep Link handler is not registered (`APP_PROTOCOL_ENABLED=0`). Tomorrow run the AppImage/DEB from `dist/v0.1.1-main-23e4870-canonical/` directly.
+
 ## C. Ordered checklist (stop at the first failure)
 | # | Step | Pass criterion |
 |---|---|---|

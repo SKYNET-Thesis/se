@@ -33,8 +33,8 @@ describe('DownloadPage', () => {
     expect(desktopRelease.previousReleasesUrl).toBe('https://github.com/leduc121/vista_lab/releases');
     const linux = desktopRelease.artifacts.filter((artifact) => artifact.os === 'linux' && artifact.availability === 'release-candidate');
     expect(linux.map((artifact) => artifact.sha256)).toEqual([
-      '170670d517ffb72ff3da915bb35032309a7ac6039395bc4cf14c288913d6dfb1',
-      '2355c39fc3971855f9e78c1dc896240ab3e0782e652664822255246a94e6dea2',
+      '9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1',
+      '7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452',
     ]);
     expect(linux.every((artifact) => artifact.artifactUrl === null)).toBe(true);
   });

@@ -15,8 +15,8 @@ export const desktopRelease = {
   status: 'release-candidate-not-publicly-approved',
   previousReleasesUrl: 'https://github.com/leduc121/vista_lab/releases',
   artifacts: [
-    { os: 'linux', architecture: 'x64', packageType: 'AppImage', artifactUrl: null, sizeBytes: 199606972, sha256: '170670d517ffb72ff3da915bb35032309a7ac6039395bc4cf14c288913d6dfb1', availability: 'release-candidate' },
-    { os: 'linux', architecture: 'x64', packageType: 'DEB', artifactUrl: null, sizeBytes: 148159408, sha256: '2355c39fc3971855f9e78c1dc896240ab3e0782e652664822255246a94e6dea2', availability: 'release-candidate' },
+    { os: 'linux', architecture: 'x64', packageType: 'AppImage', artifactUrl: null, sizeBytes: 188535322, sha256: '9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1', availability: 'release-candidate' },
+    { os: 'linux', architecture: 'x64', packageType: 'DEB', artifactUrl: null, sizeBytes: 131403906, sha256: '7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452', availability: 'release-candidate' },
     { os: 'windows', architecture: 'arm64', packageType: 'EXE', artifactUrl: null, availability: 'unavailable' },
     { os: 'linux', architecture: 'arm64', packageType: 'AppImage', artifactUrl: null, availability: 'unavailable' },
     { os: 'macos', architecture: 'arm64', packageType: 'DMG', artifactUrl: null, availability: 'unavailable' },
