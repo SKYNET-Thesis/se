@@ -773,7 +773,12 @@ async function postQuestionFile<T>(path: string, token: string, file: File, fiel
   if (!response.ok) { const payload = await response.json().catch(() => null) as { message?: string | string[] } | null; throw new ApiError(response.status, [payload?.message ?? `Import failed (${response.status}).`].flat().join(' ')); }
   return response.json() as Promise<T>;
 }
+export interface UnpublishedQuestion { versionId: string; questionId: string; code: string; type: string; status: 'draft' | 'in_review'; stem: string; options: Array<{ id: string; text: string }>; answerKey: string[]; explanation: string | null; objectiveCodes: string[] }
+
 export const quizAuthoringApi = {
+  unpublished: (lessonId: string, token: string) => apiGet<UnpublishedQuestion[]>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/unpublished`, token),
+  submitReview: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/review`, token, 'POST', {}),
+  publishVersion: (versionId: string, token: string) => apiRequest<ApiRecord>(`/author/question-bank/versions/${versionId}/publish`, token, 'POST', {}),
   importPreview: (lessonId: string, token: string, file: File) => postQuestionFile<QuestionImportPreview>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import/preview`, token, file),
   importCommit: (lessonId: string, token: string, file: File, fields: { objectiveId?: string; newObjective?: string; expectedSha256?: string; confirm?: string; publish?: string }) => postQuestionFile<QuestionImportResult>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import`, token, file, fields as Record<string, string>),
   downloadTemplate: async (token: string, format: 'csv' | 'xlsx') => {
