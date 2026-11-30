@@ -293,7 +293,10 @@ export class LabSessionService {
     await this.requireSchema();
     const room = await this.prisma.$queryRaw<Array<{ organization_id: string }>>`SELECT organization_id FROM public.learning_classrooms WHERE id=${classroomId}::uuid`;
     if (!room[0]) throw labSessionError("not_found", "CLASSROOM_NOT_FOUND", "Classroom was not found.");
-    await this.scope.assertClassroomAccess(user, classroomId);
+    // Same rule as classroomSessions: the School Admin who allocates this school's robots may see them without being a classroom member.
+    await this.scope.assertClassroomAccess(user, classroomId).catch(async (denied) => {
+      await this.schoolAdminOrganization(user, room[0].organization_id).catch(() => { throw denied; });
+    });
     await this.reconcileClassroom(classroomId);
     const rows = await this.prisma.$queryRaw<Array<{
       robot_id: string; name: string; serial_no: string; model_name: string; robot_status: string; entitled: boolean;
