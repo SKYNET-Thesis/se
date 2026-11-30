@@ -11,6 +11,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
+import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
+import { requiresDesktopLab } from '../lib/desktopLabLink';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -62,6 +64,7 @@ export function StudentAssignmentDetail() {
     <h1 className="mt-2 text-3xl font-semibold text-ink">{item.title}</h1>
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
     <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
+    {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
     {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
