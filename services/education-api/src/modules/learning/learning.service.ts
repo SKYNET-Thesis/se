@@ -200,6 +200,8 @@ export class LearningService {
     if (input.content !== undefined && (input.content === null || typeof input.content !== 'object' || Array.isArray(input.content))) throw new BadRequestException('Lesson content must be an object.');
     if (input.expectedContent !== undefined && (input.expectedContent === null || typeof input.expectedContent !== 'object' || Array.isArray(input.expectedContent))) throw new BadRequestException('expectedContent must be an object.');
     const title = input.title === undefined ? undefined : requiredTitle(input.title, 'Lesson title');
+    // A title-only rename touches no body content: no merge and no precondition are needed, so it keeps the plain single-statement update.
+    if (input.content === undefined && input.expectedContent === undefined) return this.prisma.learning_lessons.update({ where: { id: lessonId }, data: { ...(title === undefined ? {} : { title }) } });
     return this.prisma.$transaction(async (tx) => {
       // Lock the row so two saves cannot interleave between the precondition check and the write.
       const rows = await tx.$queryRaw<Array<{ content: unknown }>>`SELECT content FROM public.learning_lessons WHERE id=${lessonId}::uuid FOR UPDATE`;
