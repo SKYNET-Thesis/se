@@ -17,6 +17,12 @@ or operator evidence. Verify each claim before relying on it.
   implementation evidence for the claimed outcome.
 - **UNKNOWN** — available repository evidence does not establish the fact.
 
+## 2026-11-30 (evening) — WF-01/WF-02 close-out (added by Claude Agent 02)
+
+- PR #295 was merged into `develop` (`ca97728`). It is not in `main` and not deployed.
+- Follow-up PR from `bugfix/wf01-wf02-closeout-20261130` — **IMPLEMENTED**, see the PR for CI: imported draft questions can be published from the quiz builder (D05); the student import preview marks codes the school already has (D06, new read-only endpoint); modules of the built-in Course 1 cannot be reordered. No migration.
+- **Still open in WF-01/WF-02:** D02, D03, D08 (staff invitation and account state, Claude 01); D-11 (legacy allocation `PUT`, owner decision); O02 (some write routes validate the body before tenant authorization); lesson `content` PATCH replacement and concurrent module edits (Claude 01). Production acceptance of authoring and publishing still needs approved test content.
+
 ## 2026-11-30 — Production defects, Report 6 and agent split (added; sections below predate it)
 
 Point-in-time notes written by Claude Agent 02. Verify against the checkout and PRs before relying on them.
