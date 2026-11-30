@@ -33,7 +33,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
     onChange(items[next].id);
   };
   return (
-    <div role="tablist" aria-label={label} className={cn('flex items-end gap-1 border-b border-line', className)}>
+    <div role="tablist" aria-label={label} className={cn('flex items-end gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--line))]', className)}>
       {items.map((item, i) => {
         const selected = item.id === value;
         return (
@@ -49,7 +49,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
-              '-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 font-medium transition-colors duration-150',
+              'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 font-medium transition-colors duration-150',
               size === 'sm' ? 'px-2 pb-2 pt-2.5 text-[13px]' : 'px-2 pb-2.5 pt-2 text-[13px] sm:px-3 sm:text-sm',
               selected ? 'border-accent text-ink' : 'border-transparent text-ink-muted hover:text-ink'
             )}>
