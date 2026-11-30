@@ -79,5 +79,7 @@ export class EducationAdminController {
   @Get("classrooms/:classroomId/eligible-robots") eligibleRobots(@CurrentUser() user: AuthenticatedUser, @Param("classroomId", ParseUUIDPipe) classroomId: string) { return this.educationAdmin.eligibleRobots(user, classroomId); }
   @Delete("classrooms/:classroomId/robot-allocations/:robotId") removeRobotAllocation(@CurrentUser() user: AuthenticatedUser, @Param("classroomId", ParseUUIDPipe) classroomId: string, @Param("robotId", ParseUUIDPipe) robotId: string) { return this.educationAdmin.removeRobotAllocation(user, classroomId, robotId); }
   @Post("classrooms/:classroomId/robot-allocations") addRobotAllocation(@CurrentUser() user: AuthenticatedUser, @Param("classroomId", ParseUUIDPipe) classroomId: string, @Body() dto: AllocateClassroomRobotDto) { return this.educationAdmin.allocateRobot(user, classroomId, dto); }
+  /** @deprecated D-11: adds (does not replace) like POST …/robot-allocations; clients should use POST/DELETE. */
+  @Header("Deprecation", "true") @Header("Link", '</api/v1/education-admin/classrooms/{classroomId}/robot-allocations>; rel="successor-version"')
   @Put("classrooms/:classroomId/robot-allocation") allocateRobot(@CurrentUser() user: AuthenticatedUser, @Param("classroomId", ParseUUIDPipe) classroomId: string, @Body() dto: AllocateClassroomRobotDto) { return this.educationAdmin.allocateRobot(user, classroomId, dto); }
 }
