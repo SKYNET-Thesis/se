@@ -26,6 +26,6 @@ curl -fsS http://127.0.0.1:8015/health >/dev/null || { echo "R1 did not come up:
 OLD=$(api_pid); [ -n "$OLD" ] && kill "$OLD" && sleep 2
 (cd services/education-api && set -a && . "$ENV_FILE" && set +a && \
   VISTA_RUNTIME_TOKEN=$TOKEN VISTA_ROBOT_RUNTIME_MAP="{\"$ROBOT_ID\":{\"baseUrl\":\"http://127.0.0.1:8015\",\"logicalIdentity\":\"vista-classroom-fake\"}}" \
-  nohup node dist/main.js >/tmp/vista-int-api.log 2>&1 &)
+  nohup node dist/main.js >/tmp/vista-int-api.log 2>&1 &) >/dev/null 2>&1 </dev/null
 for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3001/api/v1/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:3001/api/v1/health >/dev/null && echo "wf03 harness up: adapter :8016, R1 :8015 (fake_follower = MOCK_RUNTIME), API :3001 mapped for robot $ROBOT_ID"
