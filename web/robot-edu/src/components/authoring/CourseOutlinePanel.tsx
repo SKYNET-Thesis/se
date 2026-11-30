@@ -19,6 +19,7 @@ export interface CourseOutlinePanelProps {
   courseTitle: string;
   lessons: Lesson[];
   sectionsByLesson: Record<string, Section[]>;
+  sectionErrors?: Record<string, { message: string; retry: () => void }>;
   selectedActivityId?: string;
   selectedLessonId?: string;
   selectedSectionId?: string;
@@ -55,6 +56,7 @@ export function getActivityIcon(type: string, className = 'h-4 w-4') {
 export function CourseOutlinePanel({
   lessons,
   sectionsByLesson,
+  sectionErrors,
   selectedActivityId,
   selectedLessonId,
   selectedSectionId,
@@ -236,7 +238,14 @@ export function CourseOutlinePanel({
                 {/* Expanded Sections / Lessons inside Module */}
                 {isLessonExpanded && (
                   <div className="pl-4 pr-2 pb-2 pt-1 border-t border-line/40 space-y-1.5 bg-sunken/10">
-                    {sections.length === 0 ? (
+                    {sectionErrors?.[lessonItem.id] ? (
+                      <div role="alert" className="py-2 pl-3">
+                        <p className="text-2xs text-danger">Lessons could not be loaded: {sectionErrors[lessonItem.id].message}</p>
+                        <button type="button" onClick={sectionErrors[lessonItem.id].retry} className="mt-1 block text-2xs font-medium text-accent-ink hover:underline">
+                          Retry
+                        </button>
+                      </div>
+                    ) : sections.length === 0 ? (
                       <div className="py-2 pl-3">
                         <p className="text-2xs text-ink-muted italic">No lessons in this module.</p>
                         <button

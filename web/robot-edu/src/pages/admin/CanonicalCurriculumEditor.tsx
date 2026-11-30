@@ -19,6 +19,8 @@ import { catalogApi, curriculumApi, type ApiCourse, type ApiRecord } from '../..
 import { AddContentMenu } from '../../components/authoring/AddContentMenu';
 import { ActivityEditorPanel, type ActivityEditorDraft } from '../../components/authoring/ActivityEditorPanel';
 import { CourseContentEditor, type CurriculumSnapshot } from '../../components/authoring/CourseContentEditor';
+import { BuiltInCourseOutline } from '../../components/authoring/BuiltInCourseOutline';
+import { isBuiltInCourse } from '../../components/authoring/builtInCourse';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { LearnerPreviewModal } from '../../components/authoring/LearnerPreviewModal';
 import { ReadinessChecklistModal } from '../../components/authoring/ReadinessChecklistModal';
@@ -90,6 +92,15 @@ const types = [
 ];
 
 const assignmentTypes = new Set(['guided_practice', 'knowledge_check', 'simulation', 'challenge', 'physical_lab']);
+
+/**
+ * What saving the module dialog sends. The API replaces `content` as a whole, so the other fields are carried over,
+ * and an unchanged summary sends no content at all (a published, delivered course accepts title changes only).
+ */
+export function moduleUpdate(current: { content?: Record<string, unknown> | null }, draft: { title: string; summary: string }) {
+  const before = typeof current.content?.summary === 'string' ? current.content.summary : '';
+  return draft.summary === before ? { title: draft.title } : { title: draft.title, content: { ...(current.content ?? {}), summary: draft.summary } };
+}
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Could not save curriculum changes.');
 
@@ -200,10 +211,12 @@ export function CanonicalCurriculumEditor({
   const lessonList = reorderedLessons ?? lessons.data ?? [];
   const lesson = lessonList.find((x) => x.id === lessonId);
 
+  const builtIn = isBuiltInCourse(lessons.data ?? []);
+
   const sections = useQuery({
     queryKey: ['curriculum', lessonId, 'sections'],
     queryFn: () => curriculumApi.sections(lessonId!, token) as Promise<Section[]>,
-    enabled: Boolean(lessonId),
+    enabled: Boolean(lessonId) && !builtIn,
   });
 
   const sectionList = reorderedSections ?? sections.data ?? [];
@@ -288,7 +301,7 @@ export function CanonicalCurriculumEditor({
   const saveLesson = useMutation({
     mutationFn: ({ id, x }: { id: string; x: LessonDraft }) =>
       Promise.all([
-        catalogApi.updateLesson(id, token, { title: x.title, content: { summary: x.summary } }),
+        catalogApi.updateLesson(id, token, moduleUpdate(lessonList.find((item) => item.id === id) ?? {}, x)),
         catalogApi.setLessonPrerequisites(id, token, x.prerequisiteLessonIds),
       ]),
     onSuccess: async () => { await done('Module saved.', invalidateLessons)(); closeDialogAfterSuccess(); },
@@ -610,9 +623,11 @@ export function CanonicalCurriculumEditor({
   };
 
   // Preview / readiness data: the Content Editor's curriculum in that view, the selected lesson's tree in Structure view.
-  const modalLessons = viewMode === 'content' && contentSnapshot ? contentSnapshot.lessons : lessonList;
-  const modalSections = viewMode === 'content' && contentSnapshot ? contentSnapshot.sections : sectionList;
-  const modalLessonId = viewMode === 'content' && contentSnapshot ? contentSnapshot.selectedLessonId : lessonId;
+  // The built-in outline reports no snapshot; one left by the editor before the course was recognised must not be used.
+  const useSnapshot = viewMode === 'content' && !builtIn && contentSnapshot !== null;
+  const modalLessons = useSnapshot ? contentSnapshot.lessons : lessonList;
+  const modalSections = useSnapshot ? contentSnapshot.sections : sectionList;
+  const modalLessonId = useSnapshot ? contentSnapshot.selectedLessonId : lessonId;
 
   const openPreview = (snapshot?: CurriculumSnapshot) => {
     if (snapshot) setContentSnapshot(snapshot);
@@ -748,7 +763,9 @@ export function CanonicalCurriculumEditor({
         </button>
       </div>
 
-      {viewMode === 'content' ? (
+      {viewMode === 'content' && builtIn ? (
+        <BuiltInCourseOutline lessons={lessonList} />
+      ) : viewMode === 'content' ? (
         <CourseContentEditor
           course={course}
           token={token}
@@ -888,9 +905,9 @@ export function CanonicalCurriculumEditor({
         {/* Pane 2: Sections */}
         <Pane
           title={lesson ? 'Lessons' : 'Select a module'}
-          badge={lesson ? sectionList.length : undefined}
+          badge={lesson && !builtIn ? sectionList.length : undefined}
           add="Add lesson"
-          disabled={!lesson || isArchived}
+          disabled={!lesson || isArchived || builtIn}
           onAdd={() => {
             setEditId(null);
             setSectionDraft({ title: '' });
@@ -898,6 +915,10 @@ export function CanonicalCurriculumEditor({
         >
           {!lesson ? (
             <p className="py-8 text-center text-xs text-ink-muted">Select a module on the left to view its lessons.</p>
+          ) : builtIn ? (
+            <p className="py-8 text-center text-xs text-ink-muted">Built-in content: the activities of this module are shown in the Content Editor view and are read-only.</p>
+          ) : sections.isError ? (
+            <p role="alert" className="py-8 text-center text-xs text-danger">Lessons could not be loaded: {errorMessage(sections.error)}</p>
           ) : sectionList.length === 0 ? (
             <p className="py-8 text-center text-xs text-ink-muted">No lessons yet. Click "Add lesson" to create one.</p>
           ) : (
