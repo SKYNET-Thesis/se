@@ -51,4 +51,29 @@ describe('student import preview', () => {
     await waitFor(() => expect(document.body.textContent).toContain('could not be checked against the school'));
     expect(rowText('STU-2')).toContain('Ready');
   });
+
+  it('shows the file chosen last even when an earlier one finishes reading later', async () => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter><SchoolImportUsers organizationId="school-a" studentsOnly /></MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    const choose = async (code: string, read: Promise<void>) => {
+      const content = ['first_name,last_name,student_code,grade_level', `A,B,${code},6`].join('\n');
+      const file = new File([content], `${code}.csv`, { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: async () => { await read; return content; } });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    };
+    let finishFirst!: () => void;
+    await choose('SLOW-1', new Promise<void>((resolve) => { finishFirst = resolve; }));
+    await choose('FAST-2', Promise.resolve());
+    await waitFor(() => expect(rowText('FAST-2')).toContain('Ready'));
+    await act(async () => { finishFirst(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(rowText('FAST-2')).toContain('Ready');
+    expect(rowText('SLOW-1')).toBe('');
+  });
 });

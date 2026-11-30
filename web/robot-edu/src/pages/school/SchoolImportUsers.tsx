@@ -49,13 +49,15 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
   const switchKind = (next: ImportKind) => { uploadSequence.current++; setCodeCheckFailed(false); setKind(next); setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); };
   const chooseAnother = () => { uploadSequence.current++; setCodeCheckFailed(false); setRows([]); setFileName(''); setResult(null); setProvisionError(null); setReviewOpen(false); resetReviewControls(); if (fileRef.current) fileRef.current.value = ''; };
   const upload = async (file: File) => {
+    // Taken before any await, so the file chosen last wins however long reading or checking takes.
+    const sequence = ++uploadSequence.current;
+    setCodeCheckFailed(false);
     setFileName(file.name); setResult(null); setProvisionError(null); resetReviewControls();
     try {
       // .xlsx is read on the server (bounded reader, no formulas); .csv is read locally. Both end up in the same review and validation.
       const text = file.name.toLowerCase().endsWith('.xlsx') ? (await educationAdminApi.parseImportFile(organizationId, token, file)).csv : await file.text();
+      if (sequence !== uploadSequence.current) return;
       let parsed = parseSchoolCsv(kind, text);
-      const sequence = ++uploadSequence.current;
-      setCodeCheckFailed(false);
       const codes = kind === 'students' ? parsed.filter(row => row.errors.length === 0 && row.studentCode).map(row => row.studentCode!) : [];
       if (codes.length && organizationId) {
         try { parsed = markExistingStudents(parsed, (await educationAdminApi.existingStudentCodes(organizationId, token, codes)).existing); }
@@ -63,7 +65,7 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
         if (sequence !== uploadSequence.current) return;
       }
       setRows(parsed);
-    } catch (error) { setRows([{ row: 1, firstName: '', lastName: '', fullName: '', email: '', errors: [error instanceof Error ? error.message : 'The file could not be read.'] }]); }
+    } catch (error) { if (sequence !== uploadSequence.current) return; setRows([{ row: 1, firstName: '', lastName: '', fullName: '', email: '', errors: [error instanceof Error ? error.message : 'The file could not be read.'] }]); }
     setReviewOpen(true);
   };
   const download = () => { const link = document.createElement('a'); const url = URL.createObjectURL(new Blob([template(kind)], { type: 'text/csv' })); link.href = url; link.download = `vista-${kind}-template.csv`; link.click(); URL.revokeObjectURL(url); };
