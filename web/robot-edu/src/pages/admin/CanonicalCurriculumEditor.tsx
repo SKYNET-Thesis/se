@@ -100,7 +100,8 @@ const assignmentTypes = new Set(['guided_practice', 'knowledge_check', 'simulati
 export function moduleUpdate(current: { content?: Record<string, unknown> | null } | undefined, draft: { title: string; summary: string }) {
   if (!current) throw new Error('This module is no longer in the list. Reload the page and try again.');
   const before = typeof current.content?.summary === 'string' ? current.content.summary : '';
-  return draft.summary === before ? { title: draft.title } : { title: draft.title, content: { ...(current.content ?? {}), summary: draft.summary } };
+  // The server merges a content PATCH into the stored content (unsent keys are kept) and rejects the save with 409 LESSON_CHANGED when the stored content is no longer the one this edit started from.
+  return draft.summary === before ? { title: draft.title } : { title: draft.title, content: { summary: draft.summary }, expectedContent: current.content ?? {} };
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Could not save curriculum changes.');

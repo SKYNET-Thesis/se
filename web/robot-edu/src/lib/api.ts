@@ -664,7 +664,7 @@ export const catalogApi = {
   archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),
   unpublishCourse: (courseId:string,token:string) => apiRequest<{id:string;status:string}>(`/admin/courses/${courseId}/unpublish`,token,'POST'),
   createLesson: (courseId:string,token:string,body:{title:string;content?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/courses/${courseId}/lessons`,token,'POST',body),
-  updateLesson: (lessonId:string,token:string,body:{title?:string;content?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/lessons/${lessonId}`,token,'PATCH',body),
+  updateLesson: (lessonId:string,token:string,body:{title?:string;content?:Record<string,unknown>;expectedContent?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/lessons/${lessonId}`,token,'PATCH',body),
   reorderLessons: async (courseId:string,token:string,orderedIds:string[]) => {
     if (!courseId) throw new Error('Course ID is required to reorder lessons.');
     return apiRequest<ApiRecord>(`/admin/courses/${encodeURIComponent(courseId)}/lessons/order`,token,'POST',{orderedIds});

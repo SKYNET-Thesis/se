@@ -21,6 +21,20 @@ const requiredTitle = (value: string, label: string): string => {
   return title;
 };
 
+/** Deterministic JSON (sorted keys) used to compare lesson content. */
+export function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Shallow merge of a lesson-content PATCH into the stored content: unsent keys are preserved, `null` deletes a key. */
+export function mergeLessonContent(current: unknown, patch: Record<string, unknown>): Record<string, unknown> {
+  const base = current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
+  for (const [key, value] of Object.entries(patch)) { if (value === null) delete base[key]; else base[key] = value; }
+  return base;
+}
+
 @Injectable()
 export class LearningService {
   constructor(
@@ -178,12 +192,26 @@ export class LearningService {
     return this.prisma.learning_lessons.create({ data: { course_id: courseId, title: requiredTitle(input.title, 'Lesson title')!, content: (input.content ?? {}) as Prisma.InputJsonValue, ordinal: ordinal + 1 } });
   }
 
-  async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown> }) {
+  async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown>; expectedContent?: Record<string, unknown> }) {
     const lesson = await this.prisma.learning_lessons.findUnique({ where: { id: lessonId } }); if (!lesson) throw new NotFoundException('Lesson was not found.'); const course = await this.authorCourse(user, lesson.course_id);
     if (course.status === 'archived') throw new ConflictException('An archived course cannot change curriculum.');
     // Titles are cosmetic; lesson body content is meaning-bearing for enrolled learners.
     if (input.content !== undefined) await assertCurriculumMutable(this.prisma, lesson.course_id, 'Changing lesson content');
-    return this.prisma.learning_lessons.update({ where: { id: lessonId }, data: { ...(input.title === undefined ? {} : { title: requiredTitle(input.title, 'Lesson title') }), ...(input.content === undefined ? {} : { content: input.content as Prisma.InputJsonValue }) } });
+    if (input.content !== undefined && (input.content === null || typeof input.content !== 'object' || Array.isArray(input.content))) throw new BadRequestException('Lesson content must be an object.');
+    if (input.expectedContent !== undefined && (input.expectedContent === null || typeof input.expectedContent !== 'object' || Array.isArray(input.expectedContent))) throw new BadRequestException('expectedContent must be an object.');
+    const title = input.title === undefined ? undefined : requiredTitle(input.title, 'Lesson title');
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the row so two saves cannot interleave between the precondition check and the write.
+      const rows = await tx.$queryRaw<Array<{ content: unknown }>>`SELECT content FROM public.learning_lessons WHERE id=${lessonId}::uuid FOR UPDATE`;
+      if (!rows[0]) throw new NotFoundException('Lesson was not found.');
+      // Optimistic concurrency without a schema change: the client states the content it edited from; a different current content means someone else saved first.
+      if (input.expectedContent !== undefined && stableJson(rows[0].content) !== stableJson(input.expectedContent)) {
+        throw new ConflictException({ code: 'LESSON_CHANGED', message: 'This lesson was changed by someone else since you opened it. Reload it and apply your change again.' });
+      }
+      // Integrity: a PATCH changes only the fields it names. Top-level keys that are not sent are kept (courseOverview.label identifies the built-in course); null removes a key.
+      const content = input.content === undefined ? undefined : mergeLessonContent(rows[0].content, input.content);
+      return tx.learning_lessons.update({ where: { id: lessonId }, data: { ...(title === undefined ? {} : { title }), ...(content === undefined ? {} : { content: content as Prisma.InputJsonValue }) } });
+    });
   }
 
   async reorderCourseLessons(user: AuthenticatedUser, courseId: string, orderedIds: string[]) {
