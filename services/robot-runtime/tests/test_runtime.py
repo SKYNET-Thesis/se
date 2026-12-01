@@ -176,6 +176,39 @@ class IotBridgeTests(unittest.TestCase):
         self.assertEqual({topic.rsplit("/", 1)[-1] for topic, _ in published}, {"ack", "status", "telemetry"})
         self.assertFalse(next(value for topic, value in published if topic.endswith("/status"))["hardwareEnabled"])
 
+    def test_a_clean_shutdown_reports_the_shadow_as_disconnected(self):
+        import json as _json
+        class FakeRuntime:
+            def submit(self, _v): return {"state": "queued"}
+            def status(self): return {"hardwareEnabled": False, "stopped": False}
+        class FakeClient:
+            def __init__(self): self.published, self.closed = [], False
+            def publish(self, topic, payload, qos=0): self.published.append((topic, _json.loads(payload), qos)); return None
+            def disconnect(self): self.closed = True
+            def loop_stop(self): pass
+        bridge = IotBridge({"thingName": "vista-demo-so101-001", "topicPrefix": "vista/demo/robots/so101-001"}, FakeRuntime(), clock=lambda: 1000)
+        bridge._client, bridge.connected = FakeClient(), True
+        client = bridge._client
+        bridge.close()
+        (topic, body, qos), = client.published
+        self.assertEqual((topic, qos), ("$aws/things/vista-demo-so101-001/shadow/update", 1))
+        self.assertEqual(body["state"]["reported"]["connection"], "disconnected")
+        self.assertTrue(client.closed)
+
+    def test_a_retained_command_is_never_executed(self):
+        import json as _json, types as _types
+        class FakeRuntime:
+            def __init__(self): self.submissions = []
+            def submit(self, value): self.submissions.append(value); return {"state": "queued"}
+            def status(self): return {"hardwareEnabled": False, "stopped": False}
+        bridge = IotBridge({"thingName": "vista-demo-so101-001", "topicPrefix": "vista/demo/robots/so101-001"}, FakeRuntime(), clock=lambda: 1000)
+        command = {"schemaVersion": 1, "commandId": "c-retained", "robotId": "vista-demo-so101-001", "sequence": 1, "expiresAtMs": 1001, "kind": "run", "payload": {}}
+        bridge._on_message(None, None, _types.SimpleNamespace(payload=_json.dumps(command).encode(), retain=True))
+        self.assertEqual(bridge.runtime.submissions, [])
+        self.assertEqual([(a["status"], a.get("code")) for a in bridge.acks], [("rejected", "command_replayed")])
+        bridge._on_message(None, None, _types.SimpleNamespace(payload=_json.dumps(command | {"commandId": "c-live", "sequence": 2}).encode(), retain=False))
+        self.assertEqual(len(bridge.runtime.submissions), 1)   # the same command delivered normally still runs
+
     def test_deduplicates_redelivery_by_command_id(self):
         class FakeRuntime:
             def __init__(self): self.submissions = []

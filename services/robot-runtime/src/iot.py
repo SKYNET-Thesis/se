@@ -214,7 +214,15 @@ class IotBridge:
     def close(self) -> None:
         self._closing.set()
         if self._heartbeat_timer is not None: self._heartbeat_timer.cancel(); self._heartbeat_timer = None
-        if self._client is not None: self._client.disconnect(); self._client.loop_stop(); self._client = None
+        if self._client is not None:
+            if self.connected and self.config.get("deviceShadow", True) is not False:
+                # A clean MQTT disconnect does not fire the last will, so say it ourselves: otherwise the Shadow keeps claiming `connected` until the API's freshness limit.
+                try:
+                    info = self._client.publish(self.shadow_topic(), json.dumps({"state": {"reported": {"connection": "disconnected", "runtimeKind": self._runtime_kind(), "stopped": True, "activeRunId": None, "reportedAtMs": self.clock()}}}, separators=(",", ":")), qos=1)
+                    wait = getattr(info, "wait_for_publish", None)
+                    if callable(wait): wait(timeout=2)
+                except Exception as error: LOG.warning("could not publish the disconnected shadow on shutdown: %s", type(error).__name__)
+            self._client.disconnect(); self._client.loop_stop(); self._client = None
         self.connected = False
     def _on_connect(self, client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None) -> None:
         if int(getattr(reason_code, "value", reason_code)) != 0: LOG.warning("AWS IoT connection refused: %s", reason_code); return
@@ -224,5 +232,10 @@ class IotBridge:
         if self._heartbeat_timer is not None: self._heartbeat_timer.cancel(); self._heartbeat_timer = None
         self._retry_seconds = min(30, max(1, self._retry_seconds * 2)); LOG.warning("AWS IoT disconnected; bounded reconnect backoff %ss", self._retry_seconds)
     def _on_message(self, _client: Any, _userdata: Any, message: Any) -> None:
-        try: self.handle_command(json.loads(message.payload))
-        except (UnicodeDecodeError, json.JSONDecodeError): self._ack({}, "rejected", "command_invalid_json")
+        try: command = json.loads(message.payload)
+        except (UnicodeDecodeError, json.JSONDecodeError): self._ack({}, "rejected", "command_invalid_json"); return
+        if getattr(message, "retain", False):
+            # The Education API never publishes commands with the retain flag, so a retained command is a replay by definition: a broker would
+            # deliver it again on every reconnect and re-run a motion nobody asked for. Never execute it (the Desktop Edge transport does the same).
+            self._ack(command if isinstance(command, dict) else {}, "rejected", "command_replayed"); return
+        self.handle_command(command)
