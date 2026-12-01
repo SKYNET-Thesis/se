@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NestRobotExecutionClient, assertPhysicalExecutionEligible } from './robotExecution';
+import { NestRobotExecutionClient, assertPhysicalExecutionEligible, preRunRuntimeKind, runtimeProvenanceLabel } from './robotExecution';
 
 describe('physical execution boundary', () => {
   it('rejects learning preview coordinates before any physical client is called', () => {
@@ -20,5 +20,28 @@ describe('physical execution boundary', () => {
     expect(fetcher.mock.calls[0][0]).toContain('/me/attempts/attempt-1/physical-executions/start');
     expect(fetcher.mock.calls[0][1]?.body).toBeUndefined();
     expect(JSON.stringify(fetcher.mock.calls)).not.toContain('robot_program');
+  });
+});
+
+describe('runtime provenance labels', () => {
+  it('names the runtime only from server-derived provenance', () => {
+    expect(runtimeProvenanceLabel({ provenance: 'SIMULATION' })).toBe('Simulation / MuJoCo (verified)');
+    expect(runtimeProvenanceLabel({ provenance: 'MOCK_RUNTIME' })).toBe('Mock Runtime');
+    expect(runtimeProvenanceLabel({ provenance: 'PHYSICAL_ROBOT' })).toBe('Physical Robot (verified)');
+    expect(runtimeProvenanceLabel({ provenance: 'UNVERIFIED_RUNTIME' })).toBe('Unverified runtime');
+  });
+
+  it('never claims Simulation or Physical when provenance is missing or unknown', () => {
+    expect(runtimeProvenanceLabel(undefined)).toBe('Unverified runtime');
+    expect(runtimeProvenanceLabel({ mode: 'mujoco_simulation' })).toBe('Unverified runtime');
+    expect(runtimeProvenanceLabel({ mode: 'fake_follower', physical: true })).toBe('Unverified runtime');
+    expect(runtimeProvenanceLabel({ provenance: 'SOMETHING_ELSE', physical: true })).toBe('Unverified runtime');
+  });
+
+  it('uses the declared mode only to choose pre-run wording', () => {
+    expect(preRunRuntimeKind('fake_follower')).toBe('mock');
+    expect(preRunRuntimeKind('mujoco_simulation')).toBe('mujoco');
+    expect(preRunRuntimeKind('so101_physical')).toBe('other');
+    expect(preRunRuntimeKind(null)).toBe('other');
   });
 });

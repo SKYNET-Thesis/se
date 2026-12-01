@@ -1,0 +1,28 @@
+{
+  "bindHost": "127.0.0.1",
+  "port": 8015,
+  "hardwareEnabled": false,
+  "adapterMode": "mujoco_simulation",
+  "simulation": {
+    "enabled": false,
+    "modelSha256": "REPLACE_WITH_python_-c_'from_simulation_proof_import_model_dir_digest'_OF_THE_SO101_MODEL_DIRECTORY"
+  },
+  "iot": {
+    "enabled": false
+  },
+  "checkikAdapterUrl": "http://127.0.0.1:8016",
+  "profiles": {
+    "lesson": {
+      "maxWaitMs": 60000,
+      "maxRunMs": 120000
+    }
+  },
+  "arms": {
+    "left": {
+      "enabled": true
+    },
+    "right": {
+      "enabled": false
+    }
+  }
+}
