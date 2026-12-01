@@ -1,14 +1,39 @@
 """AWS IoT Core transport; MQTT only carries authorised high-level jobs."""
 from __future__ import annotations
+import base64
+import hashlib
+import hmac
 import json
 import logging
+import os
 import ssl
+import stat
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
 LOG = logging.getLogger(__name__)
+
+ATTESTATION_DOMAIN = "vista-sim-attest-v1"
+
+def attestation_message(command_id: str, run_id: str, robot_id: str, result: str, attestation: str) -> bytes:
+    """The exact bytes that are signed; the Education API recomputes them from the event (iot edge-attestation.ts). `attestation` is the string that is signed and sent as is."""
+    return f"{ATTESTATION_DOMAIN}\n{command_id}\n{run_id}\n{robot_id}\n{result}\n{attestation}".encode("utf-8")
+
+def load_attestation_signer(env: dict[str, str] | None = None) -> tuple[str, bytes] | None:
+    """(kid, key) from VISTA_EDGE_ATTESTATION_KID and the file VISTA_EDGE_ATTESTATION_KEY_FILE (base64, >= 32 bytes, mode 0600). Anything missing or unsafe disables signing (the run then
+    simply cannot be verified as a simulation); the key is never logged and never put in a payload."""
+    env = os.environ if env is None else env
+    kid, path = env.get("VISTA_EDGE_ATTESTATION_KID", ""), env.get("VISTA_EDGE_ATTESTATION_KEY_FILE", "")
+    if not kid or not path: return None
+    try:
+        if os.stat(path).st_mode & (stat.S_IRWXG | stat.S_IRWXO): LOG.warning("attestation key file is accessible by others; signing disabled"); return None
+        with open(path, "r", encoding="utf-8") as handle: key = base64.b64decode(handle.read().strip(), validate=True)
+    except (OSError, ValueError):
+        LOG.warning("attestation key unreadable; signing disabled"); return None
+    if len(key) < 32: LOG.warning("attestation key too short; signing disabled"); return None
+    return kid, key
 
 @dataclass(frozen=True)
 class TlsSettings:
@@ -20,8 +45,9 @@ class TlsSettings:
 
 class IotBridge:
     """Rejects unsafe envelopes before delegating only run jobs to Runtime."""
-    def __init__(self, config: dict[str, Any], runtime: Any, *, clock: Callable[[], int] | None = None):
+    def __init__(self, config: dict[str, Any], runtime: Any, *, clock: Callable[[], int] | None = None, attestation_signer: tuple[str, bytes] | None = None):
         self.config, self.runtime = config, runtime
+        self._signer = attestation_signer if attestation_signer is not None else load_attestation_signer()
         self.clock = clock or (lambda: round(time.time() * 1000))
         self.topic_prefix, self.thing_name = str(config["topicPrefix"]).rstrip("/"), str(config["thingName"])
         # The envelope identity is the robot id the Education API uses (the database robot UUID, also the topic segment); the Thing name only names the
@@ -98,6 +124,21 @@ class IotBridge:
         code = snapshot.get("errorCode") if isinstance(snapshot.get("errorCode"), str) else (state if status == "failed" else None)
         if code: event["code"] = code
         self._publish("status", event)
+        if status == "completed" and state == "succeeded": self._publish_attestation(command_id, sequence, snapshot)
+    def _publish_attestation(self, command_id: str, sequence: int, snapshot: dict[str, Any]) -> None:
+        """After a successful MuJoCo run only: sign the run's attestation (already verified step by step by R1) so the Education API can judge it. Once per command."""
+        attestation, run_id = snapshot.get("simulation"), snapshot.get("runId")
+        if self._signer is None or not isinstance(attestation, dict) or not isinstance(run_id, str) or not run_id: return
+        with self._lock:
+            if (command_id, "attestation") in self._reported: return
+            self._reported.add((command_id, "attestation"))
+        kid, key = self._signer
+        signed = json.dumps(attestation, sort_keys=True, separators=(",", ":"))
+        signature = hmac.new(key, attestation_message(command_id, run_id, self.robot_id, "completed", signed), hashlib.sha256).hexdigest()
+        now = self.clock()
+        self._publish("status", {"schemaVersion": 1, "kind": "status", "status": "simulation_attestation", "robotId": self.robot_id, "commandId": command_id, "runId": run_id,
+                                 "result": "completed", "kid": kid, "attestation": signed, "signature": signature, "eventId": f"{command_id}:attestation", "sequence": sequence + 3,
+                                 "occurredAtMs": now, "atMs": now})
     def _publish_telemetry(self, command_id: str, telemetry: Any, *, terminal: bool = False) -> None:
         """Relay a validated SIMULATION frame on the `status` topic, correlated to the command, for the Education API's Digital Twin bridge.
         Never carries setpoints; one frame per telemetry sequence, at most 2 per second and 120 per command (the final frame bypasses only the rate limit)."""

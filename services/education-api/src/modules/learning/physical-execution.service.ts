@@ -8,6 +8,7 @@ import { IotCommandService, IotPublishDefiniteFailureError } from "./iot-command
 import { LabSessionSchemaProbe } from "./lab-session-schema";
 import { classifyExecution, declaredSimulationModes, satisfiesPhysicalPractical } from "./execution-provenance";
 import { pinnedSimulationModel, verifySimulationAttestation, type SimulationVerdict } from "./simulation-attestation";
+import { hasEdgeAttestationKey, loadEdgeAttestationKeys } from "./edge-attestation";
 import { DigitalTwinTelemetryClient } from "./digital-twin-telemetry.client";
 import { ExperimentEvidenceService } from "./experiment-evidence.service";
 
@@ -312,8 +313,17 @@ export class PhysicalExecutionService {
           shadowRuntimeMode = mode;
           physicalCommissioning = true;
         } else {
-          if (shadow.hardwareEnabled !== false || shadow.runtimeKind !== "MOCK_RUNTIME") throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through a simulation runtime with hardware disabled.");
-          shadowRuntimeMode = "fake_follower";
+          // A MuJoCo edge (declared simulation adapter mode) is accepted over IoT only if hardware is disabled, the model digest is pinned AND this robot has an attestation key,
+          // because the run counts as SIMULATION only after the Edge-signed proof is verified on the server (iot-feedback.repository.ts). The Shadow's word is never enough.
+          const reportedMode = typeof shadow.adapterMode === "string" ? shadow.adapterMode.trim() : "";
+          const mujocoEdge = shadow.hardwareEnabled === false && shadow.runtimeKind !== "MOCK_RUNTIME" && shadow.runtimeKind !== "PHYSICAL_ROBOT" && reportedMode !== ""
+            && declaredSimulationModes().has(reportedMode) && !/(fake|mock)/i.test(reportedMode) && pinnedSimulationModel() !== null
+            && hasEdgeAttestationKey(loadEdgeAttestationKeys(), scope.robot_id!);
+          if (mujocoEdge) shadowRuntimeMode = reportedMode;
+          else {
+            if (shadow.hardwareEnabled !== false || shadow.runtimeKind !== "MOCK_RUNTIME") throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through a simulation runtime with hardware disabled.");
+            shadowRuntimeMode = "fake_follower";
+          }
         }
       }
       let runtimeSnap: RuntimeSnapshot | null = null;
@@ -353,7 +363,8 @@ export class PhysicalExecutionService {
       if (declaredSimulation && (runtimeSnap?.hardwareEnabled !== false || checkikSnap.hardwareEnabled !== false || !pinnedSimulationModel())) {
         throw this.businessConflict("SIMULATION_RUNTIME_NOT_CONFIGURED", "The simulation runtime is not configured safely (hardware must be disabled and the simulation model pinned).");
       }
-      if (runtimeMode !== "fake_follower" && !physicalCommissioning && !declaredSimulation) {
+      const iotSimulation = !physicalCommissioning && !!this.iot?.enabled() && runtimeMode !== null && declaredSimulationModes().has(runtimeMode) && !/(fake|mock)/i.test(runtimeMode);   // already vetted in the Shadow preflight above
+      if (runtimeMode !== "fake_follower" && !physicalCommissioning && !declaredSimulation && !iotSimulation) {
         throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through the configured local fake-follower runtime.");
       }
       const runId = `wf03-${prepared.id}`;
