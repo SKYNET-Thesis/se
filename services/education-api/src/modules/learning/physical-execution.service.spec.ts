@@ -314,6 +314,60 @@ describe("PhysicalExecutionService Gate 1", () => {
     });
   });
 
+  describe("IoT start for a MuJoCo edge (provenance only through the Edge-signed attestation)", () => {
+    const mujoco = (over: Record<string, unknown> = {}) => ({ connection: "connected", runtimeKind: "UNVERIFIED_RUNTIME", adapterMode: "mujoco_simulation", hardwareEnabled: false, stopped: false, reportedAtMs: Date.now(), ...over });
+    const keysFor = (robotId: string) => JSON.stringify({ "kid-1": { robotId: String(robotId).toLowerCase(), key: Buffer.alloc(32, 7).toString("base64") } });
+    const saved = { m: process.env.VISTA_SIMULATION_RUNTIME_MODES, p: process.env.VISTA_SIMULATION_MODEL_SHA256, k: process.env.VISTA_EDGE_ATTESTATION_KEYS };
+    const configure = (over: { modes?: string; pin?: string; keys?: string } = {}) => {
+      process.env.VISTA_SIMULATION_RUNTIME_MODES = over.modes ?? "mujoco_simulation"; process.env.VISTA_SIMULATION_MODEL_SHA256 = over.pin ?? "ab".repeat(32);
+      process.env.VISTA_EDGE_ATTESTATION_KEYS = over.keys ?? keysFor(scope().robot_id as string);
+    };
+    afterEach(() => {
+      for (const [name, value] of [["VISTA_SIMULATION_RUNTIME_MODES", saved.m], ["VISTA_SIMULATION_MODEL_SHA256", saved.p], ["VISTA_EDGE_ATTESTATION_KEYS", saved.k]] as const) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+    });
+    const build = (shadow: unknown, createRunCommand = jest.fn()) => {
+      const iot = { enabled: jest.fn().mockReturnValue(true), simulationStartEnabled: jest.fn().mockReturnValue(true), physicalStartEnabled: jest.fn().mockReturnValue(false), readShadow: jest.fn().mockResolvedValue(shadow), shadowMaxAgeMs: jest.fn().mockReturnValue(30000), createRunCommand };
+      const svc = new PhysicalExecutionService({ $queryRaw: queryRaw, $executeRaw: executeRaw, $transaction: transaction } as never, runtime as never, progression as never, iot as never);
+      queryRaw.mockResolvedValueOnce([scope()]).mockResolvedValueOnce([scope()]).mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "18181818-1818-4181-8181-181818181818", state: "created", created_at: new Date() }])
+        .mockResolvedValueOnce([{ id: "19191919-1919-4191-8191-191919191919", status: "pending", execution_mode: "real_robot", created_at: new Date() }])
+        .mockResolvedValueOnce([scope()]);
+      return { svc, iot };
+    };
+    const start = (svc: PhysicalExecutionService) => svc.start(user as never, scope().attempt_id as string, { safetyConfirmed: true });
+
+    it("accepts a fresh MuJoCo edge (hardware disabled, model pinned, mode declared, attestation key present) and dispatches through IoT", async () => {
+      configure();
+      const sentinel = new Error("reached IoT dispatch");
+      const { svc, iot } = build(mujoco(), jest.fn(() => { throw sentinel; }));
+      await expect(start(svc)).rejects.toBe(sentinel);
+      expect(iot.createRunCommand).toHaveBeenCalledTimes(1);
+      expect(runtime.createRun).not.toHaveBeenCalled();
+    });
+    it.each([
+      ["no attestation key for this robot", () => configure({ keys: keysFor("00000000-0000-4000-8000-000000000000") })],
+      ["no pinned model", () => { configure(); delete process.env.VISTA_SIMULATION_MODEL_SHA256; }],
+      ["the mode not declared as a simulation", () => configure({ modes: "" })],
+    ])("still refuses a MuJoCo edge with %s", async (_label, setup) => {
+      (setup as () => void)();
+      const { svc, iot } = build(mujoco());
+      await expect(start(svc)).rejects.toMatchObject({ response: expect.objectContaining({ code: "LOCAL_FAKE_RUNTIME_REQUIRED" }) });
+      expect(iot.createRunCommand).not.toHaveBeenCalled();
+    });
+    it.each([
+      ["hardware enabled", mujoco({ hardwareEnabled: true })],
+      ["a physical runtime kind", mujoco({ runtimeKind: "PHYSICAL_ROBOT" })],
+      ["a fake/mock adapter mode", mujoco({ adapterMode: "fake_follower" })],
+    ])("never treats %s as a simulation edge", async (_label, shadow) => {
+      configure({ modes: "mujoco_simulation,fake_follower" });
+      const { svc, iot } = build(shadow);
+      await expect(start(svc)).rejects.toMatchObject({ response: expect.objectContaining({ code: "LOCAL_FAKE_RUNTIME_REQUIRED" }) });
+      expect(iot.createRunCommand).not.toHaveBeenCalled();
+    });
+  });
+
   describe("supervised physical commissioning start mode", () => {
     const READY = { connection: "connected", runtimeKind: "UNVERIFIED_RUNTIME", adapterMode: "so101_follower", hardwareEnabled: true, armed: true, calibrationReady: true, fault: null, stopped: false };
     const shadow = (over: Record<string, unknown> = {}) => ({ ...READY, reportedAtMs: Date.now(), ...over });

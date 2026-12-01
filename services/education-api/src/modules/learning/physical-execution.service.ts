@@ -8,8 +8,13 @@ import { IotCommandService, IotPublishDefiniteFailureError } from "./iot-command
 import { LabSessionSchemaProbe } from "./lab-session-schema";
 import { classifyExecution, declaredSimulationModes, satisfiesPhysicalPractical } from "./execution-provenance";
 import { pinnedSimulationModel, verifySimulationAttestation, type SimulationVerdict } from "./simulation-attestation";
+import { hasEdgeAttestationKey, loadEdgeAttestationKeys } from "./edge-attestation";
 import { DigitalTwinTelemetryClient } from "./digital-twin-telemetry.client";
 import { ExperimentEvidenceService } from "./experiment-evidence.service";
+
+/** State a control session takes when a prepared reservation is rejected before the runtime started. Must be allowed by public.control_sessions' state CHECK
+ * (created, ready, active, hold, stopped, emergency_locked, fault, completed); a runtime `preflight_failed` is mapped to `fault` the same way. */
+export const PREFLIGHT_REJECTED_SESSION_STATE = "fault";
 
 export const TERMINAL_CONTROL_SESSION_STATES = [
   "released",
@@ -312,8 +317,17 @@ export class PhysicalExecutionService {
           shadowRuntimeMode = mode;
           physicalCommissioning = true;
         } else {
-          if (shadow.hardwareEnabled !== false || shadow.runtimeKind !== "MOCK_RUNTIME") throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through a simulation runtime with hardware disabled.");
-          shadowRuntimeMode = "fake_follower";
+          // A MuJoCo edge (declared simulation adapter mode) is accepted over IoT only if hardware is disabled, the model digest is pinned AND this robot has an attestation key,
+          // because the run counts as SIMULATION only after the Edge-signed proof is verified on the server (iot-feedback.repository.ts). The Shadow's word is never enough.
+          const reportedMode = typeof shadow.adapterMode === "string" ? shadow.adapterMode.trim() : "";
+          const mujocoEdge = shadow.hardwareEnabled === false && shadow.runtimeKind !== "MOCK_RUNTIME" && shadow.runtimeKind !== "PHYSICAL_ROBOT" && reportedMode !== ""
+            && declaredSimulationModes().has(reportedMode) && !/(fake|mock)/i.test(reportedMode) && pinnedSimulationModel() !== null
+            && hasEdgeAttestationKey(loadEdgeAttestationKeys(), scope.robot_id!);
+          if (mujocoEdge) shadowRuntimeMode = reportedMode;
+          else {
+            if (shadow.hardwareEnabled !== false || shadow.runtimeKind !== "MOCK_RUNTIME") throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through a simulation runtime with hardware disabled.");
+            shadowRuntimeMode = "fake_follower";
+          }
         }
       }
       let runtimeSnap: RuntimeSnapshot | null = null;
@@ -353,7 +367,8 @@ export class PhysicalExecutionService {
       if (declaredSimulation && (runtimeSnap?.hardwareEnabled !== false || checkikSnap.hardwareEnabled !== false || !pinnedSimulationModel())) {
         throw this.businessConflict("SIMULATION_RUNTIME_NOT_CONFIGURED", "The simulation runtime is not configured safely (hardware must be disabled and the simulation model pinned).");
       }
-      if (runtimeMode !== "fake_follower" && !physicalCommissioning && !declaredSimulation) {
+      const iotSimulation = !physicalCommissioning && !!this.iot?.enabled() && runtimeMode !== null && declaredSimulationModes().has(runtimeMode) && !/(fake|mock)/i.test(runtimeMode);   // already vetted in the Shadow preflight above
+      if (runtimeMode !== "fake_follower" && !physicalCommissioning && !declaredSimulation && !iotSimulation) {
         throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through the configured local fake-follower runtime.");
       }
       const runId = `wf03-${prepared.id}`;
@@ -701,7 +716,7 @@ export class PhysicalExecutionService {
     const code = error instanceof ConflictException ? ((error.getResponse() as { code?: string }).code ?? "preflight_rejected") : "preflight_rejected";
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE public.learning_experiments SET status='failed',ended_at=COALESCE(ended_at,now()) WHERE id=${experimentId}::uuid AND status='pending' AND COALESCE((input_snapshot->>'runtimeStarted')::boolean,false)=false`;
-      await tx.$executeRaw`UPDATE public.control_sessions SET state='preflight_failed',ended_at=COALESCE(ended_at,now()),metadata=metadata || ${JSON.stringify({ preflightRejected: code })}::jsonb WHERE id=${sessionId}::uuid AND ended_at IS NULL AND state='created'`;
+      await tx.$executeRaw`UPDATE public.control_sessions SET state=${PREFLIGHT_REJECTED_SESSION_STATE},ended_at=COALESCE(ended_at,now()),metadata=metadata || ${JSON.stringify({ preflightRejected: code })}::jsonb WHERE id=${sessionId}::uuid AND ended_at IS NULL AND state='created'`;
       await tx.$executeRaw`
         INSERT INTO public.learning_experiment_events(experiment_id,event_index,event_type,event_data)
         SELECT ${experimentId}::uuid,COALESCE(MAX(event_index),-1)+1,'physical_preflight_rejected',${JSON.stringify({ code })}::jsonb

@@ -176,6 +176,91 @@ class IotBridgeTests(unittest.TestCase):
         self.assertEqual({topic.rsplit("/", 1)[-1] for topic, _ in published}, {"ack", "status", "telemetry"})
         self.assertFalse(next(value for topic, value in published if topic.endswith("/status"))["hardwareEnabled"])
 
+    # --- Edge-signed MuJoCo attestation (see services/education-api edge-attestation.ts) ---
+    ATT_KEY = b"0123456789abcdef0123456789abcdef"
+    ATT_VECTOR = "df5a183e7a4a3c8b303fc1549959d25df9a77c228e91b989be111825f77e7be2"   # the same vector is asserted by the Education API's verifier spec
+
+    def _attesting_bridge(self, signer="default"):
+        class FakeRuntime:
+            def submit(self, _v): return {"state": "queued", "runId": "wf03-run"}
+            def status(self): return {"hardwareEnabled": False, "stopped": False}
+        robot = "3f1c2a9e-6d41-4a1b-9c53-0d7e5b2a8f10"
+        return IotBridge({"thingName": "t", "robotId": robot, "topicPrefix": f"p/{robot}", "watchProgress": False}, FakeRuntime(), clock=lambda: 5000,
+                         attestation_signer=("kid-1", self.ATT_KEY) if signer == "default" else signer), robot
+
+    def test_signature_vector_matches_the_api_verifier(self):
+        import hmac, hashlib
+        from iot import attestation_message
+        message = attestation_message("11111111-1111-4111-8111-111111111111", "wf03-22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "completed", '{"a":1}')
+        self.assertEqual(hmac.new(self.ATT_KEY, message, hashlib.sha256).hexdigest(), self.ATT_VECTOR)
+
+    def test_a_successful_simulation_run_publishes_one_signed_attestation_bound_to_command_run_robot_and_result(self):
+        import hmac, hashlib
+        from iot import attestation_message
+        bridge, robot = self._attesting_bridge()
+        att = {"adapterVerified": True, "engine": "MuJoCo", "runId": "wf03-run", "robotId": robot, "mjStepCount": 10}
+        snapshot = {"state": "succeeded", "runId": "wf03-run", "simulation": att}
+        bridge.report_progress("cmd-1", 100, snapshot); bridge.report_progress("cmd-1", 100, snapshot)   # polled twice: still one attestation
+        events = [v for t, v in bridge.drain_publications() if v.get("status") == "simulation_attestation"]
+        self.assertEqual(len(events), 1)
+        e = events[0]
+        self.assertEqual((e["commandId"], e["runId"], e["robotId"], e["result"], e["kid"]), ("cmd-1", "wf03-run", robot, "completed", "kid-1"))
+        self.assertEqual(json.loads(e["attestation"]), att)
+        expected = hmac.new(self.ATT_KEY, attestation_message("cmd-1", "wf03-run", robot, "completed", e["attestation"]), hashlib.sha256).hexdigest()
+        self.assertEqual(e["signature"], expected)
+        self.assertNotIn("key", json.dumps(e).lower().replace("kid", ""))   # no key material in the payload
+
+    def test_no_attestation_without_a_key_for_a_failed_run_or_without_a_proof(self):
+        att = {"adapterVerified": True}
+        for signer, snapshot in (("none", {"state": "succeeded", "runId": "r", "simulation": att}), ("default", {"state": "failed", "runId": "r", "simulation": att}),
+                                 ("default", {"state": "succeeded", "runId": "r"}), ("default", {"state": "succeeded", "runId": "r", "simulation": None})):
+            bridge, _ = self._attesting_bridge(signer=None if signer == "none" else "default")
+            bridge.report_progress("cmd-2", 100, snapshot)
+            self.assertEqual([v for t, v in bridge.drain_publications() if v.get("status") == "simulation_attestation"], [])
+
+    def test_the_signing_key_file_must_be_private_and_long_enough(self):
+        import base64, os, tempfile
+        from iot import load_attestation_signer
+        with tempfile.TemporaryDirectory() as d:
+            good = os.path.join(d, "k"); open(good, "w").write(base64.b64encode(self.ATT_KEY).decode()); os.chmod(good, 0o600)
+            self.assertEqual(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}), ("kid-1", self.ATT_KEY))
+            os.chmod(good, 0o644); self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}))
+            short = os.path.join(d, "s"); open(short, "w").write(base64.b64encode(b"short").decode()); os.chmod(short, 0o600)
+            self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": short}))
+            self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}))
+    def test_a_clean_shutdown_reports_the_shadow_as_disconnected(self):
+        import json as _json
+        class FakeRuntime:
+            def submit(self, _v): return {"state": "queued"}
+            def status(self): return {"hardwareEnabled": False, "stopped": False}
+        class FakeClient:
+            def __init__(self): self.published, self.closed = [], False
+            def publish(self, topic, payload, qos=0): self.published.append((topic, _json.loads(payload), qos)); return None
+            def disconnect(self): self.closed = True
+            def loop_stop(self): pass
+        bridge = IotBridge({"thingName": "vista-demo-so101-001", "topicPrefix": "vista/demo/robots/so101-001"}, FakeRuntime(), clock=lambda: 1000)
+        bridge._client, bridge.connected = FakeClient(), True
+        client = bridge._client
+        bridge.close()
+        (topic, body, qos), = client.published
+        self.assertEqual((topic, qos), ("$aws/things/vista-demo-so101-001/shadow/update", 1))
+        self.assertEqual(body["state"]["reported"]["connection"], "disconnected")
+        self.assertTrue(client.closed)
+
+    def test_a_retained_command_is_never_executed(self):
+        import json as _json, types as _types
+        class FakeRuntime:
+            def __init__(self): self.submissions = []
+            def submit(self, value): self.submissions.append(value); return {"state": "queued"}
+            def status(self): return {"hardwareEnabled": False, "stopped": False}
+        bridge = IotBridge({"thingName": "vista-demo-so101-001", "topicPrefix": "vista/demo/robots/so101-001"}, FakeRuntime(), clock=lambda: 1000)
+        command = {"schemaVersion": 1, "commandId": "c-retained", "robotId": "vista-demo-so101-001", "sequence": 1, "expiresAtMs": 1001, "kind": "run", "payload": {}}
+        bridge._on_message(None, None, _types.SimpleNamespace(payload=_json.dumps(command).encode(), retain=True))
+        self.assertEqual(bridge.runtime.submissions, [])
+        self.assertEqual([(a["status"], a.get("code")) for a in bridge.acks], [("rejected", "command_replayed")])
+        bridge._on_message(None, None, _types.SimpleNamespace(payload=_json.dumps(command | {"commandId": "c-live", "sequence": 2}).encode(), retain=False))
+        self.assertEqual(len(bridge.runtime.submissions), 1)   # the same command delivered normally still runs
+
     def test_deduplicates_redelivery_by_command_id(self):
         class FakeRuntime:
             def __init__(self): self.submissions = []
