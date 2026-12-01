@@ -2,6 +2,9 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/database/prisma.service";
 import { FeedbackEvent, IotFeedbackService, IotLifecycle, LifecycleRecord } from "./iot-feedback.service";
+import { EdgeAttestationKeys, loadEdgeAttestationKeys, verifyEdgeAttestationEvent } from "./edge-attestation";
+import { declaredSimulationModes } from "./execution-provenance";
+import { pinnedSimulationModel, verifySimulationAttestation } from "./simulation-attestation";
 
 export type FeedbackProcessResult = "processed" | "duplicate";
 
@@ -18,10 +21,11 @@ type LifecycleRow = {
 
 @Injectable()
 export class FeedbackRepository {
-  constructor(private readonly prisma: Pick<PrismaService, "$transaction">, private readonly now: () => number = () => Date.now(), private readonly transitions = new IotFeedbackService()) {}
+  constructor(private readonly prisma: Pick<PrismaService, "$transaction">, private readonly now: () => number = () => Date.now(), private readonly transitions = new IotFeedbackService(), private readonly attestationKeys: () => EdgeAttestationKeys = () => loadEdgeAttestationKeys()) {}
 
   async process(input: unknown): Promise<FeedbackProcessResult> {
     const event = this.parse(input);
+    if ((event as { status?: string }).status === "simulation_attestation") return this.processAttestation(event, input);
     if (["telemetry", "physical_telemetry"].includes(String((event as { status?: string }).status))) throw new IotFeedbackRejectedError("iot telemetry is not a command lifecycle event");
     return this.prisma.$transaction(async (tx) => {
       if (!event.commandId) throw new IotFeedbackRejectedError("iot feedback commandId is required");
@@ -85,6 +89,50 @@ export class FeedbackRepository {
         INSERT INTO public.learning_experiment_events(experiment_id,event_index,event_type,event_data,occurred_at)
         SELECT ${lifecycle.experiment_id}::uuid,COALESCE(MAX(event_index),-1)+1,${`iot_${event.kind}_${next.state}`},${JSON.stringify(event)}::jsonb,to_timestamp(${event.occurredAtMs}::double precision/1000)
         FROM public.learning_experiment_events WHERE experiment_id=${lifecycle.experiment_id}::uuid
+        ON CONFLICT (experiment_id,event_index) DO NOTHING`);
+      return "processed";
+    });
+  }
+
+
+  /**
+   * Edge-signed MuJoCo attestation. Authenticity first (no database write for a forged, unknown-key, other-robot, tampered or expired proof), then the existing server-side verdict
+   * (`verifySimulationAttestation`) bound to THIS command's run and robot and the operator-pinned model. The verdict is stored exactly like the HTTP path stores it
+   * (`output_snapshot.simulation`), so provenance stays decided by `classifyExecution` alone. It never changes the lifecycle state or sequence.
+   */
+  private async processAttestation(event: FeedbackEvent, raw: unknown): Promise<FeedbackProcessResult> {
+    if (!event.commandId) throw new IotFeedbackRejectedError("iot attestation commandId is required");
+    const signed = verifyEdgeAttestationEvent(raw, this.attestationKeys(), this.now());
+    if (!signed.ok) throw new IotFeedbackRejectedError(`iot attestation refused: ${signed.reason}`);
+    const body = raw as { runId: string; result: string };
+    if (body.result !== "completed") throw new IotFeedbackRejectedError("iot attestation refused: result_not_completed");
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ robot_id: string; state: IotLifecycle; experiment_id: string; run_id: string | null; adapter_mode: string | null; existing: unknown }>>(Prisma.sql`
+        SELECT lifecycle.robot_id,lifecycle.state,lifecycle.experiment_id,experiment.input_snapshot->>'runtimeRunId' AS run_id,
+          experiment.input_snapshot->>'runtimeAdapterMode' AS adapter_mode,experiment.output_snapshot->'simulation' AS existing
+        FROM public.iot_command_lifecycles lifecycle JOIN public.learning_experiments experiment ON experiment.id=lifecycle.experiment_id
+        WHERE lifecycle.command_id=${event.commandId}::uuid FOR UPDATE OF lifecycle,experiment`);
+      const row = rows[0];
+      if (!row) throw new IotFeedbackRetryableError("iot attestation command is unknown");
+      if (row.robot_id !== event.robotId) throw new IotFeedbackRejectedError("iot attestation robot mismatch");
+      if (!row.run_id || row.run_id !== body.runId) throw new IotFeedbackRejectedError("iot attestation run mismatch");
+      if (!row.adapter_mode || !declaredSimulationModes().has(row.adapter_mode) || /(fake|mock)/i.test(row.adapter_mode)) throw new IotFeedbackRejectedError("iot attestation refused: not a declared simulation run");
+      if (row.state !== "executing" && row.state !== "completed") throw new IotFeedbackRetryableError("iot attestation arrived before the run was executing");   // SQS may reorder; redeliver
+      const inserted = await tx.$queryRaw<{ event_id: string }[]>(Prisma.sql`
+        INSERT INTO public.iot_inbound_events(event_id,command_id,robot_id,kind,sequence,occurred_at,payload)
+        VALUES(${event.eventId},${event.commandId}::uuid,${event.robotId}::uuid,${event.kind},${BigInt(event.sequence)},
+          to_timestamp(${event.occurredAtMs}::double precision/1000),${JSON.stringify({ ...event, attestation: undefined, signature: undefined })}::jsonb)
+        ON CONFLICT (event_id) DO NOTHING RETURNING event_id`);
+      if (!inserted[0]) return "duplicate";
+      if (row.existing) throw new IotFeedbackRejectedError("iot attestation refused: run already attested");                                                                  // one verdict per run
+      const verdict = verifySimulationAttestation(signed.attestation, { runId: row.run_id, robotId: row.robot_id, pinnedModelSha256: pinnedSimulationModel() });
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE public.learning_experiments SET output_snapshot=output_snapshot || ${JSON.stringify({ simulation: verdict })}::jsonb WHERE id=${row.experiment_id}::uuid`);
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO public.learning_experiment_events(experiment_id,event_index,event_type,event_data,occurred_at)
+        SELECT ${row.experiment_id}::uuid,COALESCE(MAX(event_index),-1)+1,${verdict.verified ? "iot_simulation_attestation_verified" : "iot_simulation_attestation_rejected"},
+          ${JSON.stringify({ commandId: event.commandId, kid: signed.kid, verified: verdict.verified, reason: verdict.reason })}::jsonb,to_timestamp(${event.occurredAtMs}::double precision/1000)
+        FROM public.learning_experiment_events WHERE experiment_id=${row.experiment_id}::uuid
         ON CONFLICT (experiment_id,event_index) DO NOTHING`);
       return "processed";
     });
