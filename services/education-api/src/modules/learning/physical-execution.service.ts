@@ -6,7 +6,8 @@ import { ProgressionService } from "./progression.service";
 import { RobotRuntimeClient, RuntimeSnapshot } from "./robot-runtime.client";
 import { IotCommandService, IotPublishDefiniteFailureError } from "./iot-command.service";
 import { LabSessionSchemaProbe } from "./lab-session-schema";
-import { classifyExecution, satisfiesPhysicalPractical } from "./execution-provenance";
+import { classifyExecution, declaredSimulationModes, satisfiesPhysicalPractical } from "./execution-provenance";
+import { pinnedSimulationModel, verifySimulationAttestation, type SimulationVerdict } from "./simulation-attestation";
 import { DigitalTwinTelemetryClient } from "./digital-twin-telemetry.client";
 import { ExperimentEvidenceService } from "./experiment-evidence.service";
 
@@ -86,6 +87,8 @@ interface ExecutionRecord {
   runtime_started?: boolean;
   /** The runtime's own statement of what drives the robot (for example `fake_follower`); null when it did not say. Never inferred. */
   runtime_mode?: string | null;
+  /** The server's own verdict on the runtime's simulation proof, persisted with the run (null for runs that carry none). */
+  simulation_verified?: boolean | null;
   organization_id: string;
 }
 
@@ -344,7 +347,13 @@ export class PhysicalExecutionService {
 
       // Provenance: record what the runtime SAYS it is driving. A fake-follower deployment must never be mistaken for a physical robot in evidence.
       const runtimeMode = shadowRuntimeMode ?? (typeof checkikSnap.mode === "string" ? checkikSnap.mode : null);
-      if (runtimeMode !== "fake_follower" && !physicalCommissioning) {
+      // A runtime the operator declared to be a real MuJoCo simulation (VISTA_SIMULATION_RUNTIME_MODES) is accepted on the loopback runtime path only, and only while R1 and the
+      // adapter both report the hardware as disabled and a model digest is pinned. This never relaxes physical commissioning: that branch above is unchanged.
+      const declaredSimulation = !physicalCommissioning && !this.iot?.enabled() && runtimeMode !== null && declaredSimulationModes().has(runtimeMode) && !/(fake|mock)/i.test(runtimeMode);
+      if (declaredSimulation && (runtimeSnap?.hardwareEnabled !== false || checkikSnap.hardwareEnabled !== false || !pinnedSimulationModel())) {
+        throw this.businessConflict("SIMULATION_RUNTIME_NOT_CONFIGURED", "The simulation runtime is not configured safely (hardware must be disabled and the simulation model pinned).");
+      }
+      if (runtimeMode !== "fake_follower" && !physicalCommissioning && !declaredSimulation) {
         throw this.businessConflict("LOCAL_FAKE_RUNTIME_REQUIRED", "WF-03 execution is available only through the configured local fake-follower runtime.");
       }
       const runId = `wf03-${prepared.id}`;
@@ -417,7 +426,12 @@ export class PhysicalExecutionService {
       if (code === "ROBOT_RUNTIME_RUN_NOT_FOUND" && !execution.runtime_started) return this.executionDto(execution, { state: execution.status });
       snapshot = { state: "failed", errorCode: "runtime_run_lost" };
     }
-    await this.persistRuntimeSnapshot(execution.experiment_id, execution.control_session_id, runId, snapshot);
+    // A runtime declared to be a real simulation counts as one only through a verified execution proof, judged here on the server and persisted with the run.
+    const simulation = snapshot.state === "succeeded" && execution.runtime_mode && declaredSimulationModes().has(execution.runtime_mode)
+      ? verifySimulationAttestation(snapshot.simulation, { runId, robotId: execution.robot_id, pinnedModelSha256: pinnedSimulationModel() })
+      : undefined;
+    await this.persistRuntimeSnapshot(execution.experiment_id, execution.control_session_id, runId, snapshot, undefined, {}, simulation);
+    if (simulation) execution.simulation_verified = simulation.verified;   // the DTO below must show the verdict just reached, not the one read before this poll
     const twinTelemetry = snapshot.telemetry && this.digitalTwin
       ? await this.digitalTwin.publish({ organizationId: execution.organization_id, robotId: execution.robot_id, experimentId, attemptId: execution.attempt_id, telemetry: snapshot.telemetry })
       : { status: "unavailable" as const };
@@ -748,7 +762,8 @@ export class PhysicalExecutionService {
         e.input_snapshot->>'programVersionId' AS program_version_id,e.input_snapshot->>'attemptId' AS attempt_id,e.status,
         COALESCE(e.input_snapshot->>'runtimeRunId',cs.metadata->>'runtimeRunId') AS run_id,
         COALESCE((e.input_snapshot->>'runtimeStarted')::boolean,(cs.metadata->>'runtimeStarted')::boolean,false) AS runtime_started,
-        COALESCE(e.input_snapshot->>'runtimeAdapterMode',cs.metadata->>'runtimeAdapterMode') AS runtime_mode
+        COALESCE(e.input_snapshot->>'runtimeAdapterMode',cs.metadata->>'runtimeAdapterMode') AS runtime_mode,
+        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified
       FROM public.learning_experiments e
       JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.robots r ON r.id=cs.robot_id
@@ -831,9 +846,10 @@ export class PhysicalExecutionService {
       WHERE command_id=${commandId}::uuid AND state='publishing' AND publish_owner=${owner}`));
   }
 
-  private async persistRuntimeSnapshot(experimentId: string, sessionId: string, runId: string, snapshot: RuntimeSnapshot, requestedEvent?: string, provenance: Record<string, unknown> = {}) {
+  private async persistRuntimeSnapshot(experimentId: string, sessionId: string, runId: string, snapshot: RuntimeSnapshot, requestedEvent?: string, provenance: Record<string, unknown> = {}, simulation?: SimulationVerdict) {
     const mapped = this.state(snapshot);
     const safe = {
+      ...(simulation ? { simulation } : {}),
       state: typeof snapshot.state === "string" ? snapshot.state : "failed",
       errorCode: typeof snapshot.errorCode === "string" ? snapshot.errorCode : null,
       startedAtMs: typeof snapshot.startedAtMs === "number" ? snapshot.startedAtMs : null,
@@ -983,7 +999,7 @@ export class PhysicalExecutionService {
       id: execution.experiment_id, status: state,
       robot: { id: execution.robot_id, name: execution.robot_name, model: execution.robot_model, serial: execution.robot_serial },
       programVersion: { id: execution.program_version_id },
-      runtime: { mode: execution.runtime_mode ?? null, provenance: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode }), physical: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode }) === "PHYSICAL_ROBOT" },
+      runtime: { mode: execution.runtime_mode ?? null, provenance: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode, simulationVerified: execution.simulation_verified }), physical: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode }) === "PHYSICAL_ROBOT" },
       startedAt: typeof snapshot.startedAtMs === "number" ? new Date(snapshot.startedAtMs).toISOString() : null,
       endedAt: typeof snapshot.endedAtMs === "number" ? new Date(snapshot.endedAtMs).toISOString() : null,
       error: this.safeRuntimeError(snapshot.errorCode),

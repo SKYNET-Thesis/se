@@ -17,12 +17,24 @@ export type ExecutionProvenance = 'SIMULATION' | 'MOCK_RUNTIME' | 'PHYSICAL_ROBO
 const SIMULATED_MODES = new Set(['simulation', 'offline_replay', 'schematic']);
 const isMockMode = (mode: string) => /^(fake|mock)/i.test(mode) || /(fake|mock)/i.test(mode);
 
-export function classifyExecution(input: { executionMode: string; runtimeMode?: string | null }, env: NodeJS.ProcessEnv = process.env): ExecutionProvenance {
+const modeSet = (value: string | undefined) => new Set((value ?? '').split(',').map((m) => m.trim()).filter(Boolean));
+/** Adapter modes the operator declared to be a real simulation (VISTA_SIMULATION_RUNTIME_MODES, empty by default). Declaring a mode is necessary, never sufficient. */
+export const declaredSimulationModes = (env: NodeJS.ProcessEnv = process.env) => modeSet(env.VISTA_SIMULATION_RUNTIME_MODES);
+
+/**
+ * `simulationVerified` is the server's own verdict on the runtime's execution proof (see simulation-attestation.ts), persisted with the run. A declared simulation
+ * mode is classified SIMULATION only when it is true; a declared mode without a verified proof is UNVERIFIED_RUNTIME, and a mock can never become a simulation.
+ */
+export function classifyExecution(input: { executionMode: string; runtimeMode?: string | null; simulationVerified?: boolean | null }, env: NodeJS.ProcessEnv = process.env): ExecutionProvenance {
   if (SIMULATED_MODES.has(input.executionMode)) return 'SIMULATION';
   if (input.executionMode !== 'real_robot') return 'UNVERIFIED_RUNTIME';
   const mode = (input.runtimeMode ?? '').trim();
   if (mode && isMockMode(mode)) return 'MOCK_RUNTIME';           // a mock can never be promoted, even if someone lists it as physical
-  const declared = new Set((env.VISTA_PHYSICAL_RUNTIME_MODES ?? '').split(',').map((m) => m.trim()).filter(Boolean));
+  const declared = modeSet(env.VISTA_PHYSICAL_RUNTIME_MODES);
+  if (mode && declaredSimulationModes(env).has(mode)) {
+    if (declared.has(mode)) return 'UNVERIFIED_RUNTIME';         // declared both simulation and physical: contradictory configuration, fail closed
+    return input.simulationVerified === true ? 'SIMULATION' : 'UNVERIFIED_RUNTIME';
+  }
   if (mode && declared.has(mode)) return 'PHYSICAL_ROBOT';
   if (!mode && env.VISTA_ACCEPT_UNSTATED_RUNTIME_AS_PHYSICAL === '1') return 'PHYSICAL_ROBOT';
   return 'UNVERIFIED_RUNTIME';

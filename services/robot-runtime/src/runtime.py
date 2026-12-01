@@ -12,13 +12,22 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from simulation_proof import check_step_proof, is_hex64
+
 
 ALLOWED_STEPS = {"arm.select", "home", "gripper.open", "gripper.close", "wait"}
 TERMINAL = {"preflight_failed", "succeeded", "failed", "cancelled", "stopped"}
+# A real MuJoCo execution behind the private CHECKIK adapter. It is a SIMULATION adapter: hardware must be disabled, it is only reachable with explicit
+# `simulation.enabled`, and a run only counts as a simulation when every step carries a verified proof (see simulation_proof.py).
+SIMULATION_ADAPTER_MODE = "mujoco_simulation"
 
 
 class ContractError(ValueError):
     """Input is not a safe R1 canonical program request."""
+
+
+class SimulationProofError(RuntimeError):
+    """The simulation adapter did not return a valid, bound, signed execution proof."""
 
 
 class CheckikAdapterError(RuntimeError):
@@ -79,6 +88,9 @@ class Run:
     started_at_ms: int | None = None
     ended_at_ms: int | None = None
     telemetry: dict[str, Any] | None = None
+    simulation: dict[str, Any] | None = None
+    proof_previous: dict[str, Any] | None = field(default=None, repr=False)
+    proof_steps: int = field(default=0, repr=False)
     cancel: Event = field(default_factory=Event, repr=False)
 
     def snapshot(self) -> dict[str, Any]:
@@ -93,13 +105,15 @@ class Run:
             "endedAtMs": self.ended_at_ms,
             "events": list(self.events),
             "telemetry": self.telemetry,
+            "simulation": self.simulation,
         }
 
 
 class Runtime:
-    def __init__(self, config: dict[str, Any], checkik_adapter: Any | None = None):
+    def __init__(self, config: dict[str, Any], checkik_adapter: Any | None = None, attestation_key: bytes | None = None):
         self.config = config
         self.checkik_adapter = checkik_adapter
+        self._attestation_key = attestation_key
         self._runs: dict[str, Run] = {}
         self._active: str | None = None
         self._stopped = False
@@ -193,6 +207,8 @@ class Runtime:
     def _preflight(self, steps: list[dict[str, Any]]) -> str | None:
         if self._stopped:
             return "runtime_stopped"
+        if self.config.get("adapterMode") == SIMULATION_ADAPTER_MODE:
+            return self._preflight_simulation(steps)
         if self.config.get("hardwareEnabled") is not True:
             return "hardware_not_commissioned"
         if self.config.get("adapterMode") != "fake_follower":
@@ -223,6 +239,67 @@ class Runtime:
                 if step["type"].startswith("gripper.") and not all(isinstance(arm_config.get(key), (int, float)) for key in ("gripperOpen", "gripperClosed")):
                     return "gripper_calibration_missing"
         return None
+
+    def _preflight_simulation(self, steps: list[dict[str, Any]]) -> str | None:
+        """MuJoCo simulation: never a hardware path. Every condition is required; none is sufficient alone."""
+        simulation = self.config.get("simulation")
+        if not isinstance(simulation, dict) or simulation.get("enabled") is not True:
+            return "simulation_not_enabled"
+        if self.config.get("hardwareEnabled") is not False:
+            return "hardware_must_be_disabled"
+        pinned = simulation.get("modelSha256")
+        if not is_hex64(pinned):
+            return "simulation_model_not_pinned"
+        if self._attestation_key is None:
+            return "simulation_attestation_key_missing"
+        if self.checkik_adapter is None:
+            return "checkik_adapter_missing"
+        status = self.checkik_status()
+        snapshot = status.get("snapshot") if status.get("reachable") else None
+        if not isinstance(snapshot, dict):
+            return "checkik_unavailable"
+        if snapshot.get("mode") != SIMULATION_ADAPTER_MODE or snapshot.get("hardwareEnabled") is not False:
+            return "adapter_mode_not_supported"
+        reported = snapshot.get("simulation")
+        if not isinstance(reported, dict) or reported.get("engine") != "MuJoCo" or reported.get("modelSha256") != pinned:
+            return "simulation_model_mismatch"
+        backend = snapshot.get("backend")
+        readiness = snapshot.get("readiness")
+        if not isinstance(backend, dict) or backend.get("motionEnabled") is not True or backend.get("latchedMotionLock") is True:
+            return "checkik_motion_not_authorized"
+        if not isinstance(readiness, dict) or readiness.get("ready") is not True:
+            return "checkik_not_ready"
+        arms = self.config.get("arms", {})
+        for step in steps:
+            arm = step.get("resolvedArm")
+            if arm:
+                arm_config = arms.get(arm) if isinstance(arms, dict) else None
+                if not isinstance(arm_config, dict) or arm_config.get("enabled") is not True:
+                    return "arm_not_commissioned"
+        return None
+
+    def _record_simulation_proof(self, run: Run, index: int, adapter_result: dict[str, Any]) -> None:
+        simulation = self.config.get("simulation")
+        pinned = simulation.get("modelSha256") if isinstance(simulation, dict) else None
+        proof, signature = adapter_result.get("proof"), adapter_result.get("signature")
+        if self._attestation_key is None:
+            raise SimulationProofError("simulation_attestation_key_missing")
+        reason = check_step_proof(self._attestation_key, proof, signature, run_id=run.run_id, robot_id=run.robot_id, step_index=index,
+                                  previous=run.proof_previous, pinned_model_sha256=pinned if isinstance(pinned, str) else None)
+        if reason:
+            raise SimulationProofError(reason)
+        run.proof_previous = proof
+        run.proof_steps = index + 1
+
+    def _finalize_simulation(self, run: Run, step_count: int) -> None:
+        proof = run.proof_previous
+        if proof is None or run.proof_steps != step_count:
+            raise SimulationProofError("proof_incomplete")
+        run.simulation = {
+            "engine": proof["engine"], "engineVersion": proof["engineVersion"], "modelSha256": proof["modelSha256"], "timestep": proof["timestep"],
+            "mjStepCount": proof["mjSteps"], "simTime": proof["simTime"], "stateDigest": proof["stateDigest"], "stepCount": step_count,
+            "runId": run.run_id, "robotId": run.robot_id, "adapterVerified": True,
+        }
 
     def submit(self, request: Any) -> dict[str, Any]:
         run_id, version_id, profile, robot_id, steps = self._validate_request(request)
@@ -273,6 +350,8 @@ class Runtime:
                     adapter_result = self.checkik_adapter.execute(run.run_id, step, remaining_ms)
                 if not isinstance(adapter_result, dict) or adapter_result.get("ok") is not True:
                     raise RuntimeError("checkik_command_rejected")
+                if self.config.get("adapterMode") == SIMULATION_ADAPTER_MODE:
+                    self._record_simulation_proof(run, index, adapter_result)
                 telemetry = adapter_result.get("telemetry")
                 if telemetry is not None:
                     if not self._valid_simulation_telemetry(telemetry, run.robot_id):
@@ -285,7 +364,14 @@ class Runtime:
                 if step["type"] == "wait":
                     event["durationMs"] = step["durationMs"]
                 run.events.append(event)
+            if self.config.get("adapterMode") == SIMULATION_ADAPTER_MODE:
+                self._finalize_simulation(run, len(steps))
             run.state = "succeeded"
+        except SimulationProofError as error:
+            run.state = "failed"
+            run.error_code = "simulation_attestation_invalid"
+            run.simulation = None
+            run.events.append({"type": "execution_failed", "atMs": self._now(), "code": run.error_code, "reason": str(error)})
         except (TimeoutError, CheckikAdapterError) as error:
             if isinstance(error, CheckikAdapterError) and error.code != "execution_timeout":
                 if run.cancel.is_set() or self._stopped:
