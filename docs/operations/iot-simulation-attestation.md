@@ -32,7 +32,7 @@ A runtime without a signing key sends no attestation: its runs complete exactly 
 - **Limit (stated plainly)**: the key is symmetric, so whoever holds the API secret could also sign. Compromise of one Edge only forges for that robot. If the owner wants the verifier unable to forge, the next step is an Ed25519 signature with the public key registered per robot (needs a Python crypto dependency on the Edge).
 
 ## Local verification (loopback; no AWS)
-`scripts/iot_attestation_e2e/run.sh <workdir>` starts a mutual-TLS mosquitto, the real MuJoCo adapter and R1, and captures three real runs (correct key, wrong key, no key). `iot-simulation-attestation.e2e.db.spec.ts` feeds the captured events, attestation first, through the real `IotFeedbackWorker` and repository on the real schema. Unit/DB specs: `edge-attestation.spec.ts`, `iot-simulation-attestation.db.spec.ts`, R1 `tests/test_runtime.py`; the Python and TypeScript sides assert the same signature vector.
+`scripts/iot_attestation_e2e/run.sh <workdir>` starts a mutual-TLS mosquitto, the real MuJoCo adapter and R1, and captures three real runs (correct key, wrong key, no key). `iot-simulation-attestation.captured.spec.ts` feeds the captured events, attestation first, through the real `IotFeedbackWorker` and repository on the real schema. Unit/DB specs: `edge-attestation.spec.ts`, `iot-simulation-attestation.db.spec.ts`, R1 `tests/test_runtime.py`; the Python and TypeScript sides assert the same signature vector.
 
 ## Rollback
 Remove `VISTA_EDGE_ATTESTATION_KEYS` (all attestations refused, preflight refuses MuJoCo edges) or revert the PR. No data migration; stored verdicts keep the same shape as the HTTP path.

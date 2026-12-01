@@ -5,7 +5,7 @@
 #   usage: scripts/iot_attestation_e2e/run.sh <workdir>   -> <workdir>/out/{good,wrong,nokey}.json + model.sha + key-good.b64
 # Then feed the captures through the real SQS worker and schema (needs scripts/local_integration_stack.sh up):
 #   VISTA_IOT_E2E_DIR=<workdir>/out VISTA_EDGE_ATTESTATION_KEYS='{"kid-1":{"robotId":"0838e65d-c50d-4b9c-92ce-7ec520b3d5d2","key":"<contents of key-good.b64>"}}' \
-#   npx jest --testPathPatterns iot-simulation-attestation.e2e --runInBand      (in services/education-api, with the usual RUN_POSTGRES_INTEGRATION env)
+#   npx jest --testPathPatterns iot-simulation-attestation.captured --runInBand      (in services/education-api, with the usual RUN_POSTGRES_INTEGRATION env)
 # The certificates and keys are throw-away test material created in <workdir>; nothing here is a production secret.
 set -uo pipefail
 cd "$(dirname "$0")/../.."

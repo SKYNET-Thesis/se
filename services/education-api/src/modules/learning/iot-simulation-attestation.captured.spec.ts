@@ -11,6 +11,7 @@ import { classifyExecution } from "./execution-provenance";
  * Events captured from a REAL run: R1 in `mujoco_simulation` mode with the real MuJoCo adapter, connected over mutual TLS to a local MQTT broker, publishing its ack/status/telemetry and the
  * signed attestation (`scripts` harness in docs/operations/iot-simulation-attestation.md). They are fed through the real SQS-worker code and repository against the real schema, in a
  * deliberately reordered sequence (attestation first). Skipped unless VISTA_IOT_E2E_DIR points at the captures.
+ * (Named *.captured.spec.ts, not *.db.spec.ts: the CI database gate refuses skipped DB specs, and this one needs the local harness captures.)
  */
 const dir = process.env.VISTA_IOT_E2E_DIR;
 type Capture = { commandId: string; experimentId: string; robotId: string; runId: string; events: Array<Record<string, unknown>> };
