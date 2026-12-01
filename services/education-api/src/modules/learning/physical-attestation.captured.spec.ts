@@ -12,11 +12,14 @@ const dir = process.env.VISTA_PHYSICAL_CAPTURE_DIR;
 const maybe = dir ? describe : describe.skip;
 
 maybe("physical attestation captured from the Desktop Edge", () => {
-  const capture = JSON.parse(readFileSync(join(dir ?? ".", "physical-attestation.json"), "utf8")) as { event: Record<string, unknown> & { occurredAtMs: number; attestation: string }; robotId: string; thingName: string; deviceId: string };
-  const body = JSON.parse(capture.event.attestation) as Record<string, unknown>;
+  type Capture = { event: Record<string, unknown> & { occurredAtMs: number; attestation: string }; robotId: string; thingName: string; deviceId: string };
+  let capture: Capture; let body: Record<string, unknown>; let now: number;
+  beforeAll(() => {   // read lazily: a skipped suite must not touch the filesystem
+    capture = JSON.parse(readFileSync(join(dir!, "physical-attestation.json"), "utf8")) as Capture;
+    body = JSON.parse(capture.event.attestation) as Record<string, unknown>; now = capture.event.occurredAtMs + 1000;
+  });
   const registry = (over: Record<string, unknown> = {}) => loadPhysicalAttestationKeys({ VISTA_EDGE_PHYSICAL_ATTESTATION_KEYS: JSON.stringify({ "kid-p1": { robotId: capture.robotId, runtimeIdentity: capture.thingName,
     deviceIdSha256: createHash("sha256").update(capture.deviceId).digest("hex"), calibrationDigests: [body.calibrationDigest], key: Buffer.from("0123456789abcdef0123456789abcdef").toString("base64"), ...over } }) });
-  const now = capture.event.occurredAtMs + 1000;
 
   it("the Edge's own event verifies (signature) and is judged verified with the registered device and calibration", () => {
     const sig = verifyPhysicalSignature(capture.event, registry(), now);
