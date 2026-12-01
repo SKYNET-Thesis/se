@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException, BadRequestException } from "@nestjs/common";
-import { StaffAccountService } from "./staff-account.service";
+import { Prisma } from "@prisma/client";
+import { StaffAccountService, describePersistenceFailure } from "./staff-account.service";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -8,11 +9,11 @@ const schoolAdmin = (org = ORG) => ({ vistaUserId: "u-sa", authUserId: "a-sa", s
 const instructor = { vistaUserId: "u-in", authUserId: "a-in", systemPermissions: [], memberships: [{ organizationId: ORG, status: "active", roleCode: "instructor", permissions: [] }] } as never;
 const scope = { isSystemAdministrator: (u: { systemPermissions: string[] }) => u.systemPermissions.includes("org.manage") } as never;
 
-function harness(options: { mail?: "sent" | "failed" | "off"; duplicateEmail?: boolean; failInsert?: boolean; orgStatus?: string; target?: Record<string, unknown>; lastSignInAt?: string | null; created?: boolean } = {}) {
+function harness(options: { mail?: "sent" | "failed" | "off"; duplicateEmail?: boolean; failInsert?: boolean; failError?: Error; alreadyExisted?: boolean; orgStatus?: string; target?: Record<string, unknown>; lastSignInAt?: string | null; created?: boolean } = {}) {
   const logs: unknown[] = [];
   const writes: string[] = [];
   const tx = {
-    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => { const sql = strings.join("?"); if (sql.includes("INSERT INTO public.users")) { if (options.failInsert) throw new Error("db down"); return [{ id: "new-user" }]; } if (sql.includes("RETURNING password_changed_at")) return [{ password_changed_at: new Date() }]; return []; }),
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => { const sql = strings.join("?"); if (sql.includes("INSERT INTO public.users")) { if (options.failInsert) throw options.failError ?? new Error("db down"); return [{ id: "new-user" }]; } if (sql.includes("RETURNING password_changed_at")) return [{ password_changed_at: new Date() }]; return []; }),
     $executeRaw: jest.fn(async (strings: TemplateStringsArray) => { writes.push(strings.join("?")); return 1; }),
   };
   const prisma = {
@@ -29,7 +30,7 @@ function harness(options: { mail?: "sent" | "failed" | "off"; duplicateEmail?: b
   };
   const supabase = {
     createStaffIdentity: jest.fn(async () => ({ user: { id: "auth-new" }, created: options.created ?? true })),
-    invite: jest.fn(async () => ({ id: "auth-invited" })),
+    invite: jest.fn(async () => ({ id: "auth-invited", ...(options.alreadyExisted ? { alreadyExisted: true } : {}) })),
     deleteStudentIdentity: jest.fn(async () => undefined),
     setStudentPassword: jest.fn(async () => undefined),
     resendInvite: jest.fn(async () => undefined),
@@ -196,6 +197,45 @@ describe("StaffAccountService", () => {
     it("the capability reports whether mail is configured", () => {
       expect(harness({ mail: "sent" }).service.capabilities().mailConfigured).toBe(true);
       expect(harness({ mail: "off" }).service.capabilities().mailConfigured).toBe(false);
+    });
+  });
+
+  describe("persistence failure diagnostics and compensation", () => {
+    const prismaError = () => new Prisma.PrismaClientKnownRequestError("Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint \"users_auth_user_id_key\"` Key (auth_user_id)=(secret-looking-value) already exists", { code: "P2010", clientVersion: "test", meta: { code: "23505", message: "duplicate key value violates unique constraint \"users_auth_user_id_key\"" } });
+
+    it("describePersistenceFailure keeps only the stage, Prisma code, SQLSTATE and constraint name (never values)", () => {
+      const out = describePersistenceFailure(prismaError(), "users", "abc123");
+      expect(out).toEqual({ correlationId: "abc123", stage: "users", reason: "PrismaClientKnownRequestError", prismaCode: "P2010", pgCode: "23505", constraint: "users_auth_user_id_key" });
+      expect(JSON.stringify(out)).not.toMatch(/secret-looking-value|auth_user_id\)=/);
+      expect(describePersistenceFailure(new Error("db down with ada@school.test"), "audit", "x")).toEqual({ correlationId: "x", stage: "audit", reason: "Error" });
+    });
+
+    it("a failed direct creation logs the sanitized diagnostics, returns a correlation id and removes the Auth identity and any unused application row", async () => {
+      const h = harness({ failInsert: true, failError: prismaError() });
+      const error = await h.service.create(schoolAdmin(), ORG, direct).then(() => null, (e: BadRequestException) => e);
+      expect(error).toBeInstanceOf(BadRequestException);
+      const body = (error as BadRequestException).getResponse() as { message: string; correlationId: string };
+      expect(body.message).toBe("The account could not be created. Nothing was saved.");
+      expect(body.correlationId).toMatch(/^[0-9a-f]{12}$/);
+      const entry = h.logs.find((l) => (l as { event?: string }).event === "staff_account_create_failed") as Record<string, unknown>;
+      expect(entry).toMatchObject({ stage: "users", prismaCode: "P2010", pgCode: "23505", constraint: "users_auth_user_id_key", correlationId: body.correlationId });
+      expect(h.supabase.deleteStudentIdentity).toHaveBeenCalledWith("auth-new");
+      expect(h.writes.some((w) => w.includes("DELETE FROM public.users"))).toBe(true);
+      expect(JSON.stringify(h.logs)).not.toMatch(/ada@school\.test|secret-looking-value/);
+    });
+
+    it("the user insert reclaims a row an Auth-side hook pre-created for the new identity, but only while it has no membership", async () => {
+      const h = harness();
+      await h.service.create(schoolAdmin(), ORG, direct);
+      const sql = h.tx.$queryRaw.mock.calls.map((c) => (c[0] as unknown as string[]).join("?")).find((q) => q.includes("INSERT INTO public.users")) ?? "";
+      expect(sql).toContain("ON CONFLICT (auth_user_id) DO UPDATE");
+      expect(sql).toContain("WHERE NOT EXISTS (SELECT 1 FROM public.memberships");
+    });
+
+    it("a failed invitation never deletes a sign-in identity that already existed before the invitation", async () => {
+      const h = harness({ failInsert: true, alreadyExisted: true });
+      await expect(h.service.create(schoolAdmin(), ORG, { ...direct, method: "invite" })).rejects.toBeInstanceOf(BadRequestException);
+      expect(h.supabase.deleteStudentIdentity).not.toHaveBeenCalled();
     });
   });
 });
