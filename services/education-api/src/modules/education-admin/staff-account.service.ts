@@ -14,6 +14,22 @@ import { staffTempPasswordEnabled } from "./staff-temp-password.feature";
 const DEFAULT_TTL_HOURS = 72;
 const FIRST_LOGIN_TX = { timeout: 30_000, maxWait: 10_000 };
 
+/** Sanitized view of a persistence failure: operation stage, Prisma/SQLSTATE codes and the constraint name only. Never values, e-mail, secrets or the connection string. */
+export function describePersistenceFailure(error: unknown, stage: string, correlationId: string) {
+  const out: { correlationId: string; stage: string; reason: string; prismaCode?: string; pgCode?: string; constraint?: string } = {
+    correlationId, stage, reason: error instanceof Error ? error.constructor.name : "unknown",
+  };
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    out.prismaCode = error.code;
+    const meta = (error.meta ?? {}) as { code?: unknown; message?: unknown; target?: unknown };
+    if (typeof meta.code === "string" && /^[0-9A-Z]{5}$/.test(meta.code)) out.pgCode = meta.code;
+    const text = `${typeof meta.message === "string" ? meta.message : ""} ${error.message}`;
+    const constraint = /(?:constraint|index) "([a-z0-9_]{1,63})"/i.exec(text)?.[1] ?? (Array.isArray(meta.target) ? String(meta.target[0]).slice(0, 63) : typeof meta.target === "string" ? meta.target.slice(0, 63) : undefined);
+    if (constraint && /^[a-z0-9_]+$/i.test(constraint)) out.constraint = constraint;
+  }
+  return out;
+}
+
 export interface StaffCredentialResult {
   userId: string; organizationId: string; role: StaffRole; fullName: string; email: string;
   accountState: "password_change_required" | "invited";
@@ -101,21 +117,32 @@ export class StaffAccountService {
     const expiresAt = new Date(Date.now() + this.ttlHours() * 3_600_000);
     let identity: { id: string };
     let created!: StaffCredentialResult;
+    const correlationId = randomBytes(6).toString("hex"); let stage = "auth_identity";
     try {
       const made = await this.supabase.createStaffIdentity(email, password);
       if (!made.created) throw new ConflictException("An account with this e-mail address already exists.");
       identity = made.user;
     } catch (error) {
       if (error instanceof ConflictException) throw error;
-      throw new BadRequestException("The account could not be created. Nothing was saved.");
+      this.logger.error({ event: "staff_account_create_failed", ...describePersistenceFailure(error, stage, correlationId) });
+      throw new BadRequestException({ statusCode: 400, message: "The account could not be created. Nothing was saved.", error: "Bad Request", correlationId });
     }
     try {
+      stage = "users";
       const userId = await this.prisma.$transaction(async (tx) => {
+        // An Auth-side hook may already have created public.users for this brand-new identity (the invite/assign-administrator paths rely on the same conflict key).
+        // Reclaim such a row only while it has no membership; a row that belongs to an organization is never overwritten.
         const rows = await tx.$queryRaw<Array<{ id: string }>>`
           INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method,email_verified_at,password_change_required,temporary_password_expires_at)
-          VALUES(${identity.id}::uuid,${email},${fullName},'active','admin_created',now(),true,${expiresAt}) RETURNING id`;
+          VALUES(${identity.id}::uuid,${email},${fullName},'active','admin_created',now(),true,${expiresAt})
+          ON CONFLICT (auth_user_id) DO UPDATE SET email=EXCLUDED.email, full_name=EXCLUDED.full_name, status='active', signup_method='admin_created',
+            email_verified_at=now(), password_change_required=true, temporary_password_expires_at=EXCLUDED.temporary_password_expires_at
+          WHERE NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id=public.users.id)
+          RETURNING id`;
         const id = rows[0]?.id; if (!id) throw new Error("user row missing");
+        stage = "membership";
         await this.persistMembership(tx, id, organizationId, role, employeeCode, "active");
+        stage = "audit";
         await tx.$executeRaw`INSERT INTO public.audit_logs(actor_user_id,organization_id,action,target_type,target_id,details)
           VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,'account.created','user',${id}::uuid,jsonb_build_object('method','direct','role',${role}::text,'email',${email}::text))`;
         return id;
@@ -123,9 +150,10 @@ export class StaffAccountService {
       created = { userId, organizationId, role, fullName, email, accountState: "password_change_required", temporaryPassword: password, temporaryPasswordExpiresAt: expiresAt.toISOString() };
     } catch (error) {
       // Application persistence failed: remove the Auth identity so no half-created account can sign in. Never report success.
-      try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_account_cleanup_failed", authUserId: identity.id }); }
-      this.logger.error({ event: "staff_account_create_failed", reason: error instanceof Error ? error.constructor.name : "unknown" });
-      throw new BadRequestException("The account could not be created. Nothing was saved.");
+      try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_account_cleanup_failed", correlationId, authUserId: identity.id }); }
+      await this.removeUnusedUserRow(identity.id, correlationId);
+      this.logger.error({ event: "staff_account_create_failed", ...describePersistenceFailure(error, stage, correlationId) });
+      throw new BadRequestException({ statusCode: 400, message: "The account could not be created. Nothing was saved.", error: "Bad Request", correlationId });
     }
     created.emailStatus = await this.emailCredentials(created, organizationId, actor, sendEmail);
     return created;
@@ -133,24 +161,45 @@ export class StaffAccountService {
 
   private async createInvited(actor: AuthenticatedUser, organizationId: string, role: StaffRole, fullName: string, email: string, employeeCode?: string): Promise<StaffCredentialResult> {
     let identity: { id: string; alreadyExisted?: boolean };
+    const correlationId = randomBytes(6).toString("hex"); let stage = "auth_invitation";
     try { identity = await this.supabase.invite(email, fullName, role); }
-    catch { throw new BadRequestException("The invitation could not be sent. Nothing was saved."); }
+    catch (error) {
+      this.logger.error({ event: "staff_invite_failed", ...describePersistenceFailure(error, stage, correlationId) });
+      throw new BadRequestException({ statusCode: 400, message: "The invitation could not be sent. Nothing was saved.", error: "Bad Request", correlationId });
+    }
     try {
+      stage = "users";
       const userId = await this.prisma.$transaction(async (tx) => {
+        // Same reclaim rule as the direct path: a row pre-created for this identity is reused only while it has no membership.
         const rows = await tx.$queryRaw<Array<{ id: string }>>`
-          INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method) VALUES(${identity.id}::uuid,${email},${fullName},'invited','admin_created') RETURNING id`;
+          INSERT INTO public.users(auth_user_id,email,full_name,status,signup_method) VALUES(${identity.id}::uuid,${email},${fullName},'invited','admin_created')
+          ON CONFLICT (auth_user_id) DO UPDATE SET email=EXCLUDED.email, full_name=EXCLUDED.full_name, status='invited', signup_method='admin_created'
+          WHERE NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id=public.users.id)
+          RETURNING id`;
         const id = rows[0]?.id; if (!id) throw new Error("user row missing");
+        stage = "membership";
         await this.persistMembership(tx, id, organizationId, role, employeeCode, "invited");
+        stage = "audit";
         await tx.$executeRaw`INSERT INTO public.audit_logs(actor_user_id,organization_id,action,target_type,target_id,details)
           VALUES(${actor.vistaUserId}::uuid,${organizationId}::uuid,'account.invited','user',${id}::uuid,jsonb_build_object('method','invite','role',${role}::text,'email',${email}::text))`;
         return id;
       }, FIRST_LOGIN_TX);
       return { userId, organizationId, role, fullName, email, accountState: "invited", invitationSent: !identity.alreadyExisted };
     } catch (error) {
-      try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_invite_cleanup_failed", authUserId: identity.id }); }
-      this.logger.error({ event: "staff_invite_failed", reason: error instanceof Error ? error.constructor.name : "unknown" });
-      throw new BadRequestException("The invitation could not be saved. Nothing was created.");
+      if (!identity.alreadyExisted) {
+        try { await this.supabase.deleteStudentIdentity(identity.id); } catch { this.logger.error({ event: "staff_invite_cleanup_failed", correlationId, authUserId: identity.id }); }
+        await this.removeUnusedUserRow(identity.id, correlationId);
+      }
+      this.logger.error({ event: "staff_invite_failed", ...describePersistenceFailure(error, stage, correlationId) });
+      throw new BadRequestException({ statusCode: 400, message: "The invitation could not be saved. Nothing was created.", error: "Bad Request", correlationId });
     }
+  }
+
+  /** Compensation: after the Auth identity of a failed creation was removed, drop the application row an Auth-side hook may have created for it, but only while it belongs to no organization. */
+  private async removeUnusedUserRow(authUserId: string, correlationId: string) {
+    try {
+      await this.prisma.$executeRaw`DELETE FROM public.users u WHERE u.auth_user_id=${authUserId}::uuid AND NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id=u.id)`;
+    } catch { this.logger.error({ event: "staff_account_row_cleanup_failed", correlationId }); }
   }
 
   private async persistMembership(tx: Prisma.TransactionClient, userId: string, organizationId: string, role: StaffRole, employeeCode: string | undefined, accountState: "active" | "invited") {
