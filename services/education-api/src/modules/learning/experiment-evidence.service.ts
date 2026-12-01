@@ -2,8 +2,15 @@ import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { ExperimentEvidenceStorage } from "./experiment-evidence.storage";
+import { classifyExecution } from "./execution-provenance";
 
-interface EvidenceScope { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; }
+interface EvidenceScope { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; execution_mode: string; runtime_adapter_mode: string | null; simulation_verified: boolean | null; simulation: Record<string, unknown> | null; }
+
+/** What an independent verifier needs to replay a verified simulation run; nothing else of the persisted verdict is copied into the evidence. */
+const simulationSummary = (value: Record<string, unknown> | null) => value ? {
+  engine: value.engine, engineVersion: value.engineVersion, modelSha256: value.modelSha256, timestep: value.timestep,
+  mjStepCount: value.mjStepCount, simTime: value.simTime, stateDigest: value.stateDigest, stepCount: value.stepCount,
+} : undefined;
 interface Artifact { id: string; artifact_type?: string; storage_path: string | null; external_uri?: string | null; mime_type?: string | null; metadata: Record<string, unknown>; experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; }
 
 @Injectable()
@@ -15,7 +22,9 @@ export class ExperimentEvidenceService {
     const state = telemetry as Record<string, unknown> | null;
     if (!this.storage || !state || state.source_mode !== "SIMULATION") return { availability: "unavailable" as const };
     const rows = await this.prisma.$queryRaw<EvidenceScope[]>`
-      SELECT e.id AS experiment_id,e.learner_user_id,(e.input_snapshot->>'classroomId') AS classroom_id,cs.organization_id,s.assignment_id
+      SELECT e.id AS experiment_id,e.learner_user_id,(e.input_snapshot->>'classroomId') AS classroom_id,cs.organization_id,s.assignment_id,
+        e.execution_mode,(e.input_snapshot->>'runtimeAdapterMode') AS runtime_adapter_mode,
+        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified,(e.output_snapshot->'simulation') AS simulation
       FROM public.learning_experiments e JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.learning_submissions s ON s.id=e.submission_id AND s.learner_user_id=e.learner_user_id
       WHERE e.id=${experimentId}::uuid AND e.status='succeeded' AND e.execution_mode='real_robot'
@@ -24,6 +33,11 @@ export class ExperimentEvidenceService {
       LIMIT 1`;
     const scope = rows[0];
     if (!scope || !scope.classroom_id) return { availability: "unavailable" as const };
+    // The execution source is decided ONLY here, from what the server persisted when the run started (execution mode and the adapter mode the runtime reported). The telemetry
+    // frame and the browser cannot influence it. This path stores simulation telemetry only: an execution classified as physical never produces this artifact.
+    const runtimeProvenance = classifyExecution({ executionMode: scope.execution_mode, runtimeMode: scope.runtime_adapter_mode, simulationVerified: scope.simulation_verified === true && scope.simulation !== null && typeof scope.simulation === "object" });   // a flag without the stored proof summary never counts
+    if (runtimeProvenance === "PHYSICAL_ROBOT") return { availability: "unavailable" as const };
+    const simulation = runtimeProvenance === "SIMULATION" ? simulationSummary(scope.simulation) : undefined;
     const old = await this.prisma.$queryRaw<Artifact[]>`
       SELECT a.id,a.storage_path,a.metadata,e.id AS experiment_id,e.learner_user_id,
         e.input_snapshot->>'classroomId' AS classroom_id,cs.organization_id
@@ -32,9 +46,9 @@ export class ExperimentEvidenceService {
       WHERE a.experiment_id=${experimentId}::uuid AND a.artifact_type='other' AND a.metadata->>'schema'='vista.experiment.telemetry.v1' ORDER BY a.created_at LIMIT 1`;
     if (old[0]) return await this.isAvailable(old[0]) ? { availability: "available" as const, artifactId: old[0].id } : { availability: "unavailable" as const, artifactId: old[0].id };
 
-    const body = Buffer.from(JSON.stringify({ schema: "vista.experiment.telemetry.v1", experimentId, assignmentId: scope.assignment_id, studentId: scope.learner_user_id, classroomId: scope.classroom_id, organizationId: scope.organization_id, sourceMode: "SIMULATION", telemetry }));
+    const body = Buffer.from(JSON.stringify({ schema: "vista.experiment.telemetry.v1", experimentId, assignmentId: scope.assignment_id, studentId: scope.learner_user_id, classroomId: scope.classroom_id, organizationId: scope.organization_id, sourceMode: "SIMULATION", runtimeProvenance, ...(simulation ? { simulation } : {}), telemetry }));
     const key = this.storage.newKey({ organizationId: scope.organization_id, classroomId: scope.classroom_id, experimentId, studentId: scope.learner_user_id });
-    let metadata: Record<string, unknown> = { schema: "vista.experiment.telemetry.v1", sourceMode: "SIMULATION", availability: "unavailable" };
+    let metadata: Record<string, unknown> = { schema: "vista.experiment.telemetry.v1", sourceMode: "SIMULATION", runtimeProvenance, ...(simulation ? { simulation } : {}), availability: "unavailable" };
     let storagePath: string | null = null;
     try {
       const digest = await this.storage.put(key, body, { experimentId, studentId: scope.learner_user_id, classroomId: scope.classroom_id, organizationId: scope.organization_id });

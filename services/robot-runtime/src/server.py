@@ -14,8 +14,9 @@ import sys
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).parent))
-from runtime import CheckikHttpAdapter, ContractError, Runtime  # noqa: E402
+from runtime import SIMULATION_ADAPTER_MODE, CheckikHttpAdapter, ContractError, Runtime  # noqa: E402
 from iot import IotBridge, TlsSettings  # noqa: E402
+from simulation_proof import attestation_key  # noqa: E402
 
 
 def load_config(path: Path) -> dict:
@@ -95,13 +96,20 @@ def main() -> None:
     args = parser.parse_args()
     config = load_config(args.config)
     adapter = None
-    if config.get("adapterMode") == "fake_follower":
+    proof_key = None
+    if config.get("adapterMode") in ("fake_follower", SIMULATION_ADAPTER_MODE):
         adapter_url = config.get("checkikAdapterUrl")
         adapter_token = os.environ.get("VISTA_CHECKIK_ADAPTER_TOKEN", "")
         if not isinstance(adapter_url, str) or not adapter_url or not adapter_token:
-            raise SystemExit("Explicit fake-follower adapter URL and VISTA_CHECKIK_ADAPTER_TOKEN are required")
+            raise SystemExit("Explicit adapter URL and VISTA_CHECKIK_ADAPTER_TOKEN are required")
         adapter = CheckikHttpAdapter(adapter_url, adapter_token)
-    Handler.runtime = Runtime(config, adapter)
+        if config.get("adapterMode") == SIMULATION_ADAPTER_MODE:
+            if config.get("hardwareEnabled") is not False:
+                raise SystemExit("The MuJoCo simulation mode requires hardwareEnabled to be false")
+            # The proof key may be a dedicated secret; it defaults to a key derived from the adapter token. Without it no run can be attested.
+            proof_secret = os.environ.get("VISTA_SIMULATION_ATTESTATION_KEY", "") or adapter_token
+            proof_key = attestation_key(proof_secret)
+    Handler.runtime = Runtime(config, adapter, proof_key)
     Handler.token = os.environ.get("VISTA_RUNTIME_TOKEN", "")
     if not Handler.token:
         raise SystemExit("VISTA_RUNTIME_TOKEN is required")

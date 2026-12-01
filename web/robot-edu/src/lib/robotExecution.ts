@@ -39,6 +39,27 @@ export type PhysicalExecution = {
   endedAt?: string | null;
 };
 
+export type PreRunRuntimeKind = 'mock' | 'mujoco' | 'other';
+
+/** Before a run only the declared runtime mode is known, never verified provenance.
+ * The mode only selects wording; it never grants simulation or physical status. */
+export function preRunRuntimeKind(mode: string | null | undefined): PreRunRuntimeKind {
+  if (mode === 'fake_follower') return 'mock';
+  if (mode === 'mujoco_simulation') return 'mujoco';
+  return 'other';
+}
+
+/** Label for a finished run. Only the server-derived provenance can say Simulation or Physical;
+ * anything else (including a missing field) is shown conservatively as Unverified. */
+export function runtimeProvenanceLabel(runtime?: { mode?: string | null; provenance?: string; physical?: boolean } | null): string {
+  switch (runtime?.provenance) {
+    case 'SIMULATION': return 'Simulation / MuJoCo (verified)';
+    case 'MOCK_RUNTIME': return 'Mock Runtime';
+    case 'PHYSICAL_ROBOT': return 'Physical Robot (verified)';
+    default: return 'Unverified runtime';
+  }
+}
+
 /** Browser boundary for physical execution. The backend is the only caller that
  * may contact the private R1 runtime and CHECKIK. */
 export interface RobotExecutionClient {
