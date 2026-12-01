@@ -26,6 +26,12 @@ vi.mock('./ProgrammingAssignmentPanel', () => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// This file mounts the heaviest component of the web suite in jsdom many times. Measured: the slowest test here takes ~0.15 s alone, ~1.1 s on 2 cores while the whole
+// suite runs, and the vite.config.ts note already records that it can exceed the global 5 s limit when the CI runner is starved. One release run did (the same commit passed in
+// the parallel push run, no web source had changed): "Test timed out in 5000ms" with no assertion failing. Only this file gets a longer ceiling; every assertion and every waitFor
+// condition is unchanged, so a real regression still fails fast on its assertion rather than waiting for the timeout.
+vi.setConfig({ testTimeout: 20_000 });
+
 // The full suite runs many jsdom files in parallel; give UI assertions generous time instead of racing the 1 s default.
 const waitFor = <T,>(callback: () => T) => vi.waitFor(callback, { timeout: 8000, interval: 25 });
 
