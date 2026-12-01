@@ -32,3 +32,16 @@ Alternative single variable `MAIL_SMTP_URL=smtps://resend:<API_KEY>@smtp.resend.
 
 ## TLS checks you can run from any machine
 `openssl s_client -connect smtp.resend.com:465 -servername smtp.resend.com </dev/null 2>/dev/null | grep -E "Verify return code|subject="` → `Verify return code: 0 (ok)`; for 587: `openssl s_client -starttls smtp -connect smtp.resend.com:587 -servername smtp.resend.com </dev/null`.
+
+## Branded e-mail templates
+
+All three VISTA e-mails share one layout (`services/education-api/src/modules/education-admin/email-layout.ts`).
+
+| E-mail | Sent by | Template |
+|---|---|---|
+| Staff direct account (temporary password) | this API over SMTP | `credential-email.ts` (deployed with the API; the logo is served by the web app at `/email/vista-logo.png`, so deploy the web app too) |
+| Staff invitation | Supabase Auth | `docs/education/email-templates/supabase-invitation.html` |
+| Forgot password | Supabase Auth | `docs/education/email-templates/supabase-recovery.html` |
+
+Supabase templates are owner-applied (the API cannot change them): Supabase Dashboard → Authentication → Email Templates → *Invite user* / *Reset password* → paste the HTML (subjects: `You are invited to VISTA` / `Reset your VISTA password`). The dashboard sends HTML only, so there is no plain-text part for these two. Regenerate the files after a layout change with
+`npx tsc --outDir /tmp/e --module commonjs --target es2021 --esModuleInterop --skipLibCheck --rootDir src src/scripts/render-email-templates.ts && node /tmp/e/scripts/render-email-templates.js <outDir> --preview` (run in `services/education-api`).
