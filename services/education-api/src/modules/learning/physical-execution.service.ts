@@ -11,6 +11,10 @@ import { pinnedSimulationModel, verifySimulationAttestation, type SimulationVerd
 import { DigitalTwinTelemetryClient } from "./digital-twin-telemetry.client";
 import { ExperimentEvidenceService } from "./experiment-evidence.service";
 
+/** State a control session takes when a prepared reservation is rejected before the runtime started. Must be allowed by public.control_sessions' state CHECK
+ * (created, ready, active, hold, stopped, emergency_locked, fault, completed); a runtime `preflight_failed` is mapped to `fault` the same way. */
+export const PREFLIGHT_REJECTED_SESSION_STATE = "fault";
+
 export const TERMINAL_CONTROL_SESSION_STATES = [
   "released",
   "completed",
@@ -701,7 +705,7 @@ export class PhysicalExecutionService {
     const code = error instanceof ConflictException ? ((error.getResponse() as { code?: string }).code ?? "preflight_rejected") : "preflight_rejected";
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE public.learning_experiments SET status='failed',ended_at=COALESCE(ended_at,now()) WHERE id=${experimentId}::uuid AND status='pending' AND COALESCE((input_snapshot->>'runtimeStarted')::boolean,false)=false`;
-      await tx.$executeRaw`UPDATE public.control_sessions SET state='preflight_failed',ended_at=COALESCE(ended_at,now()),metadata=metadata || ${JSON.stringify({ preflightRejected: code })}::jsonb WHERE id=${sessionId}::uuid AND ended_at IS NULL AND state='created'`;
+      await tx.$executeRaw`UPDATE public.control_sessions SET state=${PREFLIGHT_REJECTED_SESSION_STATE},ended_at=COALESCE(ended_at,now()),metadata=metadata || ${JSON.stringify({ preflightRejected: code })}::jsonb WHERE id=${sessionId}::uuid AND ended_at IS NULL AND state='created'`;
       await tx.$executeRaw`
         INSERT INTO public.learning_experiment_events(experiment_id,event_index,event_type,event_data)
         SELECT ${experimentId}::uuid,COALESCE(MAX(event_index),-1)+1,'physical_preflight_rejected',${JSON.stringify({ code })}::jsonb
