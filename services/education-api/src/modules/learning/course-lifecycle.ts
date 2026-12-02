@@ -101,6 +101,24 @@ export async function curriculumDeliverability(db: LifecycleDb, courseId: string
 }
 
 /**
+ * Lessons (Course Builder "modules") that learners could not receive: no published section with a published activity.
+ * Legacy built-in courses deliver through the activity adapter and are never counted. This is the publish rule, shared with
+ * offering activation so both use exactly the same definition of "deliverable".
+ */
+export function undeliverableLessons(lessons: PublishLessonRow[]): PublishLessonRow[] {
+  return lessons.filter((lesson) => !lesson.legacyCourse && lesson.publishedActivities === 0);
+}
+
+export interface CourseReadiness { ready: boolean; modules: number; notReadyModules: number }
+
+/** Whether a course's current content can be delivered (at least one module, every module deliverable). Read-only. */
+export async function courseReadiness(db: LifecycleDb, courseId: string): Promise<CourseReadiness> {
+  const lessons = await curriculumDeliverability(db, courseId);
+  const notReady = undeliverableLessons(lessons).length;
+  return { ready: lessons.length > 0 && notReady === 0, modules: lessons.length, notReadyModules: notReady };
+}
+
+/**
  * Course 1 generates its learning items from the module order (see activityIdsForLesson), and is recognised by the module
  * with ordinal 1: reordering its modules would change or hide what learners already have.
  */

@@ -9,6 +9,7 @@ import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { educationAdminApi, type ApiOffering } from '../../lib/api';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
+import { activationBlocker, isOfferingEnded, offeringAssignmentNote, offeringStatusLabel } from '../../lib/offeringStatus';
 
 const toDateInputValue = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
 
@@ -332,6 +333,10 @@ export function SchoolOfferings() {
 
 function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: ApiOffering; activating: boolean; onEdit: () => void; onActivate: () => void }) {
   const active = offering.status === 'active';
+  const ended = isOfferingEnded(offering);
+  const blocker = activationBlocker(offering);
+  const blockerId = `offering-${offering.id}-activation`;
+  const note = offeringAssignmentNote(offering);   // same rules as the classroom selector
   const termAndYear = [offering.academicTerm, offering.academicYear].filter(Boolean).join(' ');
   const startDate = formatDate(offering.startAt);
   const endDate = formatDate(offering.endAt);
@@ -342,8 +347,8 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold text-ink">{offering.title}</h3>
-          <span className={active ? 'rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold capitalize text-accent-strong' : 'rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold capitalize text-ink-muted'}>
-            {offering.status}
+          <span data-testid="offering-status" className={ended ? 'rounded-full bg-sunken px-2.5 py-1 text-xs font-semibold text-ink-muted' : active ? 'rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-strong' : 'rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold text-ink-muted'}>
+            {offeringStatusLabel(offering)}
           </span>
           {termAndYear && (
             <span className="rounded-md border border-line bg-sunken px-2 py-0.5 text-xs font-medium text-ink-muted">
@@ -352,6 +357,7 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
           )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+          {offering.courseTitle && <p>Course <span className="font-medium text-ink">{offering.courseTitle}</span></p>}
           <p>Code <span className="font-medium text-ink">{offering.code}</span></p>
           {dateRange && (
             <p className="flex items-center gap-1">
@@ -365,7 +371,7 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
               <span>{offering.maxStudents ? `${offering.enrolledStudents ?? 0} of ${offering.maxStudents} places taken` : `${offering.enrolledStudents} students enrolled`}</span>
             </p>
           )}
-          <span>{active ? '· Ready for classroom assignment' : '· Activate before assigning a classroom'}</span>
+          {note && <span id={note.blocked ? blockerId : undefined} data-testid="offering-assignment-note">· {note.text}</span>}
         </div>
       </div>
       <div className="flex items-center gap-2">
@@ -374,7 +380,7 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
             <Button size="sm" variant="secondary" icon={<PencilIcon className="h-3.5 w-3.5" />} onClick={onEdit}>
               Edit
             </Button>
-            <Button size="sm" icon={<CheckCircle2Icon className="h-3.5 w-3.5" />} loading={activating} onClick={onActivate}>
+            <Button size="sm" icon={<CheckCircle2Icon className="h-3.5 w-3.5" />} loading={activating} disabled={blocker !== null} aria-describedby={blocker ? blockerId : undefined} onClick={onActivate}>
               Activate
             </Button>
           </>

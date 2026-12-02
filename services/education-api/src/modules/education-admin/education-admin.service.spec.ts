@@ -53,13 +53,14 @@ describe("EducationAdminService organization boundaries", () => {
   });
 
   it("creates a classroom only in the authorized organization and only from its offering", async () => {
-    findOffering.mockResolvedValue({ id: "offering-a" });
+    findOffering.mockResolvedValue({ id: "offering-a", course_id: "course-a" });
+    queryRaw.mockResolvedValue([{ id: "m1", publishedActivities: 1, legacyCourse: false }]);   // F04: the course content is deliverable
     createClassroom.mockResolvedValue({ id: "class-a", organization_id: "school-a" });
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.manage"] }] };
     await expect(service.createClassroom(user, "school-a", { offeringId: "offering-a", name: "Class A", code: "A" })).resolves.toMatchObject({ id: "class-a" });
     expect(findOffering).toHaveBeenCalledWith({
       where: { id: "offering-a", organization_id: "school-a", status: "active", learning_courses: { is: { status: "published", OR: [{ organization_id: null }, { organization_id: "school-a" }] } } },
-      select: { id: true },
+      select: { id: true, end_at: true, course_id: true },   // F01/F04: end date and course are read to refuse ended or unready offerings
     });
     await expect(service.createClassroom(user, "school-b", { offeringId: "offering-a", name: "Class B", code: "B" })).rejects.toBeInstanceOf(NotFoundException);
     expect(createClassroom).toHaveBeenCalledTimes(1);

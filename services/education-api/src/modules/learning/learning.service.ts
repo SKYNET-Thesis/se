@@ -13,7 +13,7 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence, undeliverableLessons } from "./course-lifecycle";
 
 const requiredTitle = (value: string, label: string): string => {
   const title = value.trim();
@@ -148,7 +148,7 @@ export class LearningService {
       if (!lessons.length) throw new ConflictException('A course needs at least one lesson before publishing.');
       // Course 1 and other legacy courses deliver content through the activity adapter, not
       // section rows, so requiring sections here would reject valid existing curricula.
-      const undeliverable = lessons.filter((lesson) => !lesson.legacyCourse && lesson.publishedActivities === 0);
+      const undeliverable = undeliverableLessons(lessons);
       if (undeliverable.length) {
         throw new ConflictException(
           `Every lesson needs at least one published section with a published activity before the course can be published (${undeliverable.length} lesson(s) are not deliverable).`,

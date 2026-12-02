@@ -325,12 +325,17 @@ export interface ApiSchoolImportResult { processed:number; created:number; uncha
 export interface ApiClassroomStudentPreviewRow { row:number;firstName:string;lastName:string;studentCode:string;gradeLevel:string;email:string|null;status:'new_student'|'existing_student'|'already_in_class'|'needs_review';errors:string[];warnings:string[]; }
 export interface ApiClassroomStudentPreview { processed:number;newStudents:number;existingStudents:number;alreadyInClass:number;needsReview:number;rows:ApiClassroomStudentPreviewRow[]; }
 export interface ApiClassroomStudentImportResult { processed:number;createdAndAdded:number;existingAdded:number;unchanged:number;failed:number;results:Array<{row:number;status:'created_and_added'|'existing_added'|'unchanged'|'failed';code?:ApiImportErrorCode;message?:string;name:string;studentCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;setupCode?:string}>;schoolCode?:string; }
-export interface ApiSchoolClassroom { selfEnrollmentOpen?:boolean; id:string; organization_id:string; offering_id:string; name:string; code:string; description?:string|null; capacity?:number|null; status:string; offering_title:string|null; student_count:number; teaching_staff_count:number; allocated_robot?:ApiRobotResource|null; allocated_robots?:ApiRobotResource[]; }
+export interface ApiSchoolClassroom { selfEnrollmentOpen?:boolean; id:string; organization_id:string; offering_id:string; name:string; code:string; description?:string|null; capacity?:number|null; status:string; offering_title:string|null; /** Title of the offering's course (F04). Absent on older APIs. */ course_title?:string|null; student_count:number; teaching_staff_count:number; allocated_robot?:ApiRobotResource|null; allocated_robots?:ApiRobotResource[]; }
 export interface ApiOffering {
   id: string;
   code: string;
   title: string;
+  /** Persisted lifecycle status (draft, active, …). */
   status: string;
+  /** Status to show: `ended` when a draft/active offering's end date has passed, otherwise `status`. Absent on older APIs. */
+  effectiveStatus?: string;
+  /** Whether the course content can currently be delivered; activation requires it. Absent on older APIs. */
+  courseReady?: boolean;
   courseId?: string;
   courseTitle?: string;
   academicTerm?: string | null;

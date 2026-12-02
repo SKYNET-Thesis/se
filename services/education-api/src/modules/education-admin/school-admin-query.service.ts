@@ -6,6 +6,8 @@ import { staffTempPasswordEnabled } from "./staff-temp-password.feature";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { LearningScopeService } from "../learning/learning-scope.service";
 import { MemberCandidateQueryDto, SchoolPeopleQueryDto } from "./dto/school-admin-query.dto";
+import { effectiveOfferingStatus } from "./offering-schedule";
+import { courseReadiness } from "../learning/course-lifecycle";
 
 interface PageRow<T> { total: number; items: T[]; }
 
@@ -73,18 +75,19 @@ export class SchoolAdminQueryService {
     this.assertOrganizationPermission(user, organizationId, "education.classroom.read");
     return this.prisma.$queryRaw`
       SELECT c.id,c.organization_id,c.offering_id,c.name,c.code,c.description,c.capacity,c.status,
-             o.title AS offering_title,
+             o.title AS offering_title, co.title AS course_title,
              COUNT(DISTINCT cm.id) FILTER (WHERE cm.status='active' AND cm.classroom_role='student')::int AS student_count,
              COUNT(DISTINCT cm.id) FILTER (WHERE cm.status='active' AND cm.classroom_role IN ('teacher','teaching_assistant'))::int AS teaching_staff_count,
              (jsonb_agg(jsonb_build_object('id',r.id,'name',r.name,'serialNo',r.serial_no,'modelName',r.model_name)) FILTER (WHERE r.id IS NOT NULL))->0 AS allocated_robot,
              COALESCE(jsonb_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'serialNo',r.serial_no,'modelName',r.model_name)) FILTER (WHERE r.id IS NOT NULL),'[]'::jsonb) AS allocated_robots
       FROM public.learning_classrooms c
       JOIN public.learning_course_offerings o ON o.id=c.offering_id
+      JOIN public.learning_courses co ON co.id=o.course_id
       LEFT JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id
       LEFT JOIN public.learning_classroom_robot_allocations a ON a.classroom_id=c.id
       LEFT JOIN public.robots r ON r.id=a.robot_id
       WHERE c.organization_id=${organizationId}::uuid
-      GROUP BY c.id,o.title ORDER BY c.name`;
+      GROUP BY c.id,o.title,co.title ORDER BY c.name`;
   }
 
   async classroomMembers(user: AuthenticatedUser, organizationId: string, classroomId: string) {
@@ -93,10 +96,10 @@ export class SchoolAdminQueryService {
     return this.prisma.$queryRaw`SELECT cm.id,cm.user_id,cm.classroom_role,cm.status,cm.joined_at,u.full_name,u.email,r.code AS membership_role FROM public.learning_classroom_members cm JOIN public.users u ON u.id=cm.user_id JOIN public.memberships m ON m.id=cm.membership_id JOIN public.roles r ON r.id=m.role_id WHERE cm.classroom_id=${classroomId}::uuid AND cm.status='active' ORDER BY cm.classroom_role,u.full_name`;
   }
 
-  async offerings(user: AuthenticatedUser, organizationId: string) {
+  async offerings(user: AuthenticatedUser, organizationId: string): Promise<unknown> {
     this.assertOrganizationPermission(user, organizationId, "education.classroom.read");
-    return this.prisma.$queryRaw`SELECT o.id,o.code,COALESCE(o.title,c.title) AS title,o.status,
-      o.course_id AS "courseId",o.academic_term AS "academicTerm",o.academic_year AS "academicYear",
+    const rows = await this.prisma.$queryRaw<Array<Record<string, unknown> & { status: string; courseId: string; endAt: Date | string | null }>>`SELECT o.id,o.code,COALESCE(o.title,c.title) AS title,o.status,
+      o.course_id AS "courseId",c.title AS "courseTitle",o.academic_term AS "academicTerm",o.academic_year AS "academicYear",
       o.start_at AS "startAt",o.end_at AS "endAt",
       o.enrollment_open_at AS "enrollmentOpenAt",o.enrollment_close_at AS "enrollmentCloseAt",
       o.max_students AS "maxStudents",
@@ -104,6 +107,12 @@ export class SchoolAdminQueryService {
       (SELECT count(DISTINCT m.user_id)::int FROM public.learning_classroom_members m JOIN public.learning_classrooms c2 ON c2.id=m.classroom_id
         WHERE c2.offering_id=o.id AND c2.status='active' AND m.classroom_role='student' AND m.status='active') AS "enrolledStudents"
       FROM public.learning_course_offerings o JOIN public.learning_courses c ON c.id=o.course_id WHERE o.organization_id=${organizationId}::uuid ORDER BY o.created_at DESC`;
+    // Additive, read-only fields (F01/F04): every row keeps its persisted `status`. `effectiveStatus` reports an expired draft/active
+    // offering as "ended"; `courseReady` tells whether the course content can currently be delivered (activation requires it).
+    const now = new Date();
+    const readiness = new Map<string, boolean>();
+    for (const courseId of new Set(rows.map((row) => row.courseId))) readiness.set(courseId, (await courseReadiness(this.prisma, courseId)).ready);
+    return rows.map((row) => ({ ...row, effectiveStatus: effectiveOfferingStatus(row.status, row.endAt, now), courseReady: readiness.get(row.courseId) ?? false }));
   }
 
   async publishedGlobalCourses(user: AuthenticatedUser, organizationId: string) {

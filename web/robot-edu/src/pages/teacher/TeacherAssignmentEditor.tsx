@@ -93,6 +93,8 @@ export function TeacherAssignmentEditor() {
   const rubric = option?.rubric ?? [];
   const classroom = classrooms.data?.find((item) => item.id === classroomId);
   const courseTitle = deliveryOptions.data?.[0]?.course_title ?? '';
+  // F04: the delivery options list one row per module of the classroom's course; none means the course has no modules to assign.
+  const noModules = Boolean(classroomId) && deliveryOptions.isSuccess && deliveryOptions.data.length === 0;
   const visibleError = (field: keyof AssignmentFormValues) => (touched ? errors[field] : undefined);
 
   const refresh = async (room: string) => {
@@ -165,8 +167,8 @@ export function TeacherAssignmentEditor() {
                 <option value="">Select a teaching classroom</option>{(classrooms.data ?? []).map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
               </select>)}</Field>
             <Field label="Course" hint="Set by the classroom’s course offering.">{(props) => <input {...props} readOnly className={`${inputClasses} bg-sunken`} value={courseTitle || (classroomId && deliveryOptions.isLoading ? 'Loading…' : '')} placeholder="Select a classroom" />}</Field>
-            <Field label="Module" error={visibleError('lessonId')}>{(props) => (
-              <select {...props} required disabled={disabledAll || lockedStructure || !classroomId} className={inputClasses} value={lessonId}
+            <Field label="Module" error={visibleError('lessonId')} hint={noModules ? "This classroom's course has no modules yet, so there is nothing to assign. Add modules to the course in the Course Builder, then create the assignment." : undefined}>{(props) => (
+              <select {...props} required disabled={disabledAll || lockedStructure || !classroomId || noModules} className={inputClasses} value={lessonId}
                 onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); }}>
                 <option value="">Select a module</option>{(deliveryOptions.data ?? []).map((item) => <option key={item.lesson_id} value={item.lesson_id}>{item.lesson_title}</option>)}
               </select>)}</Field>
