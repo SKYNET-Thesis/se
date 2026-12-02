@@ -7,7 +7,8 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { educationAdminApi, type ApiOffering } from '../../lib/api';
+import { educationAdminApi, userErrorMessage, type ApiOffering } from '../../lib/api';
+import { toast } from 'sonner';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
 import { activationBlocker, isOfferingEnded, offeringAssignmentNote, offeringStatusLabel } from '../../lib/offeringStatus';
 
@@ -56,8 +57,8 @@ export function SchoolOfferings() {
       enrollmentCloseAt?: string;
       maxStudents?: number;
     }) => educationAdminApi.createCourseOffering(organizationId, token, body),
-    onSuccess: async () => { setCreateOpen(false); setError(null); await refresh(); },
-    onError: reason => setError(reason instanceof Error ? reason.message : 'Unable to create offering.'),
+    // F06: a failure stays inside the open dialog (rendered from createOffering.error); success is confirmed after the server answers.
+    onSuccess: async () => { toast.success('Offering created.'); setCreateOpen(false); setError(null); await refresh(); },
   });
 
   const updateOffering = useMutation({
@@ -72,14 +73,13 @@ export function SchoolOfferings() {
       enrollmentCloseAt?: string;
       maxStudents?: number;
     }) => educationAdminApi.updateCourseOffering(organizationId, editing?.id ?? '', token, body),
-    onSuccess: async () => { setEditing(null); setError(null); await refresh(); },
-    onError: reason => setError(reason instanceof Error ? reason.message : 'Unable to update offering.'),
+    onSuccess: async () => { toast.success('Offering updated.'); setEditing(null); setError(null); await refresh(); },
   });
 
   const activateOffering = useMutation({
     mutationFn: (offeringId: string) => educationAdminApi.activateCourseOffering(organizationId, offeringId, token),
-    onSuccess: async () => { setError(null); await refresh(); },
-    onError: reason => setError(reason instanceof Error ? reason.message : 'Unable to activate offering.'),
+    onSuccess: async () => { toast.success('Offering activated.'); setError(null); await refresh(); },
+    onError: reason => setError(userErrorMessage(reason, 'Unable to activate the offering. Please try again.')),
   });
 
   const submitCreate = (event: React.FormEvent<HTMLFormElement>) => {
@@ -147,7 +147,7 @@ export function SchoolOfferings() {
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10">
       <PageHeader title="Offerings" description="Prepare and activate organization-specific delivery instances for published courses." />
-      {error && <p role="alert" className="mt-5 rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
+      {error && !createOpen && !editing && <p role="alert" className="mt-5 rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
       <section className="mt-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -156,7 +156,7 @@ export function SchoolOfferings() {
               {offerings.isPending ? 'Loading offerings…' : `${offerings.data?.length ?? 0} offering${offerings.data?.length === 1 ? '' : 's'}`}
             </p>
           </div>
-          <Button onClick={() => { setError(null); setCreateOpen(true); }} icon={<PlusIcon className="h-4 w-4" />}>
+          <Button onClick={() => { setError(null); createOffering.reset(); setCreateOpen(true); }} icon={<PlusIcon className="h-4 w-4" />}>
             New offering
           </Button>
         </header>
@@ -181,7 +181,7 @@ export function SchoolOfferings() {
                   key={offering.id}
                   offering={offering}
                   activating={activateOffering.isPending && activateOffering.variables === offering.id}
-                  onEdit={() => { setError(null); setEditing(offering); }}
+                  onEdit={() => { setError(null); updateOffering.reset(); setEditing(offering); }}
                   onActivate={() => { setError(null); activateOffering.mutate(offering.id); }}
                 />
               ))}
@@ -193,13 +193,13 @@ export function SchoolOfferings() {
       {/* Create Offering Dialog */}
       <Dialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { setCreateOpen(false); setError(null); }}
         title="New course offering"
         description="Configure an academic delivery instance for a published course. Offerings start in draft status until activated."
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button variant="secondary" onClick={() => { setCreateOpen(false); setError(null); }}>Cancel</Button>
             <Button type="submit" form="create-offering" loading={createOffering.isPending}>Create draft</Button>
           </>
         }
@@ -260,19 +260,20 @@ export function SchoolOfferings() {
               <input type="number" min="1" max="10000" name="maxStudents" placeholder="e.g. 100" className="mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm" />
             </label>
           </div>
+          {(error || createOffering.error) && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? userErrorMessage(createOffering.error, 'Unable to create the offering. Please try again.')}</p>}
         </form>
       </Dialog>
 
       {/* Edit Offering Dialog */}
       <Dialog
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={() => { setEditing(null); setError(null); }}
         title="Edit draft offering"
         description="Draft offerings can be configured before activation. Once active, classrooms can be assigned."
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={() => { setEditing(null); setError(null); }}>Cancel</Button>
             <Button type="submit" form="edit-offering" loading={updateOffering.isPending}>Save changes</Button>
           </>
         }
@@ -325,6 +326,7 @@ export function SchoolOfferings() {
               <input type="number" min="1" max="10000" name="maxStudents" defaultValue={editing?.maxStudents ?? ''} placeholder="e.g. 100" className="mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm" />
             </label>
           </div>
+          {(error || updateOffering.error) && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? userErrorMessage(updateOffering.error, 'Unable to save changes. Please try again.')}</p>}
         </form>
       </Dialog>
     </main>

@@ -17,7 +17,7 @@ describe('RequireRole administrative course route protection', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); });
 
   async function renderRoute() {
-    await act(async () => root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/admin/courses']}><Routes><Route path="/admin/courses" element={<RequireRole roles={['admin']}><h1>Admin course management</h1></RequireRole>} /><Route path="/" element={<h1>Student workspace</h1>} /></Routes></MemoryRouter>));
+    await act(async () => root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/admin/courses']}><Routes><Route path="/admin/courses" element={<RequireRole roles={['admin']}><h1>Admin course management</h1></RequireRole>} /><Route path="/access-denied" element={<h1>Access denied</h1>} /></Routes></MemoryRouter>));
   }
 
   it('allows the backend-resolved System Admin role', async () => {
@@ -30,6 +30,6 @@ describe('RequireRole administrative course route protection', () => {
     useRole.mockReturnValue({ role: 'student', loading: false, error: null });
     await renderRoute();
     expect(container.textContent).not.toContain('Admin course management');
-    expect(container.textContent).toContain('Student workspace');
+    expect(container.textContent).toContain('Access denied');   // F17: explained instead of a silent redirect
   });
 });

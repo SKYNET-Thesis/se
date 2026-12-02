@@ -6,7 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchoolOfferings } from './SchoolOfferings';
 
-const mocks = vi.hoisted(() => ({ offerings: vi.fn(), activate: vi.fn(), publishedCourses: vi.fn() }));
+const mocks = vi.hoisted(() => ({ offerings: vi.fn(), activate: vi.fn(), publishedCourses: vi.fn(), toastSuccess: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: vi.fn() } }));
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
   educationAdminApi: { offerings: mocks.offerings, activateCourseOffering: mocks.activate, publishedCourses: mocks.publishedCourses },
@@ -92,6 +93,8 @@ describe('SchoolOfferings lifecycle display (F01/F04)', () => {
     await act(async () => { button?.click(); });
     await flush();
     expect(mocks.activate).toHaveBeenCalledWith('org-1', 'ready-draft', 'tok');
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Offering activated.');   // F06
   });
 
   it('shows the server refusal when activation is rejected', async () => {
@@ -99,5 +102,6 @@ describe('SchoolOfferings lifecycle display (F01/F04)', () => {
     await act(async () => { activateButton('Ready draft')?.click(); });
     await flush();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Change its end date before activating it.');
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();   // F06: no false success
   });
 });

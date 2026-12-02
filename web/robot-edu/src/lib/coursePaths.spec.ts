@@ -18,7 +18,7 @@ const route = (enrollments: () => Promise<Response>, courses: Record<string, () 
 describe('progressionApi.coursePaths', () => {
   it('rejects instead of returning an empty list when the enrolments request fails (network, session, server)', async () => {
     fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')));
-    await expect(progressionApi.coursePaths('t')).rejects.toBeInstanceOf(TypeError);
+    await expect(progressionApi.coursePaths('t')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });   // F14: a network failure is a readable ApiError, still rejected
     route(() => json(401, { message: 'Unauthorized' }));
     await expect(progressionApi.coursePaths('t')).rejects.toMatchObject({ status: 401 });
     route(() => json(500, { message: 'boom' }));
@@ -44,7 +44,7 @@ describe('progressionApi.coursePaths', () => {
     route(enrolled, { c1: () => json(200, path('c1')), c2: () => json(401, { message: 'x' }) });
     await expect(progressionApi.coursePaths('t')).rejects.toBeInstanceOf(ApiError);
     route(enrolled, { c1: () => json(200, path('c1')), c2: () => Promise.reject(new TypeError('Failed to fetch')) });
-    await expect(progressionApi.coursePaths('t')).rejects.toBeInstanceOf(TypeError);
+    await expect(progressionApi.coursePaths('t')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });   // F14: a network failure is a readable ApiError, still rejected
   });
   it('keeps the successful journey unchanged: all accessible courses, in enrolment order', async () => {
     route(() => json(200, [{ course_id: 'b', status: 'active' }, { course_id: 'a', status: 'active' }]), { a: () => json(200, path('a')), b: () => json(200, path('b')) });

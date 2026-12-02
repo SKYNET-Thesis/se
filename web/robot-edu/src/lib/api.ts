@@ -1,7 +1,11 @@
 /** NestJS is the only application-data boundary for the browser. */
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
+  /** `status` 0 means the API could not be reached (network failure). `details` keeps field-level validation messages for forms. */
+  constructor(readonly status: number, message: string, readonly code?: string, readonly details?: string[]) { super(message); }
 }
+
+export const NETWORK_ERROR_MESSAGE = "Unable to reach VISTA. Check your internet connection and try again.";
+const INVALID_INPUT_MESSAGE = "Some details are not valid. Check them and try again.";
 
 /** Student-auth restrictions the API reports on any authenticated route (temporary password gate, expiry, rotated session). */
 export const AUTH_RESTRICTION_EVENT = "vista:auth-restriction";
@@ -15,17 +19,59 @@ function applyAuthRestriction(status: number, code?: string) {
 }
 /** Readable fallback when the API returns no message of its own (never expose a bare status code to a user). */
 export function fallbackMessage(status: number): string {
+  if (status === 0) return NETWORK_ERROR_MESSAGE;
+  if (status === 400 || status === 422) return INVALID_INPUT_MESSAGE;
   if (status === 429) return "Too many requests. Please wait a minute and try again.";
   if (status === 401) return "Your session has expired. Please sign in again.";
   if (status === 403) return "You do not have permission to do that.";
   if (status === 404) return "That item could not be found.";
+  if (status === 409) return "This action conflicts with the current state. Refresh the page and try again.";
   if (status >= 500) return "The service is temporarily unavailable. Please try again shortly.";
-  return `The request could not be completed (${status}).`;
+  return "The request could not be completed. Please try again.";
 }
+
+/** Text that must never reach a user: stack traces, database/driver internals, raw SQL. */
+const TECHNICAL_MESSAGE = /(\n\s+at\s|\bat\s+\S+\s+\(\S+:\d+|prisma|postgres|sqlstate|duplicate key value|violates [a-z ]*constraint|relation "|syntax error at or near|ECONN[A-Z]+|ETIMEDOUT|\bTypeError\b|\bReferenceError\b|undefined is not)/i;
+
+/**
+ * Turns an API error body into a user-facing ApiError (F14). Business messages from 4xx responses are kept (they are written for
+ * people and often carry the fix); 5xx responses always get the generic message because their text describes server configuration;
+ * class-validator arrays become one readable sentence with the details kept for forms; the machine-readable `code` is preserved.
+ */
+export function apiErrorFromBody(status: number, body: unknown): ApiError {
+  const record = body && typeof body === "object" ? body as { message?: unknown; code?: unknown } : null;
+  const code = typeof record?.code === "string" ? record.code : undefined;
+  if (status >= 500) return new ApiError(status, fallbackMessage(status), code);
+  const raw = record?.message;
+  if (Array.isArray(raw)) {
+    const details = raw.filter((item): item is string => typeof item === "string");
+    return new ApiError(status, fallbackMessage(status === 400 ? 400 : status), code, details);
+  }
+  const message = typeof raw === "string" && raw.trim() && !TECHNICAL_MESSAGE.test(raw) ? raw.trim() : fallbackMessage(status);
+  return new ApiError(status, message, code);
+}
+
 async function errorFromResponse(response: Response): Promise<ApiError> {
-  const body = await response.json().catch(() => null) as { message?: string; code?: string } | null;
+  const body = await response.json().catch(() => null) as { message?: unknown; code?: string } | null;
   applyAuthRestriction(response.status, body?.code);
-  return new ApiError(response.status, body?.message ?? fallbackMessage(response.status), body?.code);
+  return apiErrorFromBody(response.status, body);
+}
+
+/** fetch() that reports an unreachable API as a readable ApiError (status 0, code NETWORK_ERROR) instead of "Failed to fetch". */
+export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError(0, NETWORK_ERROR_MESSAGE, "NETWORK_ERROR");
+  }
+}
+
+/** The text to show for any caught error: ApiError messages are already user-facing; anything else gets the caller's fallback. */
+export function userErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message && !TECHNICAL_MESSAGE.test(error.message) && error.message !== "Failed to fetch") return error.message;
+  return fallback;
 }
 
 const baseUrl = (((import.meta as any).env?.VITE_API_BASE_URL as string | undefined) ?? "/api/v1").replace(/\/$/, "");
@@ -37,7 +83,7 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 export async function apiGet<T>(path: string, accessToken: string): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await apiFetch(`${baseUrl}${path}`, {
     cache: "no-store",
     headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", "Cache-Control": "no-store" },
   });
@@ -47,7 +93,7 @@ export async function apiGet<T>(path: string, accessToken: string): Promise<T> {
 
 /** For endpoints that return `null` as an empty 200 body (NestJS sends no body for a null result). */
 export async function apiGetOptional<T>(path: string, accessToken: string): Promise<T | null> {
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await apiFetch(`${baseUrl}${path}`, {
     cache: "no-store",
     headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", "Cache-Control": "no-store" },
   });
@@ -266,7 +312,7 @@ export interface KnowledgeCheckSubmissionResult {
 }
 
 export async function apiRequest<T>(path: string, accessToken: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, { method, headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await apiFetch(`${baseUrl}${path}`, { method, headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!response.ok) throw await errorFromResponse(response);
   return readJson<T>(response);
 }
@@ -275,15 +321,14 @@ export async function apiPublicPost<T>(path: string, body: unknown): Promise<T> 
   if (import.meta.env.PROD && new URL(baseUrl, window.location.origin).protocol !== "https:") {
     throw new Error("Secure API transport is required for student authentication.");
   }
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await apiFetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
   });
   if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { message?: string } | null;
-    throw new ApiError(response.status, payload?.message ?? fallbackMessage(response.status));
+    throw apiErrorFromBody(response.status, await response.json().catch(() => null));
   }
   return readJson<T>(response);
 }
@@ -543,8 +588,8 @@ export interface ApiStudentAuthSession { access_token: string; refresh_token: st
 export interface ApiStudentAuthCapabilities { temporaryPasswordEnabled: boolean; }
 export interface ApiStudentPasswordRecoveryCode { recoveryCode: string; expiresAt: string; }
 export async function apiPublicGet<T>(path: string): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, { cache: "no-store", headers: { Accept: "application/json" } });
-  if (!response.ok) throw new ApiError(response.status, fallbackMessage(response.status));
+  const response = await apiFetch(`${baseUrl}${path}`, { cache: "no-store", headers: { Accept: "application/json" } });
+  if (!response.ok) throw apiErrorFromBody(response.status, await response.json().catch(() => null));
   return readJson<T>(response);
 }
 export const studentAuthApi = {
@@ -777,8 +822,8 @@ async function postQuestionFile<T>(path: string, token: string, file: File, fiel
   const form = new FormData();
   form.append('file', file);
   for (const [key, value] of Object.entries(fields)) if (value) form.append(key, value);
-  const response = await fetch(`${baseUrl}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: form });
-  if (!response.ok) { const payload = await response.json().catch(() => null) as { message?: string | string[] } | null; throw new ApiError(response.status, [payload?.message ?? `Import failed (${response.status}).`].flat().join(' ')); }
+  const response = await apiFetch(`${baseUrl}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: form });
+  if (!response.ok) { const payload = await response.json().catch(() => null) as { message?: string | string[]; code?: string } | null; if (response.status >= 500 || !payload?.message) throw apiErrorFromBody(response.status, payload); throw new ApiError(response.status, [payload.message].flat().join(' '), payload.code); }
   return response.json() as Promise<T>;
 }
 export interface UnpublishedQuestion { versionId: string; questionId: string; code: string; type: string; status: 'draft' | 'in_review'; stem: string; options: Array<{ id: string; text: string }>; answerKey: string[]; explanation: string | null; objectiveCodes: string[] }
@@ -790,7 +835,7 @@ export const quizAuthoringApi = {
   importPreview: (lessonId: string, token: string, file: File) => postQuestionFile<QuestionImportPreview>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import/preview`, token, file),
   importCommit: (lessonId: string, token: string, file: File, fields: { objectiveId?: string; newObjective?: string; expectedSha256?: string; confirm?: string; publish?: string }) => postQuestionFile<QuestionImportResult>(`/author/question-bank/quiz-authoring/lessons/${lessonId}/import`, token, file, fields as Record<string, string>),
   downloadTemplate: async (token: string, format: 'csv' | 'xlsx') => {
-    const response = await fetch(`${baseUrl}/author/question-bank/quiz-authoring/import-template?format=${format}`, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await apiFetch(`${baseUrl}/author/question-bank/quiz-authoring/import-template?format=${format}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new ApiError(response.status, 'Could not download the template.');
     return response.blob();
   },
