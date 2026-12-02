@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BuildingIcon, PlusIcon, UserPlusIcon } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Field, inputClasses } from '../../components/ui/Field';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
@@ -83,6 +85,9 @@ function ManageOrganizationDialog({ organizationId, onClose, token, onChanged, s
   const detail = useQuery({ queryKey: detailKey, queryFn: () => educationAdminApi.organizationDetail(organizationId, token), enabled: Boolean(organizationId && token) });
   const settle = () => { queryClient.invalidateQueries({ queryKey: detailKey }); onChanged(); };
   const update = useMutation({ mutationFn: (body: { name?: string; status?: string }) => educationAdminApi.updateOrganization(organizationId, token, body), onSuccess: () => { setError(''); setRenameTo(''); settle(); }, onError: (e) => setError(message(e)) });
+  // Closing runs through its confirmation dialog: a failure stays in that dialog (open for a retry) instead of the page alert.
+  const closeOrganization = useMutation({ mutationFn: () => educationAdminApi.updateOrganization(organizationId, token, { status: 'closed' }), onSuccess: () => { setError(''); setRenameTo(''); settle(); } });
+  const closeConfirm = useConfirmAction<true>(message);
   const assign = useMutation({ mutationFn: () => educationAdminApi.assignOrganizationAdministrator(organizationId, token, { email: email.trim(), fullName: fullName.trim() }), onSuccess: () => { setEmail(''); setFullName(''); setError(''); settle(); }, onError: (e) => setError(message(e)) });
   const resend = useMutation({ mutationFn: (userId: string) => educationAdminApi.reissueAdministratorInvitation(organizationId, userId, token), onSuccess: (r) => { setError(''); setNotice(`Invitation sent again to ${r.email}.`); }, onError: (e) => { setNotice(''); setError(message(e)); } });
   const account = useMutation({ mutationFn: (input: { userId: string; status: 'active' | 'disabled' }) => educationAdminApi.setAccountStatus(input.userId, token, input.status), onSuccess: (_r, input) => { setError(''); setNotice(input.status === 'disabled' ? 'Account disabled.' : 'Account enabled.'); settle(); }, onError: (e) => { setNotice(''); setError(message(e)); } });
@@ -100,7 +105,7 @@ function ManageOrganizationDialog({ organizationId, onClose, token, onChanged, s
             <div className="flex flex-wrap gap-2">
               {detail.data.status === 'active' ? <Button variant="secondary" disabled={update.isPending} onClick={() => update.mutate({ status: 'suspended' })}>Suspend organization</Button> : null}
               {detail.data.status === 'suspended' ? <Button variant="secondary" disabled={update.isPending} onClick={() => update.mutate({ status: 'active' })}>Reactivate organization</Button> : null}
-              {detail.data.status !== 'closed' ? <Button variant="danger" disabled={update.isPending} onClick={() => { if (window.confirm(`Close ${detail.data.name}? This cannot be undone.`)) update.mutate({ status: 'closed' }); }}>Close organization</Button> : null}
+              {detail.data.status !== 'closed' ? <Button variant="danger" disabled={update.isPending} onClick={() => { setError(''); closeConfirm.open(true); }}>Close organization</Button> : null}
             </div>
           </section>
           <section aria-label="Rename" className="flex items-end gap-2">
@@ -140,6 +145,11 @@ function ManageOrganizationDialog({ organizationId, onClose, token, onChanged, s
           {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         </div>
       ) : null}
+      {detail.data ? <ConfirmDialog open={closeConfirm.isOpen} tone="danger" confirmLabel="Close organization" loading={closeConfirm.pending} error={closeConfirm.error}
+        title={`Close ${detail.data.name}?`}
+        description="Closing is permanent: every member loses access and the organization cannot be reopened or receive new administrators. Its records are kept."
+        onCancel={closeConfirm.cancel}
+        onConfirm={() => void closeConfirm.run(() => closeOrganization.mutateAsync())} /> : null}
     </Dialog>
   );
 }

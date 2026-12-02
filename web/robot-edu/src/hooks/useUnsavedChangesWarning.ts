@@ -5,6 +5,10 @@ export const UNSAVED_MESSAGE = 'You have unsaved changes. Leave this page and di
 /**
  * Warns before unsaved work is lost: browser reload/close (beforeunload) and in-app link clicks (the app uses
  * BrowserRouter, which has no navigation blocker, so same-origin anchor clicks are confirmed in the capture phase).
+ *
+ * F05 note: `beforeunload` must stay a browser prompt (browsers allow nothing else). The in-app link guard still defaults to
+ * window.confirm because it must answer synchronously inside the click handler; an in-app dialog needs a router-level
+ * navigation blocker, which this app does not have yet. Not converted in F05.
  */
 export function useUnsavedChangesWarning(dirty: boolean, confirmLeave: (message: string) => boolean = (message) => window.confirm(message)) {
   useEffect(() => {

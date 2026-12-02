@@ -127,8 +127,10 @@ test('School Admin reissues a temporary password from the user list; it is shown
   await page.getByRole('textbox', { name: 'Search people' }).fill(codes[1]);
   const studentRow = page.getByRole('row').filter({ hasText: codes[1] });
   await expect(studentRow).toBeVisible({ timeout: 20_000 });
-  page.once('dialog', (native) => { expect(native.message()).toMatch(/invalidates the current temporary password/); void native.accept(); });
   await studentRow.getByRole('button', { name: /Reissue temporary password/ }).click();
+  const confirmReissue = page.getByRole('dialog', { name: /^Reissue temporary password for / });   // in-app confirmation (F07)
+  await expect(confirmReissue).toContainText(/stops working immediately/);
+  await confirmReissue.getByRole('button', { name: 'Reissue password' }).click();
   const dialog = page.getByRole('dialog', { name: 'One-time temporary password' });
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   const text = await dialog.innerText();

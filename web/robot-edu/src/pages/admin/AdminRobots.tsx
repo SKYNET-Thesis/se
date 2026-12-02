@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BotIcon, PlusIcon } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { Field, inputClasses } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
@@ -98,6 +100,9 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
   const orgs = useQuery({ queryKey: ['system-admin', 'organizations'], queryFn: () => educationAdminApi.managedOrganizations(token) });
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: key }); await onChanged(); };
   const act = useMutation({ mutationFn: (action: () => Promise<unknown>) => action(), onSuccess: refresh });
+  // Confirmed actions (disable, retire, revoke) use their own mutation so a failure is shown inside the confirmation dialog, which stays open.
+  const confirmed = useMutation({ mutationFn: (action: () => Promise<unknown>) => action(), onSuccess: refresh });
+  const confirm = useConfirmAction<{ title: string; description: string; confirmLabel: string; action: () => Promise<unknown> }>(message);
   const data = detail.data;
   return (
     <Dialog open onClose={onClose} title={data ? `${data.name} · ${data.serialNo}` : 'Robot resource'} size="lg">
@@ -109,8 +114,8 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
             <p className="text-ink">Status: <strong>{STATUS_LABEL[data.status] ?? data.status}</strong>{!data.commissioned ? ' · not commissioned, runtime connectivity not reported' : ''}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {data.status !== 'available' && data.status !== 'retired' ? <Button variant="secondary" disabled={act.isPending} onClick={() => act.mutate(() => robotRegistryApi.update(robotId, token, { status: 'available' }))}>Enable</Button> : null}
-              {data.status === 'available' ? <Button variant="secondary" disabled={act.isPending} onClick={() => { if (window.confirm('Disable this robot? Open Lab Sessions are ended through controlled termination.')) act.mutate(() => robotRegistryApi.update(robotId, token, { status: 'maintenance' })); }}>Disable</Button> : null}
-              {data.status !== 'retired' ? <Button variant="secondary" disabled={act.isPending} onClick={() => { if (window.confirm('Retire this robot? History is kept; it can no longer be allocated.')) act.mutate(() => robotRegistryApi.update(robotId, token, { status: 'retired' })); }}>Retire</Button> : null}
+              {data.status === 'available' ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Disable ${data.name}?`, description: 'The robot is put into maintenance and cannot start new Lab Sessions. Open Lab Sessions are ended through controlled termination. Entitlements, allocations and history are kept, and you can enable it again.', confirmLabel: 'Disable robot', action: () => robotRegistryApi.update(robotId, token, { status: 'maintenance' }) })}>Disable</Button> : null}
+              {data.status !== 'retired' ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Retire ${data.name}?`, description: 'History is kept. A retired robot can no longer be allocated to classrooms or enabled again.', confirmLabel: 'Retire robot', action: () => robotRegistryApi.update(robotId, token, { status: 'retired' }) })}>Retire</Button> : null}
             </div>
           </section>
           <section aria-label="Details">
@@ -140,7 +145,7 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
               {data.entitlements.map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-3">
                   <span>{item.organizationName} · {item.active ? 'active' : 'ended'} · from {new Date(item.validFrom).toLocaleDateString()}{item.validTo ? ` to ${new Date(item.validTo).toLocaleDateString()}` : ''}</span>
-                  {item.active ? <Button variant="secondary" disabled={act.isPending} onClick={() => { if (window.confirm(`Revoke ${item.organizationName}'s entitlement? New runs stop immediately and an open Lab Session ends safely.`)) act.mutate(() => robotRegistryApi.revokeEntitlement(robotId, item.id, token)); }}>Revoke</Button> : null}
+                  {item.active ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Revoke ${item.organizationName}'s entitlement to ${data.name}?`, description: 'New runs at this school stop immediately and an open Lab Session ends safely. Past sessions and results are kept. You can grant the entitlement again later.', confirmLabel: 'Revoke entitlement', action: () => robotRegistryApi.revokeEntitlement(robotId, item.id, token) })}>Revoke</Button> : null}
                 </li>
               ))}
             </ul>
@@ -167,6 +172,9 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
           {act.isError ? <p role="alert" className="text-danger">{message(act.error)}</p> : null}
         </div>
       ) : null}
+      <ConfirmDialog open={confirm.isOpen} tone="danger" loading={confirm.pending} error={confirm.error} title={confirm.target?.title ?? ''} description={confirm.target?.description ?? ''} confirmLabel={confirm.target?.confirmLabel ?? 'Confirm'}
+        onCancel={confirm.cancel}
+        onConfirm={() => void confirm.run((item) => confirmed.mutateAsync(item.action))} />
     </Dialog>
   );
 }

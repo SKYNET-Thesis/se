@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PlusIcon, PuzzleIcon, Trash2Icon } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { Field, inputClasses } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
@@ -24,11 +26,13 @@ const msg = (error: unknown) => (error instanceof Error ? error.message : 'The r
 export function TeacherChallenges() {
   const { session } = useSupabaseSession(); const token = session?.access_token ?? ''; const queryClient = useQueryClient();
   const [editing, setEditing] = useState<string | 'new' | null>(null); const [error, setError] = useState('');
+  const deleteConfirm = useConfirmAction<{ id: string; title: string }>(msg);
   const list = useQuery({ queryKey: key, queryFn: () => challengeAuthoringApi.list(token), enabled: Boolean(token) });
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
   const publish = useMutation({ mutationFn: (id: string) => challengeAuthoringApi.publish(id, token), onSuccess: () => { setError(''); void refresh(); }, onError: (e) => setError(msg(e)) });
   const unpublish = useMutation({ mutationFn: (id: string) => challengeAuthoringApi.unpublish(id, token), onSuccess: () => { setError(''); void refresh(); }, onError: (e) => setError(msg(e)) });
-  const remove = useMutation({ mutationFn: (id: string) => challengeAuthoringApi.remove(id, token), onSuccess: () => { setError(''); void refresh(); }, onError: (e) => setError(msg(e)) });
+  // A failed deletion is reported inside its confirmation dialog (deleteConfirm), which stays open for a retry.
+  const remove = useMutation({ mutationFn: (id: string) => challengeAuthoringApi.remove(id, token), onSuccess: () => { setError(''); void refresh(); } });
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-6 md:px-8 md:py-9">
       <PageHeader title="Blockly challenges" description="Define which blocks students may use and the rules that grade their program automatically. Publish a challenge, then pick it when you create a lab assignment."
@@ -45,10 +49,15 @@ export function TeacherChallenges() {
             {c.assignmentCount === 0 ? <Button variant="secondary" size="sm" onClick={() => setEditing(c.id)} aria-label={`Edit ${c.title}`}>Edit</Button> : null}
             {c.status === 'published' && c.assignmentCount === 0 ? <Button variant="secondary" size="sm" disabled={unpublish.isPending} onClick={() => unpublish.mutate(c.id)} aria-label={`Unpublish ${c.title}`}>Unpublish</Button> : null}
             {c.status === 'draft' ? <Button variant="primary" size="sm" disabled={publish.isPending} onClick={() => publish.mutate(c.id)} aria-label={`Publish ${c.title}`}>Publish</Button> : null}
-            {c.assignmentCount === 0 ? <Button variant="ghost" size="sm" icon={<Trash2Icon className="h-4 w-4" />} disabled={remove.isPending} onClick={() => { if (window.confirm(`Delete ${c.title}?`)) remove.mutate(c.id); }} aria-label={`Delete ${c.title}`}>Delete</Button> : null}
+            {c.assignmentCount === 0 ? <Button variant="ghost" size="sm" icon={<Trash2Icon className="h-4 w-4" />} disabled={remove.isPending} onClick={() => { setError(''); deleteConfirm.open({ id: c.id, title: c.title }); }} aria-label={`Delete ${c.title}`}>Delete</Button> : null}
           </div>
         </li>))}</ul>
       {editing ? <ChallengeDialog id={editing === 'new' ? null : editing} token={token} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} /> : null}
+      <ConfirmDialog open={deleteConfirm.isOpen} tone="danger" confirmLabel="Delete challenge" loading={deleteConfirm.pending} error={deleteConfirm.error}
+        title={`Delete ${deleteConfirm.target?.title ?? 'this challenge'}?`}
+        description="The challenge, its allowed blocks and its grading rules are removed. No assignment uses it, so no student work is affected. This cannot be undone."
+        onCancel={deleteConfirm.cancel}
+        onConfirm={() => void deleteConfirm.run((challenge) => remove.mutateAsync(challenge.id))} />
     </div>
   );
 }
