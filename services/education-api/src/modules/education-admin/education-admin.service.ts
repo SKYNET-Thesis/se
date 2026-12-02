@@ -101,17 +101,15 @@ export class EducationAdminService {
 
   async createClassroom(user: AuthenticatedUser, organizationId: string, dto: CreateClassroomDto) {
     await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
-    const offering = await this.prisma.learning_course_offerings.findFirst({
-      where: { id: dto.offeringId, organization_id: organizationId, status: 'active', learning_courses: { is: { status: 'published', OR: [{ organization_id: null }, { organization_id: organizationId }] } } },
-      select: { id: true },
-    });
-    if (!offering) throw new NotFoundException("An active offering for a published course was not found.");
-    if (!dto.name.trim() || !dto.code.trim()) throw new BadRequestException("Classroom name and code cannot be empty.");
     try {
-      return await this.prisma.learning_classrooms.create({ data: {
-        organization_id: organizationId, offering_id: offering.id, name: dto.name.trim(), code: dto.code.trim(),
-        description: dto.description?.trim(), capacity: dto.capacity, created_by: user.vistaUserId,
-      } });
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockActiveOfferingForAssignment(tx, organizationId, dto.offeringId);
+        if (!dto.name.trim() || !dto.code.trim()) throw new BadRequestException("Classroom name and code cannot be empty.");
+        return tx.learning_classrooms.create({ data: {
+          organization_id: organizationId, offering_id: dto.offeringId, name: dto.name.trim(), code: dto.code.trim(),
+          description: dto.description?.trim(), capacity: dto.capacity, created_by: user.vistaUserId,
+        } });
+      });
     } catch (error: unknown) {
       if (this.isUniqueViolation(error)) throw new ConflictException("A classroom with this code already exists in the organization.");
       throw error;
@@ -203,32 +201,37 @@ export class EducationAdminService {
 
   async updateCourseOffering(user: AuthenticatedUser, organizationId: string, offeringId: string, dto: UpdateCourseOfferingDto) {
     await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
-    const offering = await this.prisma.learning_course_offerings.findFirst({
-      where: { id: offeringId, organization_id: organizationId, learning_courses: { is: { status: "published", OR: [{ organization_id: null }, { organization_id: organizationId }] } } },
-      select: { id: true, status: true, start_at: true, end_at: true, enrollment_open_at: true, enrollment_close_at: true },
-    });
-    if (!offering) throw new NotFoundException("Course offering was not found.");
-    if (offering.status !== "draft") throw new ConflictException("Only draft course offerings can be updated.");
-    const pick = <T,>(next: string | undefined, current: T) => (next === undefined ? current : next || null);
-    assertOfferingSchedule({
-      startAt: pick(dto.startAt, offering.start_at), endAt: pick(dto.endAt, offering.end_at),
-      enrollmentOpenAt: pick(dto.enrollmentOpenAt, offering.enrollment_open_at), enrollmentCloseAt: pick(dto.enrollmentCloseAt, offering.enrollment_close_at),
-    });
     try {
-      return await this.prisma.learning_course_offerings.update({
-        where: { id: offering.id },
-        data: {
-          ...(dto.code === undefined ? {} : { code: dto.code.trim() }),
-          ...(dto.title === undefined ? {} : { title: dto.title.trim() || null }),
-          ...(dto.academicTerm === undefined ? {} : { academic_term: dto.academicTerm.trim() || null }),
-          ...(dto.academicYear === undefined ? {} : { academic_year: dto.academicYear ?? null }),
-          ...(dto.startAt !== undefined ? { start_at: dto.startAt ? new Date(dto.startAt) : null } : {}),
-          ...(dto.endAt !== undefined ? { end_at: dto.endAt ? new Date(dto.endAt) : null } : {}),
-          ...(dto.enrollmentOpenAt !== undefined ? { enrollment_open_at: dto.enrollmentOpenAt ? new Date(dto.enrollmentOpenAt) : null } : {}),
-          ...(dto.enrollmentCloseAt !== undefined ? { enrollment_close_at: dto.enrollmentCloseAt ? new Date(dto.enrollmentCloseAt) : null } : {}),
-          ...(dto.maxStudents !== undefined ? { max_students: dto.maxStudents ?? null } : {}),
-          updated_at: new Date(),
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const [offering] = await tx.$queryRaw<Array<Pick<Prisma.learning_course_offeringsGetPayload<{}>,
+          "id" | "status" | "start_at" | "end_at" | "enrollment_open_at" | "enrollment_close_at">>>`
+          SELECT o.id, o.status, o.start_at, o.end_at, o.enrollment_open_at, o.enrollment_close_at
+          FROM public.learning_course_offerings o JOIN public.learning_courses c ON c.id=o.course_id
+          WHERE o.id=${offeringId}::uuid AND o.organization_id=${organizationId}::uuid
+            AND c.status='published' AND (c.organization_id IS NULL OR c.organization_id=o.organization_id)
+          FOR NO KEY UPDATE OF o`;
+        if (!offering) throw new NotFoundException("Course offering was not found.");
+        if (!["draft", "active"].includes(offering.status)) throw new ConflictException("Only draft and active course offerings can be updated.");
+        const pick = (next: string | null | undefined, current: Date | null) => next === undefined ? current : next;
+        assertOfferingSchedule({
+          startAt: pick(dto.startAt, offering.start_at), endAt: pick(dto.endAt, offering.end_at),
+          enrollmentOpenAt: pick(dto.enrollmentOpenAt, offering.enrollment_open_at), enrollmentCloseAt: pick(dto.enrollmentCloseAt, offering.enrollment_close_at),
+        });
+        return tx.learning_course_offerings.update({
+          where: { id: offering.id },
+          data: {
+            ...(dto.code === undefined ? {} : { code: dto.code.trim() }),
+            ...(dto.title === undefined ? {} : { title: dto.title.trim() || null }),
+            ...(dto.academicTerm === undefined ? {} : { academic_term: dto.academicTerm.trim() || null }),
+            ...(dto.academicYear === undefined ? {} : { academic_year: dto.academicYear }),
+            ...(dto.startAt !== undefined ? { start_at: dto.startAt ? new Date(dto.startAt) : null } : {}),
+            ...(dto.endAt !== undefined ? { end_at: dto.endAt ? new Date(dto.endAt) : null } : {}),
+            ...(dto.enrollmentOpenAt !== undefined ? { enrollment_open_at: dto.enrollmentOpenAt ? new Date(dto.enrollmentOpenAt) : null } : {}),
+            ...(dto.enrollmentCloseAt !== undefined ? { enrollment_close_at: dto.enrollmentCloseAt ? new Date(dto.enrollmentCloseAt) : null } : {}),
+            ...(dto.maxStudents !== undefined ? { max_students: dto.maxStudents } : {}),
+            updated_at: new Date(),
+          },
+        });
       });
     } catch (error: unknown) {
       if (this.isUniqueViolation(error)) throw new ConflictException("An offering with this code already exists in the organization.");
@@ -246,11 +249,41 @@ export class EducationAdminService {
       if (!offering) throw new NotFoundException("Course offering was not found.");
       if (offering.status !== "draft") throw new ConflictException("Only draft course offerings can be activated.");
       const activated = await tx.learning_course_offerings.update({
-        where: { id: offering.id },
+        where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },
+      }).catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+          throw new ConflictException("This offering is no longer a draft. Refresh the page and try again.");
+        }
+        throw error;
       });
       const sync = await this.enrollments.synchronizeCourseIn(tx, offering.course_id);
       return { ...activated, enrollmentSync: sync };
+    });
+  }
+
+  async deactivateCourseOffering(user: AuthenticatedUser, organizationId: string, offeringId: string) {
+    await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
+    return runCourseSyncTransaction(this.prisma, async (tx) => {
+      const result = await tx.learning_course_offerings.updateMany({
+        where: { id: offeringId, organization_id: organizationId, status: "active" },
+        data: { status: "draft", updated_at: new Date() },
+      });
+      if (!result.count) {
+        const offering = await tx.learning_course_offerings.findFirst({
+          where: { id: offeringId, organization_id: organizationId },
+          select: { status: true },
+        });
+        if (!offering) throw new NotFoundException("Course offering was not found.");
+        if (offering.status === "draft") return { id: offeringId, status: "draft" };
+        throw new ConflictException("Only active course offerings can be deactivated. Refresh the page and try again.");
+      }
+      const classrooms = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.learning_classrooms
+        WHERE offering_id=${offeringId}::uuid AND organization_id=${organizationId}::uuid
+        ORDER BY id FOR NO KEY UPDATE`;
+      for (const classroom of classrooms) await this.enrollments.releaseIn(tx, classroom.id);
+      return { id: offeringId, status: "draft" };
     });
   }
 
@@ -289,16 +322,23 @@ export class EducationAdminService {
     return classroom;
   }
 
+  private async lockActiveOfferingForAssignment(tx: Prisma.TransactionClient, organizationId: string, offeringId: string) {
+    // Lock the offering before the classroom so deactivation sees every classroom assigned to it.
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id FROM public.learning_course_offerings o
+      JOIN public.learning_courses c ON c.id=o.course_id
+      WHERE o.id=${offeringId}::uuid AND o.organization_id=${organizationId}::uuid AND o.status='active'
+        AND c.status='published' AND (c.organization_id IS NULL OR c.organization_id=o.organization_id)
+      FOR SHARE OF o`;
+    if (!rows.length) throw new NotFoundException("An active offering for a published course was not found.");
+  }
+
   async changeClassroomOffering(user: AuthenticatedUser, organizationId: string, classroomId: string, offeringId: string) {
     await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
     return this.prisma.$transaction(async (tx) => {
+      await this.lockActiveOfferingForAssignment(tx, organizationId, offeringId);
       const classroom = await this.lockedClassroom(tx, organizationId, classroomId);
       if (classroom.status === "archived") throw new ConflictException("Reactivate the classroom before changing its course offering.");
-      const offering = await tx.learning_course_offerings.findFirst({
-        where: { id: offeringId, organization_id: organizationId, status: "active", learning_courses: { is: { status: "published", OR: [{ organization_id: null }, { organization_id: organizationId }] } } },
-        select: { id: true },
-      });
-      if (!offering) throw new NotFoundException("An active offering for a published course was not found.");
       if (classroom.offering_id !== offeringId) {
         await tx.learning_classrooms.update({ where: { id: classroom.id }, data: { offering_id: offeringId, updated_at: new Date() } });
         // Access granted through the previous offering ends; progress and attempts stay in place.
