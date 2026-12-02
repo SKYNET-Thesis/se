@@ -180,7 +180,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
       <aside aria-label="Grading panel" className="xl:sticky xl:top-4 xl:self-start">
         <div className="rounded-lg border border-line bg-surface p-5">
           <div className="flex items-center justify-between"><h3 className="text-base font-semibold text-ink">Grading</h3>{criteria.length > 0 && <span className="text-sm tabular-nums text-ink-muted" aria-live="polite">{totals.total} / {totals.max}</span>}</div>
-          <p className="mt-1 text-xs text-ink-muted">Scores and feedback are private until you press Release Grade.</p>
+          {!released && <p data-testid="grading-privacy-note" className="mt-1 text-xs text-ink-muted">Scores and feedback are private until you press Release Grade.</p>}
 
           {released && <p className="mt-3 flex items-start gap-2 rounded-md bg-ok-soft p-3 text-xs text-ok"><LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />Released {formatDateTime(item.attempt?.gradingReleasedAt)}. The student can see this grade, so it is locked here.</p>}
 
