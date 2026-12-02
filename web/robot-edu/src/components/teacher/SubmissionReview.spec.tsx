@@ -114,6 +114,16 @@ describe('SubmissionReviewDetail', () => {
     expect((container.querySelector('input[aria-label="Score for Sequence correct"]') as HTMLInputElement).disabled).toBe(true);
     expect(button('Release Grade')!.disabled).toBe(true); expect(button('Save Assessment')!.disabled).toBe(true);
     expect(container.textContent).toContain('locked');
+    // GRADE-01: after Release the panel must not still claim the feedback is private.
+    expect(container.textContent).not.toContain('private until you press Release Grade');
+    expect(container.querySelector('[data-testid="grading-privacy-note"]')).toBeNull();
+    expect(container.textContent).toContain('The student can see this grade');
+  });
+  it('GRADE-01: before Release the panel says scores and feedback are still private', async () => {
+    mocks.submission.mockResolvedValue(detail());
+    await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    expect(container.querySelector('[data-testid="grading-privacy-note"]')?.textContent).toContain('private until you press Release Grade');
+    expect(container.textContent).not.toContain('The student can see this grade');
   });
 
   it('explains when an assignment has no rubric instead of showing empty score fields', async () => {

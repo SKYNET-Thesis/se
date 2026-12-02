@@ -72,11 +72,12 @@ export function StudentAssignmentDetail() {
         {item.pass_score != null && <span className="text-ink-muted">Pass score: {item.pass_score}</span>}</div>
       {(item.learning_objectives?.length ?? 0) > 0 && <div className="mt-3"><p className="font-medium text-ink">Learning objectives</p><ul className="mt-1 list-disc pl-5 text-ink-muted">{item.learning_objectives!.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>}
     </section>}
-    <dl className="mt-8 grid gap-4 border-y border-line py-5 sm:grid-cols-4">
-      <div><dt className="text-xs text-ink-subtle">Module</dt><dd className="mt-1 font-medium text-ink">{item.lesson_title ?? 'Module'}</dd></div>
-      <div><dt className="text-xs text-ink-subtle">Available</dt><dd className="mt-1 font-medium text-ink">{fmt(item.available_from) ?? 'Now'}{item.close_at ? ` – ${fmt(item.close_at)}` : ''}</dd></div>
-      <div><dt className="text-xs text-ink-subtle">Due</dt><dd className="mt-1 font-medium text-ink">{fmt(item.due_at) ?? 'No due date'}</dd></div>
-      <div><dt className="text-xs text-ink-subtle">Attempts</dt><dd className="mt-1 font-medium text-ink">{attempts.length}{typeof max === 'number' ? ` of ${max}` : ''} used</dd></div>
+    {/* min-w-0 + break-words: a long module title without spaces (e.g. VISTA_ACCEPTANCE_..._M1) must wrap inside its own cell, never run into the next column. */}
+    <dl data-testid="assignment-facts" className="mt-8 grid gap-4 border-y border-line py-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Module</dt><dd data-testid="fact-module" className="mt-1 min-w-0 break-words font-medium text-ink">{item.lesson_title ?? 'Module'}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Available</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.available_from) ?? 'Now'}{item.close_at ? ` – ${fmt(item.close_at)}` : ''}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Due</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.due_at) ?? 'No due date'}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Attempts</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{attempts.length}{typeof max === 'number' ? ` of ${max}` : ''} used</dd></div>
     </dl>
     {(item.rubric?.length ?? 0) > 0 && (
       <section className="mt-8" aria-label="Grading rubric">

@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { quizAuthoringApi } from '../../lib/api';
 import { NewQuestionDialog } from './NewQuestionDialog';
 import { ImportQuestionsDialog } from './ImportQuestionsDialog';
+import { loadPointsDraft, savePointsDraft } from './quizPointsDraft';
 import { UnpublishedQuestions, unpublishedQuestionsKey } from './UnpublishedQuestions';
 
 type Props = { lessonId: string; token: string; title: string; instructions: string; assignmentId?: string; readOnly?: boolean; onChange: (patch: { title?: string; instructions?: string; contentRef?: { kind: 'assignment'; id: string } }) => void; };
@@ -20,7 +21,10 @@ export function QuizAuthoringPanel({ lessonId, token, title, instructions, assig
   const [page, setPage] = useState(1);
   const [newQuestionOpen, setNewQuestionOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [pointsDraft, setPointsDraft] = useState<Record<string, string>>({});
+  // QB-01: imported/typed points persist per lesson across reloads (see quizPointsDraft.ts).
+  const [pointsDraft, setPointsDraftState] = useState<Record<string, string>>(() => loadPointsDraft(lessonId));
+  const setPointsDraft = (update: (current: Record<string, string>) => Record<string, string>) => setPointsDraftState((current) => { const next = update(current); savePointsDraft(lessonId, next); return next; });
+  useEffect(() => { setPointsDraftState(loadPointsDraft(lessonId)); }, [lessonId]);
   const pointsFor = (versionId: string) => { const value = Number(pointsDraft[versionId] ?? '1'); return Number.isFinite(value) && value >= 0.01 && value <= 1000 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-9 ? value : null; };
   const [passPercent, setPassPercent] = useState(80);
   const assignmentQuery = useQuery({ queryKey: ['quiz-authoring-assignment', lessonId], queryFn: () => quizAuthoringApi.assignment(lessonId, token) });
