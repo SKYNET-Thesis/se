@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   updateGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
   publishGlobalCourse: vi.fn(),
+  createCourseVersion: vi.fn(),
   lessons: vi.fn(),
   sections: vi.fn(),
   mediaList: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>();
   return {
     ...actual,
-    catalogApi: { ...actual.catalogApi, course: api.course, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, lessons: api.lessons },
+    catalogApi: { ...actual.catalogApi, course: api.course, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
     curriculumApi: { ...actual.curriculumApi, sections: api.sections },
     learningMediaApi: { ...actual.learningMediaApi, list: api.mediaList },
   };
@@ -215,6 +216,19 @@ describe('CourseBuilder', () => {
   });
 
   describe('EXISTING course', () => {
+    it('keeps the delivered version read-only and opens the new curriculum draft', async () => {
+      const released = { ...existing, status: 'published', version_number: 1, curriculum_locked: true };
+      const draft = { ...existing, id: 'course-2', version_number: 2 };
+      api.course.mockImplementation(async (id: string) => id === draft.id ? draft : released);
+      api.createCourseVersion.mockResolvedValue(draft);
+      await render('/admin/courses/course-1?tab=details');
+      await waitFor(() => expect(titleInput()?.disabled).toBe(true));
+      await act(async () => { button('Create new version')!.click(); });
+      await waitFor(() => expect(location()).toBe('/admin/courses/course-2?tab=curriculum'));
+      expect(api.createCourseVersion).toHaveBeenCalledWith('course-1', 'admin-token');
+      await waitFor(() => expect(container.textContent).toContain('Version 2'));
+    });
+
     it('opens the Curriculum tab with Course Outline and Content Editor side by side (direct URL / refresh)', async () => {
       await render('/admin/courses/course-1?tab=curriculum');
       await waitFor(() => expect(container.querySelector('[data-testid="course-outline-panel"]')).not.toBeNull());

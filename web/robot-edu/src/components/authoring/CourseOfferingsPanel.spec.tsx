@@ -47,7 +47,7 @@ describe('CourseOfferingsPanel', () => {
     expect(text).toContain('Fall class'); expect(text).toContain('Fall 2026'); expect(text).toContain('2 classrooms');
     expect(text).toContain('Spring class'); expect(text).toContain('No term set');
     expect(text).not.toContain('Another course');
-    expect(text).toContain('shared, never copied');
+    expect(text).toContain('Each offering delivers this course version');
   });
   it('creates a draft offering of this course through the existing API and refreshes the list', async () => {
     await mount();

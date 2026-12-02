@@ -6,7 +6,6 @@ import { UpdateCourseOfferingDto } from './dto/update-course-offering.dto';
 const admin = { vistaUserId: 'admin-1', memberships: [{ organizationId: 'school-1', status: 'active', permissions: ['education.classroom.manage'] }] };
 
 describe('EducationAdminService course offering assignment', () => {
-  const findCourse = jest.fn();
   const createOffering = jest.fn();
   const updateOffering = jest.fn();
   const findOffering = jest.fn();
@@ -15,15 +14,15 @@ describe('EducationAdminService course offering assignment', () => {
   const transaction = jest.fn();
   const synchronizeCourseIn = jest.fn();
   const releaseIn = jest.fn();
-  const tx = { $queryRaw: queryRaw, learning_course_offerings: { findFirst: findOffering, update: updateOffering, updateMany } };
+  const tx = { $queryRaw: queryRaw, learning_course_offerings: { create: createOffering, findFirst: findOffering, update: updateOffering, updateMany } };
   const service = new EducationAdminService(
-    { $transaction: transaction, learning_courses: { findFirst: findCourse }, learning_course_offerings: { create: createOffering } } as never,
+    { $transaction: transaction } as never,
     { isSystemAdministrator: jest.fn().mockReturnValue(false) } as never,
     {} as never, {} as never, { synchronizeCourseIn, releaseIn } as never,
   );
 
   beforeEach(() => {
-    [findCourse, createOffering, updateOffering, findOffering, queryRaw, updateMany, transaction, synchronizeCourseIn, releaseIn].forEach(mock => mock.mockReset());
+    [createOffering, updateOffering, findOffering, queryRaw, updateMany, transaction, synchronizeCourseIn, releaseIn].forEach(mock => mock.mockReset());
     transaction.mockImplementation(async (work: (client: typeof tx) => unknown) => work(tx));
   });
 
@@ -36,14 +35,14 @@ describe('EducationAdminService course offering assignment', () => {
   );
 
   it('refuses an unpublished course or another school\'s course before creating an offering', async () => {
-    findCourse.mockResolvedValue(null);
+    queryRaw.mockResolvedValue([]);
     await expect((service as unknown as { createCourseOffering: Function }).createCourseOffering(admin, 'school-1', { courseId: 'course-1', code: 'R-101' }))
       .rejects.toBeInstanceOf(NotFoundException);
     expect(createOffering).not.toHaveBeenCalled();
   });
 
   it('creates an active organization offering from a published global course or the school\'s own published course', async () => {
-    findCourse.mockResolvedValue({ id: 'course-1', status: 'published', title: 'Robotics' });
+    queryRaw.mockResolvedValue([{ id: 'course-1', status: 'published', title: 'Robotics', organization_id: null, curriculum_locked: true }]);
     createOffering.mockResolvedValue({ id: 'offering-1', course_id: 'course-1', status: 'draft' });
     await expect((service as unknown as { createCourseOffering: Function }).createCourseOffering(admin, 'school-1', { courseId: 'course-1', code: 'R-101' }))
       .resolves.toMatchObject({ status: 'draft' });
@@ -74,6 +73,7 @@ describe('EducationAdminService course offering assignment', () => {
   it('activates a same-organization draft and synchronizes course enrollments', async () => {
     const txOffering = { id: 'offering-1', course_id: 'course-1', status: 'draft' };
     findOffering.mockResolvedValue(txOffering);
+    queryRaw.mockResolvedValue([{ id: 'course-1', status: 'published' }]);
     updateOffering.mockResolvedValue({ ...txOffering, status: 'active' });
     synchronizeCourseIn.mockResolvedValue({ classrooms: 1, enrolled: 2 });
 

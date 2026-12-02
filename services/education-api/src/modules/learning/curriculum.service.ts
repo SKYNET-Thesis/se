@@ -3,7 +3,7 @@ import { PrismaService } from '../../common/database/prisma.service';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
 import { ProgressionService } from './progression.service';
 import { activityIdsForLesson } from './activity-progress.service';
-import { assertCourseNotArchived, assertCurriculumMutable } from './course-lifecycle';
+import { assertCurriculumMutable } from './course-lifecycle';
 import { validateActivityContent } from './activity-content.schema';
 import { LearningMediaService } from './learning-media.service';
 import { assertAssignmentMatchesActivityType, assignmentKind, PROGRAMMING_KIND, validProgrammingAssignment, type ProgrammingAssignmentInput } from './assignment-compat';
@@ -75,7 +75,7 @@ export class CurriculumService {
     const section = await this.sectionForAuthor(user, sectionId);
     if (input.title !== undefined) validTitle(input.title);
     if (input.ordinal !== undefined) validOrdinal(input.ordinal);
-    if (input.ordinal !== undefined && input.ordinal !== section.ordinal) await assertCurriculumMutable(this.prisma, section.course_id, 'Reordering sections');
+    await assertCurriculumMutable(this.prisma, section.course_id, 'Editing sections');
     try {
       return await this.prisma.learning_sections.update({ where: { id: section.id }, data: {
         ...(input.title !== undefined ? { title: input.title.trim() } : {}),
@@ -150,9 +150,7 @@ export class CurriculumService {
     if (input.title !== undefined) validTitle(input.title);
     if (input.type !== undefined) validType(input.type);
     if (input.ordinal !== undefined) validOrdinal(input.ordinal);
-    const meaningBearing = input.type !== undefined || input.contentRef !== undefined || input.required !== undefined
-      || input.content !== undefined || input.objectiveIds !== undefined || (input.ordinal !== undefined && input.ordinal !== activity.ordinal);
-    if (meaningBearing) await assertCurriculumMutable(this.prisma, activity.course_id, 'Changing activity definitions');
+    await assertCurriculumMutable(this.prisma, activity.course_id, 'Changing activity definitions');
     const contentRef = input.contentRef === undefined ? undefined : validContentRef(input.contentRef);
     const content = input.content === undefined ? undefined : validateActivityContent(input.type ?? activity.type, input.content);
     const effectiveType = input.type ?? activity.type;
@@ -283,7 +281,6 @@ export class CurriculumService {
     const section = await this.prisma.learning_sections.findUnique({ where: { id: sectionId } });
     if (!section) throw new NotFoundException('Section was not found.');
     const lesson = await this.authorLesson(user, section.lesson_id);
-    await assertCourseNotArchived(this.prisma, lesson.course_id, 'Changing lesson sections');
     return { ...section, course_id: lesson.course_id };
   }
 
@@ -291,7 +288,6 @@ export class CurriculumService {
     const activity = await this.prisma.learning_activities.findUnique({ where: { id: activityId }, include: { learning_sections: true } });
     if (!activity) throw new NotFoundException('Activity was not found.');
     const lesson = await this.authorLesson(user, activity.learning_sections.lesson_id);
-    await assertCourseNotArchived(this.prisma, lesson.course_id, 'Changing lesson activities');
     return { ...activity, course_id: lesson.course_id };
   }
 
@@ -306,7 +302,8 @@ export class CurriculumService {
   private async validateAssignmentRef(ref: ContentRef, lessonId: string, type?: string) {
     if (ref.kind !== 'assignment') return;
     const rows = await this.prisma.$queryRaw<{ id: string; constraints: unknown }[]>`
-      SELECT id,constraints FROM public.learning_assignments WHERE id=${ref.id}::uuid AND lesson_id=${lessonId}::uuid`;
+      SELECT id,constraints FROM public.learning_assignments
+      WHERE id=${ref.id}::uuid AND lesson_id=${lessonId}::uuid AND NOT classroom_authored`;
     if (!rows.length) throw new BadRequestException('Referenced assignment must belong to the activity lesson.');
     if (type) assertAssignmentMatchesActivityType(type, rows[0].constraints);
   }

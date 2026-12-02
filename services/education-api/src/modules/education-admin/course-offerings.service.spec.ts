@@ -5,17 +5,17 @@ import { SchoolAdminQueryService } from "./school-admin-query.service";
 /** Course offerings: one course can be delivered by many offerings (across and within schools); creation and listing stay tenant-scoped. */
 describe("Course offerings", () => {
   const queryRaw = jest.fn();
-  const findCourse = jest.fn();
   const createOffering = jest.fn();
   const scope = { isSystemAdministrator: jest.fn().mockReturnValue(false) };
-  const prisma = { $queryRaw: queryRaw, learning_courses: { findFirst: findCourse }, learning_course_offerings: { create: createOffering } } as never;
-  const service = new EducationAdminService(prisma, scope as never, {} as never, {} as never, {} as never);
-  const queries = new SchoolAdminQueryService(prisma, scope as never);          // the offerings LIST is served by the query service
+  const tx = { $queryRaw: queryRaw, learning_course_offerings: { create: createOffering } };
+  const prisma = { ...tx, $transaction: (work: (client: typeof tx) => unknown) => work(tx) };
+  const service = new EducationAdminService(prisma as never, scope as never, {} as never, {} as never, {} as never);
+  const queries = new SchoolAdminQueryService(prisma as never, scope as never);
   const admin = (organizationId: string, permissions: string[]) => ({
     authUserId: "a", vistaUserId: "user-1", email: "admin@school.test", status: "active", systemRoleCodes: [], systemPermissions: [],
     memberships: [{ id: "m", organizationId, roleCode: "school_admin", status: "active", permissions }],
   }) as never;
-  beforeEach(() => { queryRaw.mockReset(); findCourse.mockReset(); createOffering.mockReset(); scope.isSystemAdministrator.mockReturnValue(false); });
+  beforeEach(() => { queryRaw.mockReset(); createOffering.mockReset(); scope.isSystemAdministrator.mockReturnValue(false); });
 
   describe("listing", () => {
     it("returns the school's offerings with the course, term, year and classroom count, scoped to that school", async () => {
@@ -39,33 +39,39 @@ describe("Course offerings", () => {
 
   describe("creation", () => {
     const dto = { courseId: "course-1", code: " FALL-1 ", title: " Fall class ", academicTerm: "Fall", academicYear: 2026 };
+    const version = { id: "course-1", title: "SO-101", status: "published", organization_id: null, curriculum_locked: true };
     it("creates a DRAFT offering of a published course for the caller's school, trimming input and never copying content", async () => {
-      findCourse.mockResolvedValue({ id: "course-1", title: "SO-101" }); createOffering.mockResolvedValue({ id: "o1" });
+      queryRaw.mockResolvedValue([version]); createOffering.mockResolvedValue({ id: "o1" });
       await service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto);
-      expect(findCourse).toHaveBeenCalledWith({ where: { id: "course-1", status: "published", OR: [{ organization_id: null }, { organization_id: "school-a" }] }, select: { id: true, title: true } });
       expect(createOffering).toHaveBeenCalledWith({ data: expect.objectContaining({ organization_id: "school-a", course_id: "course-1", code: "FALL-1", title: "Fall class", status: "draft" }) });
       expect(Object.keys(createOffering.mock.calls[0][0].data)).not.toEqual(expect.arrayContaining(["lessons", "sections", "content"]));   // a reference to the course, not a copy
     });
     it("supports several offerings of one course: a second code for the same course and school is accepted", async () => {
-      findCourse.mockResolvedValue({ id: "course-1", title: "SO-101" }); createOffering.mockResolvedValue({ id: "o2" });
+      queryRaw.mockResolvedValue([version]); createOffering.mockResolvedValue({ id: "o2" });
       const caller = admin("school-a", ["education.classroom.manage"]);
       await service.createCourseOffering(caller, "school-a", { ...dto, code: "FALL-1" });
       await service.createCourseOffering(caller, "school-a", { ...dto, code: "SPRING-1" });
       expect(createOffering).toHaveBeenCalledTimes(2);
     });
     it("rejects a course that is unpublished or belongs to another school (the lookup finds nothing)", async () => {
-      findCourse.mockResolvedValue(null);
+      queryRaw.mockResolvedValue([ { ...version, organization_id: "school-b" } ]);
       await expect(service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto)).rejects.toBeInstanceOf(NotFoundException);
       expect(createOffering).not.toHaveBeenCalled();
     });
     it("refuses a caller who is not a manager of that school: other school, or read-only permission", async () => {
       await expect(service.createCourseOffering(admin("school-b", ["education.classroom.manage"]), "school-a", dto)).rejects.toBeInstanceOf(NotFoundException);
       await expect(service.createCourseOffering(admin("school-a", ["education.classroom.read"]), "school-a", dto)).rejects.toBeInstanceOf(NotFoundException);
-      expect(findCourse).not.toHaveBeenCalled(); expect(createOffering).not.toHaveBeenCalled();
+      expect(queryRaw).not.toHaveBeenCalled(); expect(createOffering).not.toHaveBeenCalled();
     });
     it("reports a duplicate code in the same school as a conflict", async () => {
-      findCourse.mockResolvedValue({ id: "course-1", title: "SO-101" }); createOffering.mockRejectedValue({ code: "P2002" });
+      queryRaw.mockResolvedValue([version]); createOffering.mockRejectedValue({ code: "P2002" });
       await expect(service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto)).rejects.toBeInstanceOf(ConflictException);
+    });
+    it("rejects stale course selections after a new release", async () => {
+      queryRaw.mockResolvedValueOnce([version]).mockResolvedValueOnce([]);
+      await expect(service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto))
+        .rejects.toThrow(/newer course version/);
+      expect(createOffering).not.toHaveBeenCalled();
     });
   });
 });

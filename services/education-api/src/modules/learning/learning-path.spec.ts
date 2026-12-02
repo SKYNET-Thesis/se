@@ -31,4 +31,11 @@ describe("student learning path", () => {
     expect((await service([row("b", "Basics", "BEGINNER", 1, 3, 3)]).learningPath(user)).recommendedNext).toBeNull();
     expect((await service([]).learningPath(user)).courses).toEqual([]);
   });
+
+  it("accepts completion of a later offering version for a prerequisite saved on the original course", async () => {
+    const revised = { ...row("b-v2", "Robotics Basics", "BEGINNER", 1, 5, 5), version_root_id: "b" };
+    const dependent = row("i", "Blockly Motion", "INTERMEDIATE", 2, 6, 0, ["b"]);
+    const result = await service([revised, dependent], [{ id: "b", title: "Robotics Basics", version_root_id: null }]).learningPath(user);
+    expect(result.courses[1]).toMatchObject({ state: "available", unmetPrerequisites: [] });
+  });
 });

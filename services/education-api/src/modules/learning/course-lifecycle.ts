@@ -51,23 +51,20 @@ export async function deliveryEvidence(db: LifecycleDb, courseId: string): Promi
   return rows[0] ?? { activeEnrollments: 0, activeOfferings: 0, activeClassrooms: 0, progressRows: 0, attemptRows: 0 };
 }
 
-export async function courseStatus(db: LifecycleDb, courseId: string): Promise<string | null> {
-  const rows = await db.$queryRaw<{ status: string }[]>`
-    SELECT status FROM public.learning_courses WHERE id=${courseId}::uuid`;
-  return rows[0]?.status ?? null;
-}
-
-/** Archived courses are frozen even for cosmetic edits. */
-export async function assertCourseNotArchived(db: LifecycleDb, courseId: string, action: string): Promise<void> {
-  if ((await courseStatus(db, courseId)) === 'archived') {
+export async function assertCourseMaterialWritable(db: LifecycleDb, courseId: string, action: string): Promise<string | undefined> {
+  const [course] = await db.$queryRaw<{ status: string; curriculum_locked: boolean }[]>`
+    SELECT status, curriculum_locked FROM public.learning_courses WHERE id=${courseId}::uuid`;
+  if (course?.status === 'archived') {
     throw new ConflictException(`${action} is not allowed because this course is archived.`);
   }
+  if (course?.curriculum_locked) {
+    throw new ConflictException(`${action} requires a draft. Create a new course version to edit these materials.`);
+  }
+  return course?.status;
 }
 
-/** Archived courses are frozen; published courses with learner delivery only accept additives never destructive edits. */
 export async function assertCurriculumMutable(db: LifecycleDb, courseId: string, action: string): Promise<void> {
-  const status = await courseStatus(db, courseId);
-  if (status === 'archived') throw new ConflictException(`${action} is not allowed because this course is archived.`);
+  const status = await assertCourseMaterialWritable(db, courseId, action);
   if (status !== 'published') return;
   const evidence = await deliveryEvidence(db, courseId);
   if (evidence.activeEnrollments + evidence.progressRows + evidence.attemptRows === 0) return;

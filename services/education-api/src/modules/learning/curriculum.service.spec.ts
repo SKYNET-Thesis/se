@@ -210,12 +210,11 @@ describe('CurriculumService', () => {
     });
     query.mockResolvedValueOnce([lesson])
       .mockResolvedValueOnce([{ status: 'published' }])
-      .mockResolvedValueOnce([{ status: 'published' }])
       .mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 0, attemptRows: 0 }])
       .mockResolvedValueOnce([{ id: 'attempt-1' }]);
     await expect(service.setActivityStatus(teacher as never, activityId, 'draft')).rejects.toBeInstanceOf(ConflictException);
     expect(activities.update).not.toHaveBeenCalled();
-    expect((query.mock.calls[4][0] as TemplateStringsArray).join('?')).toContain('learning_assignment_attempts');
+    expect((query.mock.calls[3][0] as TemplateStringsArray).join('?')).toContain('learning_assignment_attempts');
   });
 
   it('keeps a new-course physical lab in draft until a general physical evidence policy exists', async () => {
@@ -260,14 +259,13 @@ describe('CurriculumService', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it('still allows a cosmetic section rename on a published course in delivery', async () => {
+  it('blocks section renames once an offering has pinned the version', async () => {
     sections.findUnique.mockResolvedValueOnce({ id: sectionId, lesson_id: lessonId, status: 'draft', ordinal: 1 });
     query.mockReset()
       .mockResolvedValueOnce([lesson])
-      .mockResolvedValueOnce([{ status: 'published' }])
-      .mockResolvedValueOnce([{ activeEnrollments: 2, progressRows: 0, attemptRows: 0 }]);
-    sections.update.mockResolvedValueOnce({ id: sectionId, title: 'Renamed' });
-    await expect(service.updateSection(teacher as never, sectionId, { title: 'Renamed' })).resolves.toMatchObject({ title: 'Renamed' });
+      .mockResolvedValueOnce([{ status: 'published', curriculum_locked: true }]);
+    await expect(service.updateSection(teacher as never, sectionId, { title: 'Renamed' })).rejects.toThrow(/Create a new course version/);
+    expect(sections.update).not.toHaveBeenCalled();
   });
 
   it('rejects activity reordering on a published course with attempts', async () => {
@@ -312,7 +310,6 @@ describe('CurriculumService', () => {
     });
     query.mockReset()
       .mockResolvedValueOnce([lesson])
-      .mockResolvedValueOnce([{ status: 'published' }])
       .mockResolvedValueOnce([{ status: 'published' }])
       .mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 0, attemptRows: 0 }]);
     activities.update.mockResolvedValueOnce({ id: activityId, content_ref: { kind: 'lesson_content', key: 'robotConcept' } });

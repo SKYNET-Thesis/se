@@ -1,0 +1,90 @@
+import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
+import { EducationAdminService } from '../education-admin/education-admin.service';
+import { SchoolAdminQueryService } from '../education-admin/school-admin-query.service';
+import { createDb, createStudent, createSystemAdmin, createWorld, describeDb } from './db-test-support';
+import { EnrollmentDeliveryService } from './enrollment-delivery.service';
+import { LearningScopeService } from './learning-scope.service';
+import { LearningService } from './learning.service';
+
+describeDb('Course version delivery', () => {
+  const db = createDb();
+  const scope = new LearningScopeService(db as never);
+  const enrollments = new EnrollmentDeliveryService(db as never);
+  const learning = new LearningService(db as never, scope, undefined, enrollments);
+  const education = new EducationAdminService(db as never, scope, {} as never, {} as never, enrollments);
+  const school = new SchoolAdminQueryService(db as never, scope);
+
+  afterAll(() => db.$disconnect());
+
+  it('copies canonical materials once, preserves old progress, and offers only the latest release', async () => {
+    const admin = await createSystemAdmin(db);
+    const { course, lesson, offering, room, org, role } = await createWorld(db);
+    const student = await createStudent(db, { org, role });
+    const progress = await db.learning_lesson_progress.create({
+      data: { lesson_id: lesson.id, learner_user_id: student.user.id, status: 'in_progress', progress_percent: 25 },
+    });
+    const mediaId = randomUUID();
+    const asset = await db.learning_media_assets.create({ data: {
+      id: mediaId, course_id: course.id, object_key: `learning-media/courses/${course.id}/documents/${mediaId}.pdf`,
+      original_filename: 'reference.pdf', mime_type: 'application/pdf', size_bytes: 100, status: 'ready',
+    } });
+    const section = await db.learning_sections.findFirstOrThrow({ where: { lesson_id: lesson.id } });
+    const reading = await db.learning_activities.findFirstOrThrow({ where: { section_id: section.id } });
+    await db.learning_activities.update({ where: { id: reading.id }, data: { content: { version: 1, blocks: [], mediaIds: [asset.id] } } });
+    const objective = await db.learning_objectives.create({ data: { lesson_id: lesson.id, code: 'LO-1', description: 'Explain the concept' } });
+    const question = await db.learning_questions.create({ data: { course_id: course.id, lesson_id: lesson.id, code: 'Q1', created_by: admin.vistaUserId } });
+    const questionVersion = await db.learning_question_versions.create({ data: {
+      question_id: question.id, version_number: 1, type: 'true_false', difficulty: 'easy', cognitive_level: 'remember',
+      stem: 'Is this a question?', options: [{ id: 'true', text: 'True' }, { id: 'false', text: 'False' }],
+      answer_key: ['true'], explanation: 'Yes.', authored_by: admin.vistaUserId,
+    } });
+    await db.learning_question_version_objectives.create({ data: { question_version_id: questionVersion.id, objective_id: objective.id } });
+    for (const status of ['in_review', 'published']) {
+      await db.learning_question_versions.update({ where: { id: questionVersion.id }, data: { status } });
+    }
+    const quiz = await db.learning_assignments.create({ data: { lesson_id: lesson.id, title: 'Quiz', constraints: { kind: 'knowledge_check' } } });
+    await db.learning_assignment_question_versions.create({
+      data: { assignment_id: quiz.id, question_id: question.id, question_version_id: questionVersion.id, ordinal: 1, points: 2 },
+    });
+    await db.learning_activities.create({ data: {
+      section_id: section.id, title: 'Quiz', ordinal: 2, type: 'knowledge_check', status: 'published',
+      content_ref: { kind: 'assignment', id: quiz.id },
+    } });
+    const privateAssignment = await db.learning_assignments.create({
+      data: { lesson_id: lesson.id, title: 'Classroom-only exercise', classroom_authored: true },
+    });
+    await db.learning_classroom_assignments.create({ data: { classroom_id: room.id, assignment_id: privateAssignment.id } });
+
+    const [draft, retry] = await Promise.all([
+      learning.createCourseVersion(admin, course.id),
+      learning.createCourseVersion(admin, course.id),
+    ]);
+    expect(retry.id).toBe(draft.id);
+    expect(draft).toMatchObject({ version_root_id: course.id, version_number: 2, status: 'draft' });
+    const copiedLesson = await db.learning_lessons.findFirstOrThrow({ where: { course_id: draft.id } });
+    const copiedAsset = await db.learning_media_assets.findFirstOrThrow({ where: { course_id: draft.id } });
+    const copiedSection = await db.learning_sections.findFirstOrThrow({ where: { lesson_id: copiedLesson.id }, include: { learning_activities: { orderBy: { ordinal: 'asc' } } } });
+    const copies = await db.learning_assignments.findMany({ where: { lesson_id: copiedLesson.id }, include: { learning_assignment_question_versions: { include: { version: true } } } });
+    expect(copiedLesson.id).not.toBe(lesson.id);
+    expect(copiedAsset).toMatchObject({ source_asset_id: asset.id });
+    expect(copiedSection.learning_activities[0].content).toMatchObject({ mediaIds: [copiedAsset.id] });
+    expect(copies).toHaveLength(1);
+    expect(copiedSection.learning_activities[1].content_ref).toEqual({ kind: 'assignment', id: copies[0].id });
+    expect(copies[0].learning_assignment_question_versions[0].version).toMatchObject({ stem: questionVersion.stem, status: 'published' });
+    expect(copies[0].learning_assignment_question_versions[0].question_version_id).not.toBe(questionVersion.id);
+    await expect(db.learning_lessons.update({ where: { id: lesson.id }, data: { title: 'Overwrite' } })).rejects.toThrow('COURSE_VERSION_LOCKED');
+    await learning.updateCourseLesson(admin, copiedLesson.id, { title: 'Revised lesson' });
+    expect(await school.publishedGlobalCourses(admin, org.id)).toContainEqual(expect.objectContaining({ id: course.id }));
+
+    await learning.publishCourse(admin, draft.id);
+    const picker = await school.publishedGlobalCourses(admin, org.id);
+    expect(picker).toContainEqual(expect.objectContaining({ id: draft.id, version_number: 2 }));
+    expect(picker).not.toContainEqual(expect.objectContaining({ id: course.id }));
+    await expect(education.createCourseOffering(admin, org.id, { courseId: course.id, code: 'STALE' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(education.createCourseOffering(admin, org.id, { courseId: draft.id, code: 'NEXT' })).resolves.toMatchObject({ course_id: draft.id });
+    expect(await db.learning_course_offerings.findUniqueOrThrow({ where: { id: offering.id } })).toMatchObject({ course_id: course.id, status: 'active' });
+    expect(await db.learning_lesson_progress.findUniqueOrThrow({ where: { id: progress.id } })).toMatchObject({ lesson_id: lesson.id, progress_percent: progress.progress_percent });
+    expect(await db.learning_lessons.findUniqueOrThrow({ where: { id: lesson.id } })).toMatchObject({ title: lesson.title });
+  });
+});

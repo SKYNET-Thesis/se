@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { educationAdminApi, type ApiOffering } from '../../lib/api';
+import { ApiError, educationAdminApi, type ApiOffering } from '../../lib/api';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
 
 const toDateInputValue = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
@@ -57,7 +57,10 @@ export function SchoolOfferings() {
       maxStudents?: number;
     }) => educationAdminApi.createCourseOffering(organizationId, token, body),
     onSuccess: async () => { setCreateOpen(false); setError(null); await refresh(); },
-    onError: reason => setError(reason instanceof Error ? reason.message : 'Unable to create offering.'),
+    onError: reason => {
+      setError(reason instanceof Error ? reason.message : 'Unable to create offering.');
+      if (reason instanceof ApiError && reason.code === 'COURSE_VERSION_SUPERSEDED') void publishedCourses.refetch();
+    },
   });
 
   const updateOffering = useMutation({
@@ -210,7 +213,7 @@ export function SchoolOfferings() {
             Published course <span className="text-danger">*</span>
             <select required name="courseId" disabled={publishedCourses.isPending} className="mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm">
               <option value="">{publishedCourses.isPending ? 'Loading published courses…' : 'Select a published course'}</option>
-              {publishedCourses.data?.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}
+              {publishedCourses.data?.map(course => <option key={course.id} value={course.id}>{course.title} (version {course.version_number ?? 1})</option>)}
             </select>
           </label>
 
@@ -367,6 +370,7 @@ function OfferingRow({ offering, activating, actionsPending, onEdit, onActivate,
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold text-ink">{offering.title}</h3>
+          {offering.courseVersion !== undefined && <p className="text-xs text-ink-muted">Course version {offering.courseVersion}</p>}
           <span className={active ? 'rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold capitalize text-accent-strong' : 'rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold capitalize text-ink-muted'}>
             {offering.status}
           </span>

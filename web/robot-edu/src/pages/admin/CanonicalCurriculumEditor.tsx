@@ -204,6 +204,7 @@ export function CanonicalCurriculumEditor({
   const activityCurrentRef = useRef<Activity[] | null>(null);
 
   const isArchived = isArchivedProp || course.status === 'archived';
+  const readOnly = isArchived || Boolean(course.curriculum_locked);
 
   const lessons = useQuery({
     queryKey: ['curriculum', course.id, 'lessons'],
@@ -379,7 +380,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleLessonReorder = (newOrder: Lesson[]) => {
-    if (isArchived) return;
+    if (readOnly) return;
     if (!lessonBaselineRef.current) {
       lessonBaselineRef.current = lessonList;
     }
@@ -388,7 +389,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleLessonDragEnd = async () => {
-    if (isArchived) return;
+    if (readOnly) return;
     const baseline = lessonBaselineRef.current ?? lessons.data ?? [];
     const current = lessonCurrentRef.current ?? reorderedLessons;
 
@@ -424,7 +425,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleSectionReorder = (newOrder: Section[]) => {
-    if (isArchived || !lessonId) return;
+    if (readOnly || !lessonId) return;
     if (!sectionBaselineRef.current) {
       sectionBaselineRef.current = sectionList;
     }
@@ -433,7 +434,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleSectionDragEnd = async () => {
-    if (isArchived || !lessonId) return;
+    if (readOnly || !lessonId) return;
     const baseline = sectionBaselineRef.current ?? sections.data ?? [];
     const current = sectionCurrentRef.current ?? reorderedSections;
 
@@ -469,7 +470,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleActivityReorder = (newOrder: Activity[]) => {
-    if (isArchived || !sectionId) return;
+    if (readOnly || !sectionId) return;
     if (!activityBaselineRef.current) {
       activityBaselineRef.current = activityList;
     }
@@ -478,7 +479,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const handleActivityDragEnd = async () => {
-    if (isArchived || !sectionId) return;
+    if (readOnly || !sectionId) return;
     const baseline = activityBaselineRef.current ?? section?.learning_activities ?? [];
     const current = activityCurrentRef.current ?? reorderedActivities;
 
@@ -525,7 +526,7 @@ export function CanonicalCurriculumEditor({
   });
 
   const moveLesson = async (i: number, d: number) => {
-    if (isArchived) return;
+    if (readOnly) return;
     const prev = lessonList;
     if (!prev[i + d]) return;
     const next = [...prev];
@@ -544,7 +545,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const moveSection = async (i: number, d: number) => {
-    if (isArchived || !lessonId) return;
+    if (readOnly || !lessonId) return;
     const prev = sectionList;
     if (!prev[i + d]) return;
     const next = [...prev];
@@ -563,7 +564,7 @@ export function CanonicalCurriculumEditor({
   };
 
   const moveActivity = async (i: number, d: number) => {
-    if (isArchived || !sectionId) return;
+    if (readOnly || !sectionId) return;
     const prev = activityList;
     if (!prev[i + d]) return;
     const next = [...prev];
@@ -775,7 +776,7 @@ export function CanonicalCurriculumEditor({
             setIsContentDirty(dirty);
             onDirtyChange?.(dirty);
           }}
-          isArchived={isArchived}
+          isArchived={readOnly}
           onOpenPreview={embedded ? undefined : openPreview}
           onOpenPublish={embedded ? undefined : openPublish}
           onSnapshotChange={setContentSnapshot}
@@ -820,9 +821,9 @@ export function CanonicalCurriculumEditor({
               <li>
                 <strong>Lesson prerequisites:</strong> An activity can only be published once its parent lesson is published.
               </li>
-              {course.status === 'published' && (
+              {course.status === 'published' && course.curriculum_locked && (
                 <li className="text-amber-700 dark:text-amber-400 font-medium">
-                  <strong>Published course restrictions:</strong> If learners are actively enrolled or progress exists, structural edits (reordering, additions, and unpublishing) are locked by backend data integrity guards. Cosmetic title edits remain allowed.
+                  This version is locked for delivery. Create a new course version to edit its curriculum.
                 </li>
               )}
               {isArchived && (
@@ -850,7 +851,7 @@ export function CanonicalCurriculumEditor({
           title="Modules"
           badge={lessonList.length}
           add="Add module"
-          disabled={isArchived}
+          disabled={readOnly}
           onAdd={() => {
             setEditId(null);
             setLessonDraft({ title: '', summary: '', prerequisiteLessonIds: [] });
@@ -871,7 +872,7 @@ export function CanonicalCurriculumEditor({
                   key={x.id}
                   value={x}
                   as="div"
-                  dragListener={!isArchived && !builtIn}
+                  dragListener={!readOnly && !builtIn}
                   onDragStart={handleLessonDragStart}
                   onDragEnd={handleLessonDragEnd}
                   whileDrag={{ scale: 1.01, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20 }}
@@ -879,7 +880,7 @@ export function CanonicalCurriculumEditor({
                   <Row
                     active={lessonId === x.id}
                     label={x.title}
-                    disabled={isArchived}
+                    disabled={readOnly}
                     orderLocked={builtIn}
                     onSelect={() => {
                       setLessonId(x.id);
@@ -910,7 +911,7 @@ export function CanonicalCurriculumEditor({
           title={lesson ? 'Lessons' : 'Select a module'}
           badge={lesson && !builtIn ? sectionList.length : undefined}
           add="Add lesson"
-          disabled={!lesson || isArchived || builtIn}
+          disabled={!lesson || readOnly || builtIn}
           onAdd={() => {
             setEditId(null);
             setSectionDraft({ title: '' });
@@ -937,7 +938,7 @@ export function CanonicalCurriculumEditor({
                   key={x.id}
                   value={x}
                   as="div"
-                  dragListener={!isArchived}
+                  dragListener={!readOnly}
                   onDragStart={handleSectionDragStart}
                   onDragEnd={handleSectionDragEnd}
                   whileDrag={{ scale: 1.01, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20 }}
@@ -945,7 +946,7 @@ export function CanonicalCurriculumEditor({
                   <Row
                     active={sectionId === x.id}
                     label={x.title}
-                    disabled={isArchived}
+                    disabled={readOnly}
                     badge={
                       <Badge
                         tone={x.status === 'published' ? 'ok' : 'neutral'}
@@ -986,7 +987,7 @@ export function CanonicalCurriculumEditor({
           title={section ? 'Activities' : 'Select a lesson'}
           badge={section ? activityList.length : undefined}
           add="Add activity"
-          disabled={!section || isArchived}
+          disabled={!section || readOnly}
           onAdd={() => {
             setEditId(null);
             setActivityDraft({ title: '', type: 'reading', required: true, contentRef: defaultRef('reading') });
@@ -999,7 +1000,7 @@ export function CanonicalCurriculumEditor({
                 Quick Add Content
               </span>
               <AddContentMenu
-                disabled={isArchived}
+                disabled={readOnly}
                 onSelectType={(selectedType) => {
                   setEditId(null);
                   setActivityDraft({
@@ -1031,7 +1032,7 @@ export function CanonicalCurriculumEditor({
                   key={x.id}
                   value={x}
                   as="div"
-                  dragListener={!isArchived}
+                  dragListener={!readOnly}
                   onDragStart={handleActivityDragStart}
                   onDragEnd={handleActivityDragEnd}
                   whileDrag={{ scale: 1.01, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20 }}
@@ -1039,7 +1040,7 @@ export function CanonicalCurriculumEditor({
                   <Row
                     active={activeActivityId === x.id}
                     label={`${x.title} · ${x.type}`}
-                    disabled={isArchived}
+                    disabled={readOnly}
                     badge={
                       <Badge
                         tone={x.status === 'published' ? 'ok' : 'neutral'}
@@ -1131,7 +1132,7 @@ export function CanonicalCurriculumEditor({
             }}
             onCancel={() => setWorkspaceDraft(null)}
             saving={saveActivity.isPending}
-            disabled={isArchived}
+            disabled={readOnly}
             error={error}
           />
         </section>

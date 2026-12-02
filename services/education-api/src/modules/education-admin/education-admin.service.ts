@@ -21,6 +21,7 @@ import { ImportFileError, readImportTable } from "../learning/question-import";
 import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
+import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
 
 @Injectable()
 export class EducationAdminService {
@@ -143,9 +144,10 @@ export class EducationAdminService {
     await this.assertOrganizationCourseAuthor(user, organizationId);
     const course = await this.prisma.learning_courses.findFirst({
       where: { id: courseId, organization_id: organizationId },
-      select: { id: true },
+      select: { id: true, status: true, curriculum_locked: true },
     });
     if (!course) throw new NotFoundException("Course was not found.");
+    if (course.curriculum_locked || course.status === 'archived') throw new ConflictException('Create a new course version to change released course details.');
     if (dto.title !== undefined && !dto.title.trim()) throw new BadRequestException("Course title cannot be empty.");
     return this.prisma.learning_courses.update({
       where: { id: course.id },
@@ -179,20 +181,33 @@ export class EducationAdminService {
     maxStudents?: number;
   }) {
     await this.assertOrganizationPermission(user, organizationId, 'education.classroom.manage');
-    const course = await this.prisma.learning_courses.findFirst({ where: { id: dto.courseId, status: 'published', OR: [{ organization_id: null }, { organization_id: organizationId }] }, select: { id: true, title: true } });
-    if (!course) throw new NotFoundException('Published course was not found.');
     assertOfferingSchedule({ startAt: dto.startAt, endAt: dto.endAt, enrollmentOpenAt: dto.enrollmentOpenAt, enrollmentCloseAt: dto.enrollmentCloseAt });
     try {
-      return await this.prisma.learning_course_offerings.create({ data: {
-        organization_id: organizationId, course_id: course.id, code: dto.code.trim(), title: dto.title?.trim() || course.title,
-        academic_term: dto.academicTerm?.trim() || null, academic_year: dto.academicYear ?? null,
-        start_at: dto.startAt ? new Date(dto.startAt) : null,
-        end_at: dto.endAt ? new Date(dto.endAt) : null,
-        enrollment_open_at: dto.enrollmentOpenAt ? new Date(dto.enrollmentOpenAt) : null,
-        enrollment_close_at: dto.enrollmentCloseAt ? new Date(dto.enrollmentCloseAt) : null,
-        max_students: dto.maxStudents ?? null,
-        status: 'draft', created_by: user.vistaUserId,
-      } });
+      return await this.prisma.$transaction(async (tx) => {
+        const version = await lockCourseVersion(tx, dto.courseId);
+        if (!version || version.status !== 'published' || (version.organization_id !== null && version.organization_id !== organizationId)) {
+          throw new NotFoundException('Published course was not found.');
+        }
+        const [course] = await tx.$queryRaw<Array<{ id: string; title: string }>>`
+          SELECT c.id, c.title FROM public.learning_courses c WHERE c.id=${version.id}::uuid AND ${noNewerCourseRelease}`;
+        if (!course) throw new ConflictException({
+          code: 'COURSE_VERSION_SUPERSEDED',
+          message: 'A newer course version has been released. Choose the latest release.',
+        });
+        if (!version.curriculum_locked) {
+          await tx.learning_courses.update({ where: { id: course.id }, data: { curriculum_locked: true } });
+        }
+        return tx.learning_course_offerings.create({ data: {
+          organization_id: organizationId, course_id: course.id, code: dto.code.trim(), title: dto.title?.trim() || course.title,
+          academic_term: dto.academicTerm?.trim() || null, academic_year: dto.academicYear ?? null,
+          start_at: dto.startAt ? new Date(dto.startAt) : null,
+          end_at: dto.endAt ? new Date(dto.endAt) : null,
+          enrollment_open_at: dto.enrollmentOpenAt ? new Date(dto.enrollmentOpenAt) : null,
+          enrollment_close_at: dto.enrollmentCloseAt ? new Date(dto.enrollmentCloseAt) : null,
+          max_students: dto.maxStudents ?? null,
+          status: 'draft', created_by: user.vistaUserId,
+        } });
+      });
     } catch (error: unknown) {
       if (this.isUniqueViolation(error)) throw new ConflictException('An offering with this code already exists in the organization.');
       throw error;
@@ -248,6 +263,8 @@ export class EducationAdminService {
       });
       if (!offering) throw new NotFoundException("Course offering was not found.");
       if (offering.status !== "draft") throw new ConflictException("Only draft course offerings can be activated.");
+      const version = await lockCourseVersion(tx, offering.course_id);
+      if (version?.status !== 'published') throw new ConflictException('The course version is no longer published.');
       const activated = await tx.learning_course_offerings.update({
         where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },
