@@ -1,0 +1,17 @@
+# VISTA — Giới hạn đã biết (03/12/2026)
+
+| # | Giới hạn | Tác động | Cách xử lý |
+|---|---|---|---|
+| 1 | **Chưa có thực thi vật lý bằng Python.** Không có driver Follower được commissioning; `mode=physical` bị chặn ở API và ràng buộc DB. | Demo Python chỉ là mô phỏng. | Cần owner duyệt riêng + driver + nghiệm thu phần cứng. |
+| 2 | **MuJoCo chỉ kiểm va chạm tự thân**, không có bàn/vật thể, không mô phỏng kẹp vật, không có động lực học servo STS3215. Cặp link chạm nhau từ đầu (`world`/`shoulder`) được loại khỏi kiểm tra. | "Mô phỏng đạt" không bảo đảm an toàn trên robot thật. | Chỉ dùng như xác nhận logic chương trình. |
+| 3 | **Giới hạn khớp của plan (±90°…) chưa kiểm trên robot thật.** Chúng nằm trong dải hiệu chuẩn và trong dải mô hình, nhưng chưa được owner xác minh. | Chặn thực thi vật lý. | Owner xác minh khi commissioning. |
+| 4 | **Guard Desktop chưa kiểm trên robot thật.** Ngưỡng mặc định (bước 25, bước đầu 60, vận tốc 900/s) là phỏng đoán thận trọng. Lệnh đầu tiên cách vị trí hiện tại > 60 đơn vị sẽ bị từ chối (hai arm phải đặt gần nhau). | Teleoperation có thể bị từ chối nhầm khi đặt arm lệch. | Owner nghiệm thu lại teleop với guard (không tự chạy). |
+| 5 | Sandbox **không có giới hạn cgroup** RAM/PID (chỉ rlimit, namespace, kill theo thời gian). Một fork bomb bị chặn bởi wall-clock và dọn namespace, không bởi cgroup. | Rủi ro còn lại trên Edge. | Chạy agent dưới systemd với `MemoryMax`/`TasksMax` khi triển khai. |
+| 6 | Sandbox cần `bubblewrap`; trên Ubuntu 24.04 đã chạy được dù `apparmor_restrict_unprivileged_userns=1` (profile bwrap của distro). Máy khác phải kiểm lại; nếu không tạo được sandbox, job **không chạy** (không có fallback). | Edge không xử lý job. | Cài `bubblewrap`, kiểm tra bằng test sandbox. |
+| 7 | Python Lab **chưa nối với Assignment/Submission** (`learning_submissions` vẫn là Blockly). "Chạy mô phỏng & nộp" tạo job để giảng viên xem, không tạo bài nộp chấm điểm. | Không có điểm/rubric cho bài Python. | Việc tiếp theo nếu cần chấm điểm. |
+| 8 | Migration **V phụ thuộc R**; cả hai đang *staged*, chưa trong manifest, chưa được duyệt cho Production. | Python Lab/Edge chưa chạy được trên Production. | Xem Release Readiness. |
+| 9 | Refresh phiên Operator chưa kiểm với **Supabase thật** và chưa kiểm qua **UI Electron**; harness dùng IdP giả lập local + API thật. Phiên **không** giữ qua khởi động lại (có chủ đích). | Demo cần đăng nhập Operator lại sau khi mở app. | Nghiệm thu thật trước release. |
+| 10 | Importer **chưa commit câu hỏi** (cần quyết định: ngân hàng nào vào bài nào, Learning Outcome); chưa tạo quiz/assignment/lab/rubric/PDF media. Chỉ Course/Module/Lesson/Reading/Objective. | Nội dung chưa đầy đủ trong LMS. | Quyết định học thuật + bước tiếp theo của importer. |
+| 11 | Các truy vấn quản trị (đếm thành viên, nhập lớp, quản lý tổ chức) **không** áp dụng cửa sổ hiệu lực; chỉ các truy vấn cấp quyền học tập/metadata được sửa (M9b). | Số liệu thống kê có thể tính cả thành viên hết hạn. | Rà soát riêng nếu cần. |
+| 12 | Gói `.deb` Ubuntu chưa cài/chạy (cần `chmod 4755 chrome-sandbox` hoặc AppArmor profile do owner làm); LeLab backend không đóng gói; biến môi trường cho bản đóng gói chưa quyết định. macOS CI từng NOT_RUN. | Chưa có bản cài đặt nghiệm thu. | Việc của owner / release. |
+| 13 | Simulation engine mặc định của Edge là `mujoco`; `mock` chỉ khi chọn rõ `--engine mock`. Không tự động fallback. | Máy thiếu mujoco/model sẽ không nhận job mô phỏng (báo lỗi rõ). | Cài `requirements.txt`. |
