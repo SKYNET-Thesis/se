@@ -21,7 +21,7 @@ Script tự: dựng PostgreSQL + API nếu chưa có, IdP giả lập, venv Edge
 | Education API | `http://127.0.0.1:3001/api/v1` (health: `/health`) |
 | IdP giả lập (không phải Supabase thật) | `http://127.0.0.1:54323` |
 
-**URL Production:** không được ghi trong repo nên báo cáo này không đoán; owner điền khi demo. Production **chưa có** scope R-V và W và chưa deploy API/web mới, nên các mục 3, 3A, 3B, 3C chỉ chạy được trên **local**; không mô tả chúng là đã chạy trên Production. Phương án dự phòng khi Production lỗi/chưa duyệt: chạy toàn bộ trên local bằng `scripts/demo/start_local_demo.sh`. Mục vật lý (SO-101) **không** nằm trong demo trừ khi owner đã duyệt nghiệm thu vật lý (xem `VISTA_Physical_SO101_Acceptance_Report.md`).
+**URL Production:** không được ghi trong repo nên báo cáo này không đoán; owner điền khi demo. Production **chưa có** scope R-W (R, V, W) và chưa deploy API/web mới, nên các mục 3, 3A, 3B, 3C chỉ chạy được trên **local**; không mô tả chúng là đã chạy trên Production. Phương án dự phòng khi Production lỗi/chưa duyệt: chạy toàn bộ trên local bằng `scripts/demo/start_local_demo.sh`. Mục vật lý (SO-101) **không** nằm trong demo trừ khi owner đã duyệt nghiệm thu vật lý (xem `VISTA_Physical_SO101_Acceptance_Report.md`).
 
 ## 2. Tài khoản demo (mật khẩu KHÔNG nằm trong báo cáo)
 Email và vai trò: `/tmp/vista-demo/setup.json`. Mật khẩu sinh ngẫu nhiên mỗi lần chạy, chỉ ở `/tmp/vista-demo/accounts.json` (quyền 600): `cat /tmp/vista-demo/accounts.json`.

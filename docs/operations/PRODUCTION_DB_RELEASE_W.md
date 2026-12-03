@@ -1,3 +1,5 @@
+> **SUPERSEDED (04/12/2026): scope `W` không còn tồn tại. Migration W được phát hành trong scope hợp nhất `R-W` — xem `PRODUCTION_DB_RELEASE_RW.md`. Nội dung dưới đây chỉ còn giá trị mô tả migration W.**
+
 # Production database release — scope W (hỗ trợ kỹ thuật thiết bị + "Hỏi giảng viên")
 
 **Trạng thái: PROPOSED, NOT APPROVED.** Không chạy migration nào lên Production khi chưa có phê duyệt của owner. **CẢNH BÁO (04/12): khẳng định "độc lập với R-V" bên dưới đã bị bác bỏ — xem `docs/release/VISTA_Production_Go_NoGo_20261204.md` (P0: manifest chứa cả R,V,W nên công cụ release không lập được kế hoạch cho R-V lẫn W). ~~Scope W độc lập với R-V~~: không nằm trong R-V, có phê duyệt riêng; chỉ cần R và V đã áp dụng (`requiresApplied`).
