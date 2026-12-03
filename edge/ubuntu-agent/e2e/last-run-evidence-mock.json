@@ -1,0 +1,373 @@
+{
+ "at": "2026-12-03T05:03:30Z",
+ "summary": {
+  "PASS": 38,
+  "FAIL": 0,
+  "BLOCKED": 1,
+  "NOT_RUN": 1
+ },
+ "results": [
+  {
+   "test": "Unauthorized caller (no token) is rejected",
+   "status": "PASS",
+   "evidence": 401
+  },
+  {
+   "test": "Student of org A cannot submit into org B",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Physical execution is blocked (fail closed)",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PHYSICAL_EXECUTION_BLOCKED"
+   ]
+  },
+  {
+   "test": "Oversized source rejected",
+   "status": "PASS",
+   "evidence": [
+    400,
+    "SOURCE_TOO_LARGE"
+   ]
+  },
+  {
+   "test": "A student cannot list the organisation jobs",
+   "status": "PASS",
+   "evidence": 403
+  },
+  {
+   "test": "Expired membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Future membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Revoked membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Restored membership accepted (positive control)",
+   "status": "PASS",
+   "evidence": 201
+  },
+  {
+   "test": "Membership expired after submit -> job cancelled, not executed",
+   "status": "PASS",
+   "evidence": "CANCELLED|MEMBERSHIP_INVALID"
+  },
+  {
+   "test": "Valid Python -> COMPLETED",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": {
+     "ok": true,
+     "steps": 4,
+     "ticks": 120,
+     "engine": "mock",
+     "finalPose": {
+      "elbow_flex": 30,
+      "wrist_flex": 0,
+      "wrist_roll": 0,
+      "shoulder_pan": 0,
+      "shoulder_lift": 0
+     },
+     "duration_s": 7,
+     "maxSpeedDegPerS": 15,
+     "finalGripperPercent": 100
+    }
+   }
+  },
+  {
+   "test": "Syntax error -> FAILED (syntax)",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "syntax",
+     "code": null,
+     "sandboxStatus": "syntax_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Runtime error -> FAILED (runtime)",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": null,
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "NaN -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "NOT_FINITE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Infinity -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "NOT_FINITE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "500 degrees -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "OUT_OF_RANGE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Unknown joint -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "UNKNOWN_JOINT",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Unsupported robot API -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": null,
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Infinite loop -> timeout",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "limit",
+     "code": null,
+     "sandboxStatus": "timeout"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Sandbox: network blocked",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Output flood is capped",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Student sees own history",
+   "status": "PASS",
+   "evidence": 13
+  },
+  {
+   "test": "Instructor reads org jobs incl. results",
+   "status": "PASS",
+   "evidence": [
+    200,
+    13
+   ]
+  },
+  {
+   "test": "Audit events persisted",
+   "status": "PASS",
+   "evidence": "40"
+  },
+  {
+   "test": "Another user cannot read a student's job via /me",
+   "status": "PASS",
+   "evidence": 404
+  },
+  {
+   "test": "Duplicate job (10 concurrent identical submits) -> exactly one row",
+   "status": "PASS",
+   "evidence": {
+    "ids": 1,
+    "rows": "1",
+    "statuses": [
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201
+    ]
+   }
+  },
+  {
+   "test": "Same idempotency key + different program -> 409",
+   "status": "PASS",
+   "evidence": [
+    409,
+    "IDEMPOTENCY_CONFLICT"
+   ]
+  },
+  {
+   "test": "Two agents, 8 jobs: each executed exactly once (attempts=1, one VALIDATING event)",
+   "status": "PASS",
+   "evidence": {
+    "multi_claim_jobs": "0",
+    "completed_once": "8"
+   }
+  },
+  {
+   "test": "Replayed/forged result for a finished job is refused (409)",
+   "status": "PASS",
+   "evidence": 409
+  },
+  {
+   "test": "Server re-validates the device plan (forged 500 deg result -> FAILED)",
+   "status": "PASS",
+   "evidence": [
+    "FAILED",
+    "OUT_OF_RANGE"
+   ]
+  },
+  {
+   "test": "Device of another organisation cannot claim this job",
+   "status": "PASS",
+   "evidence": {
+    "job": null
+   }
+  },
+  {
+   "test": "Device of another organisation cannot touch the job (404)",
+   "status": "PASS",
+   "evidence": 404
+  },
+  {
+   "test": "Edge offline: job waits CREATED; on reconnect it completes",
+   "status": "PASS",
+   "evidence": {
+    "while_offline": "CREATED",
+    "after": "COMPLETED"
+   }
+  },
+  {
+   "test": "Cancel while running -> CANCELLED (sandbox killed)",
+   "status": "PASS",
+   "evidence": {
+    "state": "CANCELLED",
+    "seconds": 5.1
+   }
+  },
+  {
+   "test": "Cancel before claim -> CANCELLED immediately",
+   "status": "PASS",
+   "evidence": "CANCELLED"
+  },
+  {
+   "test": "Worker crash (SIGKILL) -> lease expires -> requeued -> completed by another worker",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "attempts": 2
+   }
+  },
+  {
+   "test": "API outage: agent backs off (\"offline\") and reconnects on its own",
+   "status": "PASS",
+   "evidence": {
+    "offline_logged": true,
+    "after": "COMPLETED"
+   }
+  },
+  {
+   "test": "No secrets in agent logs (private key, bearer tokens)",
+   "status": "PASS",
+   "evidence": "checked 8 agent logs"
+  },
+  {
+   "test": "Hardware ownership conflict",
+   "status": "BLOCKED",
+   "evidence": "no physical path exists: mode=physical is rejected by the API and by a DB CHECK; hardware UNAVAILABLE"
+  },
+  {
+   "test": "Expired approval / revoked approver",
+   "status": "NOT_RUN",
+   "evidence": "approval states are reserved for the physical path (not implemented)"
+  }
+ ]
+}

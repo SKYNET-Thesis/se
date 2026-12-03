@@ -22,10 +22,10 @@ from pathlib import Path
 
 try:
     from scripts import verify_production_release_d_i as base
-    from scripts.verify_production_release_n import CATALOG_SQL
+    from scripts.verify_production_release_n import CATALOG_SQL, expected_catalog
 except ModuleNotFoundError:  # executed as a script from the repository root
     import verify_production_release_d_i as base  # type: ignore
-    from verify_production_release_n import CATALOG_SQL  # type: ignore
+    from verify_production_release_n import CATALOG_SQL, expected_catalog  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "20261127_s_classroom_lab_sessions"
@@ -82,7 +82,7 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     check("ledger kept every earlier version and gained only this one", set(pre["ledger"]) | {VERSION} == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
 
     cat = base.query(url, CATALOG_SQL)
-    check("catalog counts equal the pinned post-release schema (+1 table, +1 RLS table, +1 backend policy)", cat == scope["expectedCatalogAfter"], f"found {json.dumps(cat, sort_keys=True)}")
+    check("catalog counts equal the pinned post-release schema (+1 table, +1 RLS table, +1 backend policy)", cat == expected_catalog(root, "S", by_version), f"found {json.dumps(cat, sort_keys=True)}")
 
     cols = {r["c"]: r for r in base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('c',column_name,'t',data_type,'n',is_nullable)),'[]'::json)::text
         FROM information_schema.columns WHERE table_schema='public' AND table_name='{TABLE}'""")}

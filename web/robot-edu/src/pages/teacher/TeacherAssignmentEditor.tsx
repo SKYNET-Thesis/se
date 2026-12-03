@@ -55,6 +55,7 @@ export function TeacherAssignmentEditor() {
   const [classroomId, setClassroomId] = useState(routeClassroomId ?? searchParams.get('classroomId') ?? '');
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
+  const [pythonLab, setPythonLab] = useState(false);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
@@ -103,7 +104,7 @@ export function TeacherAssignmentEditor() {
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
     if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions)); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions })) as { assignment_id: string };
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}) })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -186,8 +187,10 @@ export function TeacherAssignmentEditor() {
 
         <>
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
+              <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={pythonLab} disabled={disabledAll || lockedStructure || Boolean(challengeId)} onChange={(event) => setPythonLab(event.target.checked)} aria-label="Python Lab assignment" />
+                <span><strong>Python Lab assignment</strong> — students write Python, run it in simulation on a school Edge device and submit a completed run. Graded by you with the rubric; nothing is graded automatically. {lockedStructure ? 'The language cannot be changed after creation.' : 'Not available together with a Blockly challenge.'}</span></label>
               <Field label="Challenge">{(props) => (
-                <select {...props} disabled={disabledAll || lockedStructure || !lessonId} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
+                <select {...props} disabled={disabledAll || lockedStructure || !lessonId || pythonLab} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
                   <option value="">No challenge</option>{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                 </select>)}</Field>
               {challenge ? (

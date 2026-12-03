@@ -1,0 +1,781 @@
+{
+ "at": "2026-12-03T05:35:46Z",
+ "summary": {
+  "PASS": 39,
+  "FAIL": 0,
+  "BLOCKED": 1,
+  "NOT_RUN": 1
+ },
+ "results": [
+  {
+   "test": "Unauthorized caller (no token) is rejected",
+   "status": "PASS",
+   "evidence": 401
+  },
+  {
+   "test": "Student of org A cannot submit into org B",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Physical execution is blocked (fail closed)",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PHYSICAL_EXECUTION_BLOCKED"
+   ]
+  },
+  {
+   "test": "Oversized source rejected",
+   "status": "PASS",
+   "evidence": [
+    400,
+    "SOURCE_TOO_LARGE"
+   ]
+  },
+  {
+   "test": "A student cannot list the organisation jobs",
+   "status": "PASS",
+   "evidence": 403
+  },
+  {
+   "test": "Expired membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Future membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Revoked membership denied",
+   "status": "PASS",
+   "evidence": [
+    403,
+    "PYTHON_LAB_FORBIDDEN"
+   ]
+  },
+  {
+   "test": "Restored membership accepted (positive control)",
+   "status": "PASS",
+   "evidence": 201
+  },
+  {
+   "test": "Membership expired after submit -> job cancelled, not executed",
+   "status": "PASS",
+   "evidence": "CANCELLED|MEMBERSHIP_INVALID"
+  },
+  {
+   "test": "Valid Python -> COMPLETED",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": {
+     "ok": true,
+     "steps": 4,
+     "engine": "mujoco",
+     "mjSteps": 4100,
+     "simTime": 8.2,
+     "timestep": 0.002,
+     "finalPose": {
+      "elbow_flex": 30.748,
+      "wrist_flex": 0.19,
+      "wrist_roll": 0,
+      "shoulder_pan": 0,
+      "shoulder_lift": 0.924
+     },
+     "wallTimeS": 0.034,
+     "collisions": [],
+     "duration_s": 8.2,
+     "trajectory": [
+      {
+       "t": 0.002,
+       "jointsDeg": [
+        0,
+        0.002,
+        0.002,
+        0.001,
+        0,
+        0
+       ]
+      },
+      {
+       "t": 0.25,
+       "jointsDeg": [
+        0,
+        1.039,
+        0.86,
+        0.223,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 0.5,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 0.75,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 1,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 1.25,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 1.5,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 1.75,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 2,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 2.252,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 2.502,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 2.752,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 3.002,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 3.252,
+       "jointsDeg": [
+        0,
+        1.043,
+        0.865,
+        0.224,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 3.502,
+       "jointsDeg": [
+        0,
+        1.013,
+        1.509,
+        0.216,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 3.752,
+       "jointsDeg": [
+        0,
+        1.041,
+        5.076,
+        0.223,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 4.002,
+       "jointsDeg": [
+        0,
+        1.037,
+        8.819,
+        0.222,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 4.252,
+       "jointsDeg": [
+        0,
+        1.029,
+        12.56,
+        0.219,
+        0,
+        -0.007
+       ]
+      },
+      {
+       "t": 4.502,
+       "jointsDeg": [
+        0,
+        1.016,
+        16.298,
+        0.216,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 4.752,
+       "jointsDeg": [
+        0,
+        1,
+        20.032,
+        0.211,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 5.002,
+       "jointsDeg": [
+        0,
+        0.981,
+        23.763,
+        0.206,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 5.252,
+       "jointsDeg": [
+        0,
+        0.958,
+        27.49,
+        0.2,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 5.502,
+       "jointsDeg": [
+        0,
+        0.955,
+        30.572,
+        0.201,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 5.752,
+       "jointsDeg": [
+        0,
+        0.928,
+        30.748,
+        0.193,
+        0,
+        -0.006
+       ]
+      },
+      {
+       "t": 6.002,
+       "jointsDeg": [
+        0,
+        0.928,
+        30.751,
+        0.193,
+        0,
+        13.334
+       ]
+      },
+      {
+       "t": 6.252,
+       "jointsDeg": [
+        0,
+        0.928,
+        30.751,
+        0.193,
+        0,
+        38.065
+       ]
+      },
+      {
+       "t": 6.502,
+       "jointsDeg": [
+        0,
+        0.927,
+        30.751,
+        0.193,
+        0,
+        63.06
+       ]
+      },
+      {
+       "t": 6.752,
+       "jointsDeg": [
+        0,
+        0.926,
+        30.749,
+        0.191,
+        0,
+        88.062
+       ]
+      },
+      {
+       "t": 7.002,
+       "jointsDeg": [
+        0,
+        0.924,
+        30.748,
+        0.19,
+        0,
+        99.724
+       ]
+      },
+      {
+       "t": 7.252,
+       "jointsDeg": [
+        0,
+        0.924,
+        30.748,
+        0.19,
+        0,
+        99.993
+       ]
+      },
+      {
+       "t": 7.502,
+       "jointsDeg": [
+        0,
+        0.924,
+        30.748,
+        0.19,
+        0,
+        99.997
+       ]
+      },
+      {
+       "t": 7.752,
+       "jointsDeg": [
+        0,
+        0.924,
+        30.748,
+        0.19,
+        0,
+        99.997
+       ]
+      },
+      {
+       "t": 8.002,
+       "jointsDeg": [
+        0,
+        0.924,
+        30.748,
+        0.19,
+        0,
+        99.997
+       ]
+      }
+     ],
+     "modelSha256": "38e6f90daf564ebabc7b5f710ac91a14a9a7b01f97617c3198a853b32a6c9f63",
+     "stateDigest": "10702e4233f2b4982a4ce1e1e81d74662331e6e77fd2666743cbe7c2695e2ac1",
+     "stepReports": [
+      {
+       "op": "home",
+       "endT": 3.4,
+       "step": 0,
+       "errorDeg": 1.043,
+       "stateDigest": "0ab9ce1d21c246d68cb8f9a90abe7acd24fcfa8a052dff4f24cceda80446f308"
+      },
+      {
+       "op": "move_joint",
+       "endT": 5.8,
+       "step": 1,
+       "errorDeg": 0.927,
+       "stateDigest": "0b578b17ba8ba0387c22021e287e1309aa0dd5d989210abda866645bcb66d044"
+      },
+      {
+       "op": "gripper",
+       "endT": 7.2,
+       "step": 2,
+       "errorDeg": 0.924,
+       "stateDigest": "10702e4233f2b4982a4ce1e1e81d74662331e6e77fd2666743cbe7c2695e2ac1"
+      }
+     ],
+     "engineVersion": "4.1.0",
+     "finalGripperDeg": 99.997,
+     "maxTrackingErrorDeg": 1.043
+    }
+   }
+  },
+  {
+   "test": "Syntax error -> FAILED (syntax)",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "syntax",
+     "code": null,
+     "sandboxStatus": "syntax_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Runtime error -> FAILED (runtime)",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": null,
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "NaN -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "NOT_FINITE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Infinity -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "NOT_FINITE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "500 degrees -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "OUT_OF_RANGE",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Unknown joint -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": "UNKNOWN_JOINT",
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Unsupported robot API -> rejected",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "runtime",
+     "code": null,
+     "sandboxStatus": "runtime_error"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "MuJoCo: self-colliding but plan-legal pose -> FAILED (COLLISION)",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "simulation",
+     "code": "COLLISION",
+     "sandboxStatus": null
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Infinite loop -> timeout",
+   "status": "PASS",
+   "evidence": {
+    "state": "FAILED",
+    "diag": {
+     "kind": "limit",
+     "code": null,
+     "sandboxStatus": "timeout"
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Sandbox: network blocked",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Output flood is capped",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "diag": {
+     "kind": null,
+     "code": null,
+     "sandboxStatus": null
+    },
+    "sim": ""
+   }
+  },
+  {
+   "test": "Student sees own history",
+   "status": "PASS",
+   "evidence": 14
+  },
+  {
+   "test": "Instructor reads org jobs incl. results",
+   "status": "PASS",
+   "evidence": [
+    200,
+    14
+   ]
+  },
+  {
+   "test": "Audit events persisted",
+   "status": "PASS",
+   "evidence": "44"
+  },
+  {
+   "test": "Another user cannot read a student's job via /me",
+   "status": "PASS",
+   "evidence": 404
+  },
+  {
+   "test": "Duplicate job (10 concurrent identical submits) -> exactly one row",
+   "status": "PASS",
+   "evidence": {
+    "ids": 1,
+    "rows": "1",
+    "statuses": [
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201,
+     201
+    ]
+   }
+  },
+  {
+   "test": "Same idempotency key + different program -> 409",
+   "status": "PASS",
+   "evidence": [
+    409,
+    "IDEMPOTENCY_CONFLICT"
+   ]
+  },
+  {
+   "test": "Two agents, 8 jobs: each executed exactly once (attempts=1, one VALIDATING event)",
+   "status": "PASS",
+   "evidence": {
+    "multi_claim_jobs": "0",
+    "completed_once": "8"
+   }
+  },
+  {
+   "test": "Replayed/forged result for a finished job is refused (409)",
+   "status": "PASS",
+   "evidence": 409
+  },
+  {
+   "test": "Server re-validates the device plan (forged 500 deg result -> FAILED)",
+   "status": "PASS",
+   "evidence": [
+    "FAILED",
+    "OUT_OF_RANGE"
+   ]
+  },
+  {
+   "test": "Device of another organisation cannot claim this job",
+   "status": "PASS",
+   "evidence": {
+    "job": null
+   }
+  },
+  {
+   "test": "Device of another organisation cannot touch the job (404)",
+   "status": "PASS",
+   "evidence": 404
+  },
+  {
+   "test": "Edge offline: job waits CREATED; on reconnect it completes",
+   "status": "PASS",
+   "evidence": {
+    "while_offline": "CREATED",
+    "after": "COMPLETED"
+   }
+  },
+  {
+   "test": "Cancel while running -> CANCELLED (sandbox killed)",
+   "status": "PASS",
+   "evidence": {
+    "state": "CANCELLED",
+    "seconds": 5.1
+   }
+  },
+  {
+   "test": "Cancel before claim -> CANCELLED immediately",
+   "status": "PASS",
+   "evidence": "CANCELLED"
+  },
+  {
+   "test": "Worker crash (SIGKILL) -> lease expires -> requeued -> completed by another worker",
+   "status": "PASS",
+   "evidence": {
+    "state": "COMPLETED",
+    "attempts": 2
+   }
+  },
+  {
+   "test": "API outage: agent backs off (\"offline\") and reconnects on its own",
+   "status": "PASS",
+   "evidence": {
+    "offline_logged": true,
+    "after": "COMPLETED"
+   }
+  },
+  {
+   "test": "No secrets in agent logs (private key, bearer tokens)",
+   "status": "PASS",
+   "evidence": "checked 8 agent logs"
+  },
+  {
+   "test": "Hardware ownership conflict",
+   "status": "BLOCKED",
+   "evidence": "no physical path exists: mode=physical is rejected by the API and by a DB CHECK; hardware UNAVAILABLE"
+  },
+  {
+   "test": "Expired approval / revoked approver",
+   "status": "NOT_RUN",
+   "evidence": "approval states are reserved for the physical path (not implemented)"
+  }
+ ]
+}

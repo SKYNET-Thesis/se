@@ -66,7 +66,7 @@ export class LabSessionService {
     const rows = await this.prisma.$queryRaw<Array<{ organization_id: string }>>`
       SELECT c.organization_id FROM public.learning_classrooms c
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' AND cm.classroom_role='teacher'
-      JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=cm.user_id AND m.organization_id=c.organization_id AND m.status='active'
+      JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=cm.user_id AND m.organization_id=c.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       WHERE c.id=${classroomId}::uuid AND c.status='active'
         AND EXISTS (SELECT 1 FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=m.role_id AND p.code='education.lab_session.manage')
       LIMIT 1`;

@@ -35,7 +35,7 @@ export class DigitalTwinScopeService {
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id
         AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=${user.vistaUserId}::uuid
-        AND m.organization_id=c.organization_id AND m.status='active'
+        AND m.organization_id=c.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.roles role ON role.id=m.role_id
       WHERE allocation.robot_id=${robotId}::uuid
         AND EXISTS (
@@ -78,7 +78,7 @@ export class DigitalTwinScopeService {
       JOIN public.organizations o ON o.id=c.organization_id AND o.status='active'
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id AND cm.user_id=at.learner_user_id AND cm.status='active'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=at.learner_user_id
-        AND m.organization_id=c.organization_id AND m.status='active'
+        AND m.organization_id=c.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.learning_classroom_robot_allocations allocation ON allocation.classroom_id=c.id AND allocation.robot_id=${robotId}::uuid
       WHERE at.id=${attemptId}::uuid AND at.learner_user_id=${user.vistaUserId}::uuid
         AND (at.status='in_progress' OR EXISTS (
@@ -122,7 +122,7 @@ export class DigitalTwinScopeService {
             AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active'
           JOIN public.memberships membership ON membership.id=cm.membership_id
             AND membership.user_id=${user.vistaUserId}::uuid
-            AND membership.organization_id=c.organization_id AND membership.status='active'
+            AND membership.organization_id=c.organization_id AND membership.status='active' AND membership.starts_at <= now() AND (membership.ends_at IS NULL OR membership.ends_at > now())
           WHERE allocation.robot_id=r.id
         ) THEN 'allocated' ELSE 'not_allocated' END AS allocation_status,
         EXISTS (
@@ -132,7 +132,7 @@ export class DigitalTwinScopeService {
             AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active'
           JOIN public.memberships membership ON membership.id=cm.membership_id
             AND membership.user_id=${user.vistaUserId}::uuid
-            AND membership.organization_id=c.organization_id AND membership.status='active'
+            AND membership.organization_id=c.organization_id AND membership.status='active' AND membership.starts_at <= now() AND (membership.ends_at IS NULL OR membership.ends_at > now())
           JOIN public.roles role ON role.id=membership.role_id
           WHERE allocation.robot_id=r.id
             AND EXISTS (
@@ -147,7 +147,7 @@ export class DigitalTwinScopeService {
         AND entitlement.resource_type='robot' AND entitlement.valid_from<=now()
         AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now())
       JOIN public.memberships visible_membership ON visible_membership.organization_id=entitlement.organization_id
-        AND visible_membership.user_id=${user.vistaUserId}::uuid AND visible_membership.status='active'
+        AND visible_membership.user_id=${user.vistaUserId}::uuid AND visible_membership.status='active' AND visible_membership.starts_at <= now() AND (visible_membership.ends_at IS NULL OR visible_membership.ends_at > now())
       WHERE r.model_name='SO-101'
       ORDER BY r.name,r.id`;
     return rows.map((row) => ({

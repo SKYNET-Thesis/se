@@ -14,6 +14,13 @@ import { CourseDetail } from './pages/CourseDetail';
 import { LessonViewer } from './pages/LessonViewer';
 import { CourseInfo } from './pages/CourseInfo';
 import { ActivityReader } from './pages/ActivityReader';
+const PythonLab = lazy(() => import('./pages/PythonLab').then((module) => ({ default: module.PythonLab })));
+const PythonJobs = lazy(() => import('./pages/teacher/PythonJobs').then((module) => ({ default: module.PythonJobs })));
+const AskInstructor = lazy(() => import('./pages/AskInstructor').then((module) => ({ default: module.AskInstructor })));
+const StudentQuestions = lazy(() => import('./pages/teacher/StudentQuestions').then((module) => ({ default: module.StudentQuestions })));
+const DeviceSupport = lazy(() => import('./pages/school/DeviceSupport').then((module) => ({ default: module.DeviceSupport })));
+const SupportInbox = lazy(() => import('./pages/admin/SupportInbox').then((module) => ({ default: module.SupportInbox })));
+const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
 const Practice = lazy(() => import('./pages/Practice').then((module) => ({ default: module.Practice })));
 import { SimulationResult } from './pages/SimulationResult';
@@ -95,6 +102,11 @@ export function App() {
                   <Route path="my-learning/:classroomAssignmentId" element={<RequireRole roles={['student']}><StudentAssignmentDetail /></RequireRole>} />
                   <Route path="learning-loop" element={<LearningLoop />} />
                   <Route path="assignments/:assignmentId" element={<Navigate to="/my-learning" replace />} />
+                  <Route path="python-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><PythonLab /></Suspense></RequireRole>} />
+                  <Route path="teacher/python-jobs" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><PythonJobs /></Suspense></RequireRole>} />
+                  <Route path="ask-instructor" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><AskInstructor /></Suspense></RequireRole>} />
+                  <Route path="teacher/questions" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><StudentQuestions /></Suspense></RequireRole>} />
+                  <Route path="admin/support" element={<RequireRole roles={['admin']}><Suspense fallback={<RouteFallback />}><SupportInbox /></Suspense></RequireRole>} />
                   <Route path="studio" element={<Suspense fallback={<RouteFallback />}><Studio /></Suspense>} />
                   <Route path="studio/:programId" element={<Suspense fallback={<RouteFallback />}><Studio /></Suspense>} />
                   <Route path="practice/:attemptId" element={<Suspense fallback={<RouteFallback />}><Practice mode="physical-enabled" /></Suspense>} />
@@ -127,6 +139,8 @@ export function App() {
  <Route path="school/quizzes" element={<RequireRole roles={['school_admin']}><QuizDeliveries audience="school" /></RequireRole>} />
                   <Route path="school/courses" element={<RequireRole roles={['school_admin']}><SchoolCourses /></RequireRole>} />
                   <Route path="school/offerings" element={<RequireRole roles={['school_admin']}><SchoolOfferings /></RequireRole>} />
+                  <Route path="school/devices" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><EdgeDevices /></Suspense></RequireRole>} />
+                  <Route path="school/support" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><DeviceSupport /></Suspense></RequireRole>} />
                   <Route path="school/profile" element={<RequireRole roles={['school_admin']}><SchoolProfile /></RequireRole>} />
                   <Route path="school/roles" element={<RequireRole roles={['school_admin']}><SchoolRoles /></RequireRole>} />
                   <Route path="school/import" element={<RequireRole roles={['school_admin']}><SchoolImportUsers /></RequireRole>} />

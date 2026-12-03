@@ -87,7 +87,7 @@ export class ExperimentEvidenceService {
       JOIN public.learning_classroom_members cm ON cm.classroom_id=(e.input_snapshot->>'classroomId')::uuid
         AND cm.user_id=e.learner_user_id AND cm.status='active' AND cm.classroom_role='student'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id
-        AND m.organization_id=cs.organization_id AND m.status='active'
+        AND m.organization_id=cs.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       WHERE a.id=${artifactId}::uuid AND e.id=${experimentId}::uuid AND e.learner_user_id=${user.vistaUserId}::uuid`;
     if (!row[0]) throw new NotFoundException("Experiment evidence was not found.");
     return this.download(row[0]);
@@ -106,7 +106,7 @@ export class ExperimentEvidenceService {
       JOIN public.learning_classroom_members cm ON cm.classroom_id=(e.input_snapshot->>'classroomId')::uuid
         AND cm.user_id=e.learner_user_id AND cm.status='active' AND cm.classroom_role='student'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id
-        AND m.organization_id=cs.organization_id AND m.status='active'
+        AND m.organization_id=cs.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       WHERE e.id=${experimentId}::uuid AND e.learner_user_id=${user.vistaUserId}::uuid ORDER BY a.created_at`;
     return Promise.all(rows.map(async (row) => {
       const available = await this.isAvailable(row);

@@ -51,41 +51,26 @@ test('entry points: Sign in leads to the sign-in page; there is no public self-r
   await expect(page).toHaveURL(/\/login/);
 });
 
-test('Desktop download area: verified Ubuntu amd64 DEB is downloadable, Windows/macOS Coming Soon, no AppImage', async ({ page }) => {
-  const DEB = 'https://github.com/leduc121/vista_lab/releases/download/v0.1.0/VISTA.Lab.Station-0.1.0-amd64.deb';
-  await page.goto('/#v2-download');
-  const section = page.locator('#v2-download');
-  await section.scrollIntoViewIfNeeded();
-  await expect(section.getByRole('heading', { name: 'Download VISTA Desktop' })).toBeVisible();
-  const tabs = section.getByRole('tablist', { name: 'Installation options' });
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
-  // Ubuntu: active direct download with version and size; Windows and macOS: two disabled "Coming Soon" buttons
-  const download = section.getByRole('link', { name: 'Download DEB' });
-  await expect(download).toHaveCount(1);
-  await expect(download).toHaveAttribute('href', DEB);
-  await expect(section).toContainText('v0.1.0');
-  await expect(section).toContainText('131,395,882 bytes');
-  await expect(section.getByRole('button', { name: 'Download unavailable' })).toHaveCount(0);
-  const soon = section.getByRole('button', { name: 'Coming Soon' });
-  await expect(soon).toHaveCount(2);
-  for (let index = 0; index < 2; index += 1) await expect(soon.nth(index)).toBeDisabled();
-  await expect(section).not.toContainText(/appimage(?! )/i);
-  // the only installer link on the page is that single verified DEB
+/**
+ * The Desktop download moved from a homepage chapter (#v2-download, public v0.1.0 DEB) to the dedicated /download page (commit 429be03). That page deliberately
+ * publishes NO installer link while the v0.1.1 candidate is not approved and hosted (`desktopRelease.artifactUrl === null`). This test asserts that honest state
+ * in a real browser: the candidate and its checksums are shown, no installer link is exposed, nothing claims Windows/macOS availability, no console errors.
+ */
+test('Desktop download page: candidate v0.1.1 with verified checksums, no public installer link, no unavailable platform presented as downloadable', async ({ page }) => {
+  const problems = await collect(page);
+  await page.goto('/download');
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  const body = page.locator('body');
+  await expect(body).toContainText('0.1.1');
+  await expect(body).toContainText('9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1');   // AppImage candidate checksum (src/data/desktop-release.ts)
+  await expect(body).toContainText('7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452');   // DEB candidate checksum
+  // no installer is linked anywhere on the page: nothing is public until the owner approves and hosts the release
   const links = await page.locator('a[href]').evaluateAll((nodes) => nodes.map((node) => (node as HTMLAnchorElement).href));
-  expect(links.filter((href) => /\.(exe|dmg|pkg|msi|deb|rpm|appimage|zip|tar\.gz)(\?|$)/i.test(href))).toEqual([DEB]);
-  // terminal installation, checksum and launch commands; Copy is enabled
-  await tabs.getByRole('tab', { name: /Command/i }).click();
-  const panel = section.getByRole('tabpanel');
-  await expect(panel).toContainText(`curl -fL "${DEB}" -o /tmp/vista-lab-station.deb`);
-  await expect(panel).toContainText('a5dbca4d54a28de1aae2f254b08484460efb3db6a3eeee7828d8dc24ea3ba8e4');
-  await expect(panel).toContainText('sudo apt install /tmp/vista-lab-station.deb');
-  await expect(panel).toContainText('gtk-launch vista-lab-station');
-  for (const copy of await section.getByRole('button', { name: /^Copy command/ }).all()) await expect(copy).toBeEnabled();
-  await tabs.getByRole('tab', { name: /Guide/i }).click();
-  await expect(section.getByRole('tabpanel')).toContainText(/Ubuntu/);
-  await tabs.getByRole('tab', { name: /Apps/i }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(1);
+  expect(links.filter((href) => /\.(exe|dmg|pkg|msi|deb|rpm|appimage|zip|tar\.gz)(\?|$)/i.test(href))).toEqual([]);
+  // unavailable platforms are never offered as a working download
+  await expect(page.getByRole('link', { name: /download.*(windows|macos|\.exe|\.dmg)/i })).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(problems).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {

@@ -87,3 +87,12 @@ describe('Teacher assignment draft UI contract', () => {
     expect(draftForDeliveryOption(undefined)).toEqual({ lessonId: '', challengeId: '', title: '', instructions: '' });
   });
 });
+
+describe('createDraftBody language', () => {
+  it('adds language python only for a Python assignment without a Blockly challenge', () => {
+    const base = { lessonId: 'l1', challengeId: '', title: ' T ', instructions: ' I ' };
+    expect(createDraftBody(base)).toEqual({ lessonId: 'l1', title: 'T', instructions: 'I' });
+    expect(createDraftBody({ ...base, language: 'python' })).toEqual({ lessonId: 'l1', title: 'T', instructions: 'I', language: 'python' });
+    expect(createDraftBody({ ...base, challengeId: 'c1', language: 'python' })).not.toHaveProperty('language');
+  });
+});
