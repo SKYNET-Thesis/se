@@ -337,7 +337,7 @@
       ],
       "sha256": {
         "20261203_r_device_provisioning": "8f776afb34200e120261058530957518f4a431132fc4e52afc8d1487f7f7aff2",
-        "20261203_v_python_lab_jobs": "3aa58762923514929470f47ea1d221e8e87860edc28a3151cb293cc3139d27c0"
+        "20261203_v_python_lab_jobs": "15a3a9efe7b68a44af290828813fe08a3984941f2515d217c1b4ac1e0669361c"
       },
       "excludedVersions": [
         "20261116_m_revoke_public_temp_privilege"

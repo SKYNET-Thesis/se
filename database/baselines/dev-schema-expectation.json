@@ -9,7 +9,7 @@
     "policies": 53,
     "rls_enabled": 54,
     "rls_forced": 0,
-    "sequences": 2,
+    "sequences": 1,
     "tables": 96,
     "triggers": 22,
     "types": 1,
@@ -36,5 +36,5 @@
     "20261203_v_python_lab_jobs"
   ],
   "note": "Schema fingerprint of a fresh PostgreSQL 17 bootstrap (baseline + manifest migrations) for a database owned by user vista_test. Regenerate with --verify-only --write-expectation after a reviewed manifest change.",
-  "schemaFingerprint": "25a8db525ee25606b609912172969887498026e05b44cc75ab9f8648955cb02e"
+  "schemaFingerprint": "f8fa6b7a7209f35309442f9ca77fb302050543bfd82162471ea05b5196813295"
 }

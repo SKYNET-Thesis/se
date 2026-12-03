@@ -26,10 +26,10 @@ from pathlib import Path
 
 try:
     from scripts import verify_production_release_d_i as base
-    from scripts.verify_production_release_n import CATALOG_SQL
+    from scripts.verify_production_release_n import CATALOG_SQL, expected_catalog
 except ModuleNotFoundError:  # executed as a script from the repository root
     import verify_production_release_d_i as base  # type: ignore
-    from verify_production_release_n import CATALOG_SQL  # type: ignore
+    from verify_production_release_n import CATALOG_SQL, expected_catalog  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ["20261128_t_rubric_level_descriptors", "20261128_u_staff_password_change_required"]
@@ -90,7 +90,7 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     check("ledger kept every earlier version and gained only T and U", set(pre["ledger"]) | set(VERSIONS) == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
 
     cat = base.query(url, CATALOG_SQL)
-    check("catalog counts unchanged (no table, policy, trigger or function added)", cat == scope["expectedCatalogAfter"] == scope["expectedCatalogBefore"], f"found {json.dumps(cat, sort_keys=True)}")
+    check("catalog counts unchanged by T and U (no table, policy, trigger or function added; later released scopes that are already applied are accounted for)", scope["expectedCatalogAfter"] == scope["expectedCatalogBefore"] and cat == expected_catalog(root, "T-U", by_version), f"found {json.dumps(cat, sort_keys=True)}")
 
     found = {(r["t"], r["c"]): r for r in base.query(url, """SELECT COALESCE(json_agg(json_build_object('t',table_name,'c',column_name,'d',data_type,'n',is_nullable,'def',column_default)),'[]'::json)::text
         FROM information_schema.columns WHERE table_schema='public' AND ((table_name='users' AND column_name IN ('password_change_required','password_changed_at','temporary_password_expires_at'))
