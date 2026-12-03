@@ -118,11 +118,16 @@ describeIntegration("FeedbackRepository PostgreSQL integration", () => {
     const started = new Promise<void>((resolve) => { repositoryStarted = resolve; });
     let processing: Promise<void> | undefined;
     try {
+      let lockHeld!: () => void;
+      const lockAcquired = new Promise<void>((resolve) => { lockHeld = resolve; });
       const lock = lockClient.$transaction(async (tx) => {
         await tx.$queryRaw(Prisma.sql`SELECT command_id FROM public.iot_command_lifecycles WHERE command_id=${command}::uuid FOR UPDATE`);
+        lockHeld();                                   // the row lock is REALLY held from here on
         await locked;
       }, { timeout: 15_000 });
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // Wait for the lock itself, not a fixed 30 ms: on a slow runner the lock transaction can start later than that, the repository then finishes at once, the worker clears its
+      // visibility timer without ever ticking, and the wait below timed out (the lock transaction then also outlived its 15 s timeout). `lock` in the race surfaces a failed start.
+      await Promise.race([lockAcquired, lock]);
       const blockedRepository = { process: async (value: unknown) => { repositoryStarted(); return repository().process(value); } };
       processing = new IotFeedbackWorker("queue", blockedRepository, sqs as never, console, 1, 1).once();
       // handle() schedules its visibility-extension timer before calling this repository port. The held row lock

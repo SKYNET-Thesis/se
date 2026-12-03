@@ -35,21 +35,25 @@ VERSION = "20261204_x_revoke_exposed_privileges"
 SCOPE = "X"
 FIXED_TABLES = sorted({"python_lab_jobs", "python_lab_job_events", *w.TABLES})          # exactly the seven tables the migration touches
 ALL_NINE = sorted(set(rv.TABLES) | set(w.TABLES))
-EXPOSED_SQL = "SELECT count(*) FROM information_schema.table_privileges WHERE table_schema='public' AND table_name = ANY(ARRAY[{names}]::text[]) AND grantee IN ('PUBLIC','anon','authenticated')"
+# Role-INDEPENDENT count of table privileges held by PUBLIC (grantee 0), anon or authenticated on the given tables. It reads pg_class.relacl, which every role sees identically.
+# NOT information_schema.table_privileges: that view only lists grants visible to the querying role, so the read-only preflight role saw 0 where the privileged apply role saw 98;
+# the preview is bound into the plan hash, the two hashes differed and the state-drift guard (correctly) refused the first X release (run 47155915839).
+EXPOSED_SQL = ("SELECT count(*) FROM pg_class c, LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee "
+               "WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND c.relname = ANY(ARRAY[{names}]::text[]) AND (a.grantee=0 OR r.rolname IN ('anon','authenticated'))")
 
 
 def _names(tables) -> str:
     return ",".join(f"'{t}'" for t in tables)
 
 
-def preview(url: str) -> dict:
-    """Counts only. `exposed_grants_on_the_seven_tables` is the number of PUBLIC/anon/authenticated privilege rows this scope will remove."""
+def preview(url: str, query=base.query) -> dict:
+    """Counts only; every value must be identical for the read-only and the privileged role (it is bound into the plan hash). `exposed_grants_on_the_seven_tables` is the number of PUBLIC/anon/authenticated privilege rows this scope will remove."""
     return {
-        "seven_tables_present": base.query(url, f"SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname = ANY(ARRAY[{_names(FIXED_TABLES)}]::text[]))::text"),
-        "exposed_grants_on_the_seven_tables": base.query(url, "SELECT (" + EXPOSED_SQL.format(names=_names(FIXED_TABLES)) + ")::text"),
-        "exposed_grants_on_robot_devices_and_challenges": base.query(url, "SELECT (" + EXPOSED_SQL.format(names=_names(rv.TABLES[:2])) + ")::text"),
-        "rows_in_the_nine_tables": base.query(url, "SELECT (" + " + ".join(f"(SELECT count(*) FROM public.{t})" for t in ALL_NINE) + ")::text"),
-        "runtime_role_present": base.query(url, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime')::text"),
+        "seven_tables_present": query(url, f"SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname = ANY(ARRAY[{_names(FIXED_TABLES)}]::text[]))::text"),
+        "exposed_grants_on_the_seven_tables": query(url, "SELECT (" + EXPOSED_SQL.format(names=_names(FIXED_TABLES)) + ")::text"),
+        "exposed_grants_on_robot_devices_and_challenges": query(url, "SELECT (" + EXPOSED_SQL.format(names=_names(rv.TABLES[:2])) + ")::text"),
+        "rows_in_the_nine_tables": query(url, "SELECT (" + " + ".join(f"(SELECT count(*) FROM public.{t})" for t in ALL_NINE) + ")::text"),
+        "runtime_role_present": query(url, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime')::text"),
     }
 
 
