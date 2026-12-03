@@ -152,7 +152,7 @@ export class LearningMediaService {
         AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active'
       LEFT JOIN public.learning_classroom_members cm ON cm.classroom_id=cl.id AND cm.user_id=${user.vistaUserId}::uuid
         AND cm.classroom_role='student' AND cm.status='active'
-      LEFT JOIN public.memberships membership ON membership.id=cm.membership_id AND membership.organization_id=cl.organization_id AND membership.status='active'
+      LEFT JOIN public.memberships membership ON membership.id=cm.membership_id AND membership.organization_id=cl.organization_id AND membership.status='active' AND membership.starts_at <= now() AND (membership.ends_at IS NULL OR membership.ends_at > now())
       WHERE a.id=${activityId}::uuid
         AND ((a.type='video' AND m.mime_type LIKE 'video/%' AND a.content->>'videoMediaId'=m.id::text)
           OR (a.type='reading' AND m.mime_type NOT LIKE 'video/%' AND (COALESCE(a.content->'mediaIds','[]'::jsonb) ? m.id::text

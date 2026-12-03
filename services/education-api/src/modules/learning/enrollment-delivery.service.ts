@@ -56,7 +56,7 @@ export class EnrollmentDeliveryService {
         JOIN public.memberships m ON m.id=cm.membership_id
         WHERE cm.classroom_id=${classroomId}::uuid
           AND cm.classroom_role='student' AND cm.status='active'
-          AND c.status='active' AND m.status='active' AND m.organization_id=c.organization_id
+          AND c.status='active' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
       ), enrolled AS (
         INSERT INTO public.learning_enrollments(course_id, learner_user_id, offering_id, classroom_id, status, enrolled_at)
         SELECT ${course[0].course_id}::uuid, s.user_id, c.offering_id, c.id, 'active', now()

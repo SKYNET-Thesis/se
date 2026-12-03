@@ -83,7 +83,7 @@ export class QuizResultService {
         JOIN public.learning_course_offerings off ON e.offering_id=off.id AND off.course_id=c.id AND off.status='active'
         JOIN public.learning_classrooms classroom ON e.classroom_id=classroom.id AND classroom.offering_id=off.id AND classroom.status='active'
         JOIN public.learning_classroom_members cm ON cm.classroom_id=classroom.id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active'
-        JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id AND m.organization_id=classroom.organization_id AND m.status='active'
+        JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id AND m.organization_id=classroom.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
         WHERE e.course_id=c.id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')
       ORDER BY o.id, s.ordinal NULLS LAST, ac.ordinal NULLS LAST`;
     for (const r of rows) {
