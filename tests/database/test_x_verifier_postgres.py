@@ -102,6 +102,27 @@ class XVerifierOnBootstrappedDatabaseTests(unittest.TestCase):
         self.assertEqual(str(p["seven_tables_present"]), "7")
         self.assertNotIn("@", json.dumps(p))
 
+    def test_the_plan_input_is_identical_for_the_read_only_and_the_privileged_role_and_still_counts_the_exposure(self):
+        """Regression for the first X release (run 47155915839): the preview is bound into the plan hash and is computed by the READ-ONLY role in preflight and by the PRIVILEGED role at apply
+        time. information_schema.table_privileges is role-dependent (limited role saw 0, privileged role 98), so the hashes differed and the drift guard refused. The count must not depend on the role."""
+        for role in ("anon", "authenticated"):
+            self.psql(f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{role}') THEN CREATE ROLE {role} NOLOGIN; END IF; END $$")
+        self.psql("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='ro_probe') THEN CREATE ROLE ro_probe NOLOGIN; END IF; END $$")
+        self.psql("GRANT USAGE ON SCHEMA public TO ro_probe"); self.psql("GRANT SELECT ON ALL TABLES IN SCHEMA public TO ro_probe")
+        as_limited_role = lambda url, sql: xv.base.query(url, "SET ROLE ro_probe; " + sql)
+        try:
+            self.assertEqual(str(xv.preview(URL)["exposed_grants_on_the_seven_tables"]), "0")                  # corrected schema: nothing exposed
+            for table in SEVEN:
+                self.psql(f"GRANT ALL ON public.{table} TO anon, authenticated")
+            privileged, limited = xv.preview(URL), xv.preview(URL, query=as_limited_role)
+            self.assertEqual(privileged, limited)                                                               # identical => identical plan hash for both roles
+            self.assertGreater(int(privileged["exposed_grants_on_the_seven_tables"]), 0)                       # and it really sees the exposure
+            self.assertEqual(str(privileged["exposed_grants_on_robot_devices_and_challenges"]), "0")
+        finally:
+            for table in SEVEN:
+                self.psql(f"REVOKE ALL ON public.{table} FROM anon, authenticated", check=False)
+        self.assertEqual(str(xv.preview(URL)["exposed_grants_on_the_seven_tables"]), "0")
+
     def test_the_release_never_writes(self):
         before = xv.snapshot(URL)
         self.assertEqual(self.failed(self.pre()), [])
