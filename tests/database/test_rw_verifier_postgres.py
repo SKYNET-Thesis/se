@@ -101,7 +101,7 @@ class RwVerifierOnBootstrappedDatabaseTests(unittest.TestCase):
         p = rw.preview(URL)
         impact = p["membership_impact_of_the_api_change"]
         self.assertEqual(set(impact), {"active_memberships", "active_but_expired", "active_but_not_started", "affected_by_role", "affected_organizations", "non_active_memberships_by_status"})
-        self.assertEqual(set(p["w"]), {"tables_already_present", "r_v_applied", "runtime_role_present", "devices", "classrooms"})
+        self.assertIn("all_nine_tables_already_present", p); self.assertIn("classrooms", p)
         self.assertNotIn("@", json.dumps(p))                                                                       # no e-mail / identifier leaks into the plan
 
     def test_extra_grant_disabled_rls_and_dropped_constraints_are_detected_and_reverted(self):

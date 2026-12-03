@@ -38,9 +38,11 @@ SCOPE = "R-W"
 
 
 def preview(url: str) -> dict:
-    """What the release will meet: counts only, no identifiers, no content (R and V from rv, W from w, plus the membership impact)."""
-    out = rv.preview(url)
-    out["w"] = w.preview(url)
+    """What the release will meet: counts only, no identifiers, no content. Runs BEFORE R exists, so it may only read tables that exist today (never robot_devices)."""
+    out = rv.preview(url)                     # robots, organizations, school_admin role, runtime role, R/V tables already present, membership impact
+    names = ",".join(f"'{t}'" for t in sorted(set(rv.TABLES) | set(w.TABLES)))
+    out["all_nine_tables_already_present"] = base.query(url, f"SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname = ANY(ARRAY[{names}]::text[]))::text")
+    out["classrooms"] = base.query(url, "SELECT (SELECT count(*) FROM public.learning_classrooms)::text")
     return out
 
 
