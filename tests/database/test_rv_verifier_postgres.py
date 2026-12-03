@@ -15,6 +15,7 @@ URL = os.environ.get("VISTA_BOOTSTRAP_VERIFY_DATABASE_URL")
 R_SQL = ROOT / "database/migrations/20261203_r_device_provisioning.sql"
 V_SQL = ROOT / "database/migrations/20261203_v_python_lab_jobs.sql"
 ROLLBACK = """
+DROP TABLE IF EXISTS public.device_support_events, public.device_support_requests, public.device_warranty_records, public.learning_help_messages, public.learning_help_questions;  -- scope W depends on robot_devices
 DROP TABLE IF EXISTS public.python_lab_job_events;
 DROP TABLE IF EXISTS public.python_lab_jobs;
 DROP TABLE IF EXISTS public.device_enrollment_challenges;
@@ -41,7 +42,7 @@ class StaticTests(unittest.TestCase):
         self.assertEqual(s["verifier"], "rv")
         self.assertIn("R-V", (ROOT / ".github/workflows/production-database-release.yml").read_text())
         self.assertIn("verify_production_release_rv", (ROOT / "scripts/production_db_release.py").read_text())
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-2:], s["versions"])
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-3:-1], s["versions"])
         for name in ("20261120_r_device_provisioning.sql", "20261203_v_python_lab_jobs.sql", "20261203_r_device_provisioning.sql"):
             self.assertFalse((ROOT / "database/staged-migrations" / name).exists())                            # promoted, not duplicated
 

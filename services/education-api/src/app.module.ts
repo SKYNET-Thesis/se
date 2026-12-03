@@ -10,6 +10,7 @@ import { MetadataModule } from "./modules/metadata/metadata.module";
 import { EducationAdminModule } from "./modules/education-admin/education-admin.module";
 import { DevicesModule } from "./modules/devices/devices.module";
 import { PythonLabModule } from "./modules/python-lab/python-lab.module";
+import { SupportModule } from "./modules/support/support.module";
 import { validateProductionConfig } from "./config/production-config";
 
 @Module({
@@ -25,6 +26,7 @@ import { validateProductionConfig } from "./config/production-config";
     EducationAdminModule,
     DevicesModule,
     PythonLabModule,
+    SupportModule,
   ],
 })
 export class AppModule {}

@@ -357,6 +357,54 @@
         "functions": 15
       },
       "verifier": "rv"
+    },
+    "W": {
+      "description": "Migration W: technical support for devices (device_support_requests, append-only device_support_events, device_warranty_records; warranty is UNKNOWN unless an operator records a verified row) and Student 'Ask instructor' (learning_help_questions, append-only learning_help_messages). Five new tables, RLS + one backend policy each, runtime SELECT/INSERT/UPDATE (events/messages SELECT/INSERT only). No existing object is changed.",
+      "productionStatus": "PROPOSED, NOT APPROVED: independent of R-V (needs R and V applied first). Needs its own production-database-apply reviewer approval and a verified backup. Order: apply W FIRST, then deploy the API that contains the support module. No new permission and no new environment variable.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required",
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs"
+      ],
+      "versions": [
+        "20261204_w_support_and_learning_questions"
+      ],
+      "sha256": {
+        "20261204_w_support_and_learning_questions": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 96,
+        "rls_enabled": 54,
+        "policies": 53,
+        "triggers": 22,
+        "functions": 15
+      },
+      "expectedCatalogAfter": {
+        "tables": 101,
+        "rls_enabled": 59,
+        "policies": 58,
+        "triggers": 22,
+        "functions": 15
+      },
+      "verifier": "w"
     }
   }
 }

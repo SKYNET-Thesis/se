@@ -25,10 +25,10 @@ from pathlib import Path
 
 try:
     from scripts import verify_production_release_d_i as base
-    from scripts.verify_production_release_n import CATALOG_SQL
+    from scripts.verify_production_release_n import CATALOG_SQL, expected_catalog
 except ModuleNotFoundError:  # executed as a script from the repository root
     import verify_production_release_d_i as base  # type: ignore
-    from verify_production_release_n import CATALOG_SQL  # type: ignore
+    from verify_production_release_n import CATALOG_SQL, expected_catalog  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs"]
@@ -96,7 +96,7 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     check("ledger kept every earlier version and gained only R and V", set(pre["ledger"]) | set(VERSIONS) == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
 
     cat = base.query(url, CATALOG_SQL)
-    check("catalog counts equal the pinned expectation (+4 tables, +4 RLS, +4 policies; no trigger or function)", cat == scope["expectedCatalogAfter"], f"found {json.dumps(cat, sort_keys=True)}")
+    check("catalog counts equal the pinned expectation (+4 tables, +4 RLS, +4 policies; no trigger or function; later released scopes that are already applied are accounted for)", cat == expected_catalog(root, "R-V", by_version), f"found {json.dumps(cat, sort_keys=True)}")
 
     tables = {r["t"]: r for r in base.query(url, """SELECT COALESCE(json_agg(json_build_object('t',c.relname,'rls',c.relrowsecurity,'rows',(xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', c.relname), false, true, '')))[1]::text::int)),'[]'::json)::text
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN ('robot_devices','device_enrollment_challenges','python_lab_jobs','python_lab_job_events')""")}
