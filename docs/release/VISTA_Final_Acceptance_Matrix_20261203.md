@@ -90,3 +90,8 @@ Evidence: `VISTA_Production_Evidence_20261204.md`. Known-good Production commit 
 | Release process | YES | n/a | n/a | — | — |
 
 **Status words:** Software Complete **YES** · Production Deployed **YES** · Production Accepted **NO** · Physical Accepted **NO** · Desktop Onboarding Accepted **NO** · Project Completed **NO**.
+
+## Update 2026-12-04 (acceptance execution)
+* **Production E2E (E0–E8): NOT RUN on Production** — no approved Production test accounts exist yet. The acceptance harness `scripts/production_acceptance/run_production_e2e.py` is ready (guards unit-tested 7/7) and was **rehearsed against the real local stack: E0–E7 19 PASS, 0 FAIL**, report secret-free (local rehearsal only — not Production evidence). Preparation and run steps: `docs/guides/PRODUCTION_ACCEPTANCE_PREPARATION_20261204.md`; Edge: `EDGE_PRODUCTION_ENROLLMENT_20261204.md`.
+* **Desktop:** see `VISTA_Desktop_Release_Readiness_20261204.md` (PRs #13–#16 green on 3 OS, unmerged; release workflow hard-coded to 0.1.0 needs a small fix; not released).
+* Status words unchanged: Software Complete YES · Production Deployed YES · **Production Accepted NO** · **Desktop Released NO** · Physical Accepted NO · **Academic Accepted NO** (curriculum assignments/rubrics/labs/banks remain `PENDING_ACADEMIC_DECISION`; Warranty policy DRAFT) · Project Completed NO.

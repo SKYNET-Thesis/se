@@ -6,6 +6,9 @@
 * Use only the **test school** and accounts you approve. Prefix every record with `ACCEPT-20261204`. Do not touch real users' data. Cancel/close what you create (jobs expire after 1 h; close the support ticket; resolve the question; revoke the acceptance device afterwards if not kept).
 * Nothing here controls a robot. Physical mode is refused by design.
 
+## Preparation and harness (updated 2026-12-04)
+Test-school preparation, the credentials file and the run commands are in `docs/guides/PRODUCTION_ACCEPTANCE_PREPARATION_20261204.md`. The harness `scripts/production_acceptance/run_production_e2e.py` was rehearsed against the real local stack (E0–E7: 19 PASS, 0 FAIL, report secret-free; local SHA row BLOCKED by design) — **local rehearsal evidence only, not Production evidence**.
+
 ## How I can run it for you without seeing any password
 Create a file **only on your machine**, mode 600, e.g. `~/.vista-prod-e2e/accounts.json` with `{"student":{"email":"…","password":"…"},"instructor":{…},"schoolAdmin":{…},"systemAdmin":{…},"otherSchoolAdmin":{…},"otherSchoolStudent":{…}}` for TEST accounts, and tell me the file path and the test school name. I would read it locally, sign in through the Production Supabase password grant, run these flows through the Production API, print PASS/FAIL per flow (never the credentials or tokens) and clean up what it created. Alternatively run the flows by hand in a browser and fill the sheet.
 
