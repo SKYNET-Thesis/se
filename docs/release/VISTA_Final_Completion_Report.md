@@ -7,7 +7,7 @@ Phạm vi: phần mềm không cần robot. **Phần cứng không kết nối; 
 | Component | Implemented | Tests | CI | Local E2E | Production | Accepted |
 |---|---|---|---|---|---|---|
 | Python Lab (editor + trang học sinh + view giảng viên) | ✔ | vitest 921; Playwright 2/2 (trình duyệt + API + DB + Edge thật, engine mujoco) | #316: đang chạy lại cho commit mới nhất (commit trước đó xanh) | ✔ | ✘ | ✘ (chờ owner) |
-| Backend Jobs | ✔ (module `python-lab`, migration V *staged*) | jest 1553; DB thật 283 | như trên | 39/39 | ✘ | ✘ |
+| Backend Jobs | ✔ (module `python-lab`, migration V *staged*) | jest 1553; DB thật 282 | như trên | 39/39 | ✘ | ✘ |
 | Edge Agent | ✔ | 34 unit | như trên | ✔ gồm SIGKILL, API outage, 2 agent song song | ✘ | ✘ |
 | Sandbox | ✔ bubblewrap | 14 test cách ly | như trên | ✔ | ✘ | ✘ |
 | MuJoCo | ✔ engine thật (URDF SO-101, servo, va chạm tự thân, chuỗi hash trạng thái) | 9 test mô hình thật | như trên | 39/39 với `engine=mujoco` | ✘ | ✘ |

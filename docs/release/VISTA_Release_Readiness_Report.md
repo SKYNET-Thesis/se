@@ -6,7 +6,7 @@
 
 | Hạng mục | Ready | Approved | Deployed | Prod accepted | Ghi chú |
 |---|---|---|---|---|---|
-| M9/M9b: cửa sổ hiệu lực membership (code API) | ✔ (jest 1553, DB thật 283) | ✘ | ✘ | ✘ | **Đổi hành vi Production**: thành viên hết hạn/chưa bắt đầu sẽ mất quyền. Xem §3. |
+| M9/M9b: cửa sổ hiệu lực membership (code API) | ✔ (jest 1553, DB thật 282) | ✘ | ✘ | ✘ | **Đổi hành vi Production**: thành viên hết hạn/chưa bắt đầu sẽ mất quyền. Xem §3. |
 | Migration R (device provisioning) | staged | ✘ | ✘ | ✘ | Chưa trong manifest; đã chạy ở môi trường test CI. |
 | Migration V (python_lab_jobs) | staged | ✘ | ✘ | ✘ | Phụ thuộc R. Chưa có release scope. |
 | Python Lab + Edge | ✔ draft PR #316 | ✘ | ✘ | ✘ | Chỉ mô phỏng. |
