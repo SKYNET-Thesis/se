@@ -1,0 +1,46 @@
+# Production release Go/No-Go — updated 2026-12-04 (scope `R-W`)
+
+## DECISION
+**GO to Step 1 (merge) the moment CI is green on the final Education head. NO-GO for Step 5 (DB apply) until the owner-supplied gates below are evidenced — each is checked at its own step. Nothing has been merged, migrated or deployed.**
+
+The P0 of the earlier NO-GO (R-V and W could not be planned from one manifest) is **fixed** with the owner-chosen combined scope `R-W`:
+* The real release tool, run on a disposable database at the T-U state: `plan --scope R-W` → `ready`, pending **exactly** `[R, V, W]`; `snapshot`; `apply` in one transaction, built-in postflight **105 passed / 0 failed**; ledger R, V, W `executed`; second `plan` → `nothing_to_do`; `compat` → `compatible`, and **blocked** (listing exactly R, V, W) while they are unapplied. Evidence: `docs/operations/evidence/rw_rehearsal_20261204_evidence.json`, runbook `docs/operations/PRODUCTION_DB_RELEASE_RW.md`.
+* The earlier `psql exit 2` was a **configuration** cause (the runner defaults to `sslmode=require`; the local PostgreSQL has no SSL), not a tool fault. Running the real tool also found and fixed one real bug (the combined preview read `robot_devices` before R existed).
+* The backup-evidence file used in the rehearsal is a **test stand-in** for the evidence format, not a backup.
+
+## Evidence (as of the final heads)
+| # | Item | State |
+|---|---|---|
+| 1 | CI, Education PR #316 HEAD `9ef4d4d` | api/web/docker/database-safety/fresh-bootstrap/validate-inventory were **still running** when read; `runtime`, `syntax`, `database-safety`, validate-inventory, Edge CI, AI CI, Runtime Integration CI, Database Migration Safety green. Previous heads went green after fixing three real test-coupling gaps CI had caught. **Step 1 waits for all required checks green on the final head.** One run of `fresh-bootstrap` on an earlier head failed on `iot-feedback.repository.int.spec.ts` (an unrelated integration test, retry-timing) and passed on the same SHA in the parallel run — noted as flaky, not mine. |
+| 2 | Desktop PR #16 (`leduc121/vista_lab`) HEAD `ade9ae9` | Ubuntu + Windows native jobs pass; the macOS job failed with "job was not acquired by Runner" (GitHub capacity) and was **re-run**; its result must be read before the Desktop PR is considered green. Desktop PRs are **not** part of the web/DB release and are not merged by me. A real defect was found and fixed on this branch: `main.js` (from the earlier guard commit) did not parse, so the app could not start. |
+| 3 | Draft / merged | #316 is **draft, open, unmerged**. |
+| 4 | develop → main | `develop` (`47eed87`) is an ancestor of `main` (`65da562`; main-only commits are merge commits). Flow: #316 → `develop`, then PR `develop` → `main` (required checks on main: api, web, docker, database-safety, validate-inventory; no required reviewers). |
+| 5 | Order | D…U (applied) → R → V → W in **one** scope `R-W`. |
+| 6 | Workflow YAML (read) | `Production Database Release`: `workflow_dispatch`, runs only on `main`; inputs **`scope`** (choice: D-I, J, K-L, N, O-Q, S, T-U, **R-W**), **`backup_mode`** (choice: managed, logical; default managed), **`expected_main_sha`** (required, full 40-char SHA = current head of `main`, from a merged PR). Jobs: `preflight` (env `production-database-preflight`, no reviewers) → `backup` → `apply` (env `production-database-apply`, reviewer **leduc121**) → `resume-deployment` (dispatches `Education CI` action=deploy on main → `schema-gate` → `aws-demo` reviewer **leduc121**). |
+| 7 | Can it start applying without a verified backup? | **No.** `apply` needs `[preflight, backup]`; with `logical` the `backup` job must complete the dump, the restore test on a disposable PostgreSQL 17 and the encrypted upload, and the `apply` job then re-verifies that evidence (bindings, freshness, restore test, checksum, encryption) in a step that runs **before** the apply step; any failure stops the run. |
+| 8 | `backup_mode` | `logical` — used by the last successful release (T-U, 2026-11-28; the `backup` job's dump/restore-test/upload steps all ran and passed). Suitable again; `managed` only if the owner confirms a plan with managed backup/PITR. **No fresh backup evidence exists until the run produces it.** Recovery: `docs/operations/production-db-logical-backup.md` (restore from the encrypted dump; `apply` is a single transaction, so a failed apply rolls back). |
+| 9 | Membership impact | Last result on file (59 valid, 0 expired, 0 not-started) is **stale** → owner re-runs `docs/operations/membership_window_impact.single_query.sql` right before Step 5 and again before Step 9 and pastes the JSON. |
+| 10 | Schema gate | blocks API/Web deploy while the Production ledger lacks R, V or W (proven locally). `AWS_DEPLOY_ENABLED=true`, so a push to `main` triggers Auto Deploy → deploy dispatch → **stops at `schema-gate`** (correct; do not approve `aws-demo` while it is red). |
+| 11 | Secrets/config | `DEVICE_TOKEN_SECRET`: owner decided **not to rotate** → **`OWNER_ACCEPTED_RISK`**; I make no claim it is safe or rotated, did not read or change it. Required **presence** (not values), owner confirms: `DEVICE_PROVISIONING_ENABLED=true` and a `DEVICE_TOKEN_SECRET` of ≥ 32 characters in the Production secret (without them device routes return 503). No workflow or script requires rotation, so this does not force NO-GO. |
+| 12 | Previously failing web checks | **Both resolved with evidence, not accepted:** `platform-system-admin` — the shared helper called `POST /__test/users`, a route the local IdP stand-in never implemented (identical on `origin/develop` and `origin/main`; test-infrastructure drift, no auth defect); the route is now implemented and the spec passes 5/5 with its tenant-isolation and suspension assertions unchanged. `website-public-smoke` — the homepage chapter `#v2-download` was intentionally moved to `/download` by commit `429be03`; the old test asserted a public v0.1.0 DEB link that the product no longer publishes; replaced by a test of the real page (v0.1.1 candidate, checksums shown, **no installer link exposed**, no console errors); 6/6. |
+| 13 | P0 / unapproved security exception | None open. The only exception is the owner-accepted `DEVICE_TOKEN_SECRET` risk. |
+
+## Exact GitHub steps — one at a time; I wait for your result after each
+**Step 1 — merge #316 → develop** (after all required checks are green on `9ef4d4d` or its successor). Repo `SKYNET-Thesis/se` → PR #316 → *Ready for review* → **Merge**. *Expect:* merged. *If a check is red:* stop, send me the check name.
+
+**Step 2 — merge develop → main.** New PR base `main` ← `develop`; required checks `api, web, docker, database-safety, validate-inventory` green → **Merge**. Copy the full **40-character SHA** of the new `main` head. *Expect:* `Education CI` push run succeeds; `Auto Deploy` may dispatch a deploy that **stops at `schema-gate`** — do **not** approve `aws-demo`.
+
+**Step 3 — owner gates before any Production change:** (a) run the membership SQL and send me the JSON; (b) confirm the two secret settings exist (presence only); (c) confirm `backup_mode=logical`.
+
+**Step 4 — start the DB release.** Actions → **Production Database Release** → *Run workflow* → **Use workflow from: Branch `main`** → `scope` = **`R-W`** · `backup_mode` = **`logical`** · `expected_main_sha` = the SHA from Step 2 → *Run*. *Expect:* `preflight` green with plan `status: ready` and pending versions exactly `20261203_r_device_provisioning`, `20261203_v_python_lab_jobs`, `20261204_w_support_and_learning_questions`; `backup` green (logical dump, restore test, encrypted upload, hashes-only summary). *If `preflight` is red:* nothing changed — send me the error. *If `backup` is red:* nothing changed; do not switch to a weaker mode.
+
+**Step 5 — approve `apply`.** The run waits in environment `production-database-apply` (reviewer leduc121): read the plan hash and the three pending versions, then approve. *Expect:* `apply` green with the verifier printing **all checks PASS (105 on the rehearsal; the same count is expected)** and `resume-deployment` dispatching the deploy. *If it fails:* single transaction → rolled back; do not re-run until I confirm the cause.
+
+**Step 6 — re-run the membership SQL** and send me the JSON.
+
+**Step 7 — deploy.** The dispatched `Education CI` (action=deploy) must pass `schema-gate` (green) and then waits for `aws-demo` (reviewer leduc121) for `deploy-api` and `deploy-web`: approve only when `schema-gate` is green. *Expect:* health OK; deployed SHA = `main`.
+
+**Step 8 — Edge enrollment (Production), Step 9 — Production E2E:** School Admin adds a device on `/school/devices` → `vista-edge enroll --api <API> --code <code>` → `vista-edge restart` → `vista-edge status`; then the E2E list in `VISTA_Release_Approval_Table.md` plus Technical Support and Ask-instructor scenarios, with owner-approved test data. Production Accepted only when they pass.
+
+## Honest remaining items (not blockers for Step 1)
+Desktop onboarding is implemented and unit-tested in isolation but **not** installed on a second clean computer; **Physical Accepted is not recorded** (owner-reported, evidence incomplete — see the physical report); Desktop session refresh on real Electron/Supabase is blocked on your interactive login.

@@ -51,7 +51,8 @@ describe('EnrollmentDeliveryService', () => {
     expect(enrollment).toContain("WHEN public.learning_enrollments.status='completed' THEN 'completed' ELSE 'active'");
     expect(enrollment).toContain('ON CONFLICT (learner_user_id, lesson_id) DO NOTHING');
     expect(enrollment).toContain('ORDER BY s.user_id, l.id'); // stable insert order avoids cross-classroom deadlocks on shared progress rows
-    expect(enrollment).toContain("m.status='active' AND m.organization_id=c.organization_id");
+    // M9b: a membership counts only inside its validity window, so enrolment never follows an expired/future/revoked membership.
+    expect(enrollment).toContain("m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id");
     expect(enrollment).toContain("cm.classroom_role='student' AND cm.status='active'");
   });
 

@@ -36,7 +36,7 @@ export class CourseDiscoveryService {
       JOIN public.learning_course_offerings o ON o.id=cl.offering_id AND o.status='active'
       JOIN public.learning_courses c ON c.id=o.course_id AND c.status='published'
       JOIN public.organizations org ON org.id=cl.organization_id AND org.status='active'
-      JOIN public.memberships ms ON ms.organization_id=cl.organization_id AND ms.user_id=${user.vistaUserId}::uuid AND ms.status='active'
+      JOIN public.memberships ms ON ms.organization_id=cl.organization_id AND ms.user_id=${user.vistaUserId}::uuid AND ms.status='active' AND ms.starts_at <= now() AND (ms.ends_at IS NULL OR ms.ends_at > now())
       JOIN public.roles r ON r.id=ms.role_id AND r.code='student'
       LEFT JOIN public.learning_levels lv ON lv.id=c.level_id
       WHERE cl.status='active' AND cl.self_enrollment_open

@@ -138,10 +138,11 @@ export class SupabaseAuthGuard implements CanActivate {
         WHERE usr.user_id = ${user.id}::uuid
       `,
       this.prisma.$queryRaw<MembershipPermissionRow[]>`
+        -- A membership counts only inside its validity window [starts_at, ends_at): an expired or not-yet-started membership is reported as 'suspended' (fail closed).
         SELECT
           m.id AS membership_id,
           m.organization_id,
-          CASE WHEN o.status = 'active' THEN m.status ELSE 'suspended' END AS status,
+          CASE WHEN o.status = 'active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) THEN m.status ELSE 'suspended' END AS status,
           r.code AS role_code,
           p.code AS permission_code
         FROM public.memberships m

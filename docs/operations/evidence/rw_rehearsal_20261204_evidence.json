@@ -1,0 +1,16 @@
+{
+  "applied": [
+    "20261203_r_device_provisioning",
+    "20261203_v_python_lab_jobs",
+    "20261204_w_support_and_learning_questions"
+  ],
+  "approvalReference": "rehearsal-local",
+  "endedAt": "2026-12-03T14:37:46.522132+00:00",
+  "operator": "rehearsal",
+  "planHash": "e5c6bbcf8386f9ed3b6c855140874891b6bd8a12d2c1f2afca7a80b4b0686936",
+  "postflight": {
+    "failed": [],
+    "passed": 105
+  },
+  "startedAt": "2026-12-03T14:37:45.455069+00:00"
+}

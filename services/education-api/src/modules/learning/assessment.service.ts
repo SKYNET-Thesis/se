@@ -116,7 +116,7 @@ export class AssessmentService {
       FROM public.learning_submissions s JOIN public.learning_assignment_attempts a ON (a.id=s.attempt_id OR (s.attempt_id IS NULL AND a.program_id=s.program_id AND a.learner_user_id=s.learner_user_id))
       JOIN public.learning_classroom_assignments ca ON ca.id=a.classroom_assignment_id AND ca.assignment_id=s.assignment_id
       JOIN public.learning_classroom_members cm ON cm.classroom_id=ca.classroom_id AND cm.user_id=s.learner_user_id AND cm.classroom_role='student' AND cm.status='active'
-      JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active'
+      JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.learning_classrooms c ON c.id=ca.classroom_id AND c.organization_id=m.organization_id
       WHERE s.learner_user_id=${user.vistaUserId}::uuid AND s.status<>'draft' ORDER BY s.submitted_at DESC NULLS LAST`;
   }

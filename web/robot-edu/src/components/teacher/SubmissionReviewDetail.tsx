@@ -138,6 +138,14 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
                 <Meta plain label="Validation" value={validationSummary(item.program_version.validationResult)} />
                 <Meta plain label="Change note" value={item.program_version.changeSummary?.trim() || '—'} />
               </dl>
+              {(item.program_version.workspaceJson as { language?: string } | null)?.language === 'python' ? (
+                <div data-testid="python-submission">
+                  <p className="mb-2 text-[13px] text-ink-muted">Python program, run in <strong>simulation only</strong> on an Edge device in a sandbox (no robot was moved). Nothing is graded automatically.</p>
+                  <pre className="max-h-80 overflow-auto rounded-md border border-line bg-sunken p-3 text-xs" data-testid="python-source">{String((item.program_version.workspaceJson as { source?: string }).source ?? '')}</pre>
+                  <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Simulated robot plan ({(item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps?.length ?? 0} commands)</h4>
+                  <ol className="max-h-48 list-decimal overflow-auto pl-5 text-xs">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
+                </div>
+              ) : (<>
               <div className="relative h-96 overflow-hidden rounded-md border border-line" data-testid="readonly-blockly">
                 <Suspense fallback={<p className="p-4 text-sm text-ink-muted">Loading workspace…</p>}>
                   <BlocklyCanvas key={item.program_version.id} initialState={item.program_version.workspaceJson} readOnly onLoadError={setWorkspaceError} onReady={(workspace) => { const fit = workspace as unknown as { zoomToFit?: () => void }; window.setTimeout(() => fit.zoomToFit?.(), 0); }} />
@@ -146,6 +154,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
               {workspaceError && <p role="status" className="mt-2 text-xs text-warn">The block workspace could not be drawn ({workspaceError}). The program steps below are the authoritative content.</p>}
               <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Program steps</h4>
               <ProgramSteps robotProgram={item.program_version.robotProgram} />
+              </>)}
             </>
           ) : <p className="text-sm text-ink-muted">No ProgramVersion was recorded for this submission.</p>}
         </Card>

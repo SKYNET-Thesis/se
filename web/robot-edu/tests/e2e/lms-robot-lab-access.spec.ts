@@ -31,6 +31,9 @@ test('Robot Lab: an allocated classroom student sees the Lab, a user of another 
   const student = await session(page, fixture.users.student.authUserId);
   const outsider = await session(page, fixture.users.otherSchoolAdmin.authUserId);
 
+  // Test isolation: earlier specs of the same run may already have allocated this robot to this classroom (the allocation survives them).
+  // This spec's precondition is "the robot is allocated to the classroom exactly now": clear any leftover allocation first, never rely on run order.
+  await page.request.delete(`${apiBase}/education-admin/classrooms/${fixture.classroomId}/robot-allocations/${fixture.allocatedRobotId}`, { headers: bearer(admin.access_token) });
   const allocated = await page.request.put(`${apiBase}/education-admin/classrooms/${fixture.classroomId}/robot-allocation`, {
     headers: bearer(admin.access_token), data: { robotId: fixture.allocatedRobotId },
   });
@@ -68,4 +71,13 @@ test('Robot Lab: an allocated classroom student sees the Lab, a user of another 
   await expect(page.getByRole('heading', { name: 'Robot Lab' })).toBeVisible();
   await expect(page.getByText(robot!.name)).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
+});
+
+// ... and leave no allocation behind for the specs that run after this one.
+test.afterAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  try {
+    const admin = await session(page, fixture.users.schoolAdmin.authUserId);
+    await page.request.delete(`${apiBase}/education-admin/classrooms/${fixture.classroomId}/robot-allocations/${fixture.allocatedRobotId}`, { headers: bearer(admin.access_token) });
+  } finally { await page.close(); }
 });

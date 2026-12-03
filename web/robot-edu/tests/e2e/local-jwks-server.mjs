@@ -99,6 +99,16 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify(mint(sub, ttl)));
     return;
   }
+  // test-only fixture identity creation used by helpers/academic.ts `createLocalAuthIdentity` (the route was missing, so specs that create a fresh identity failed with 404)
+  if (url.pathname === '/__test/users' && req.method === 'POST') {
+    readBody((b) => {
+      const id = String(b.id ?? '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) { res.writeHead(400); res.end(JSON.stringify({ error: 'id UUID is required' })); return; }
+      const email = b.email ? String(b.email).toLowerCase() : undefined;
+      if (email) emailsBySub.set(id, email);
+      res.end(JSON.stringify({ id, ...(email ? { email } : {}), ...(b.phone ? { phone: String(b.phone) } : {}) }));
+    }); return;
+  }
   if (url.pathname === '/__test/invites' && req.method === 'GET') { res.end(JSON.stringify({ count: inviteCalls.get(String(url.searchParams.get('email') ?? '').toLowerCase()) ?? 0 })); return; }
   if (url.pathname === '/auth/v1/invite' && req.method === 'POST') {
     readBody((b) => {

@@ -568,7 +568,7 @@ export class PhysicalExecutionService {
       SELECT e.id FROM public.learning_experiments e
       JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.memberships m ON m.id=cs.membership_id AND m.organization_id=cs.organization_id
-        AND m.user_id=${user.vistaUserId}::uuid AND m.status='active'
+        AND m.user_id=${user.vistaUserId}::uuid AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.learning_classroom_members cm ON cm.membership_id=m.id
         AND cm.classroom_id=(e.input_snapshot->>'classroomId')::uuid
         AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' AND cm.classroom_role='student'
@@ -633,7 +633,7 @@ export class PhysicalExecutionService {
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id
         AND cm.user_id=a.learner_user_id AND cm.classroom_role='student' AND cm.status='active'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=a.learner_user_id
-        AND m.organization_id=c.organization_id AND m.status='active'
+        AND m.organization_id=c.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.roles role ON role.id=m.role_id AND role.code='student'
         AND EXISTS (
           SELECT 1 FROM public.role_permissions rp
@@ -783,7 +783,7 @@ export class PhysicalExecutionService {
       JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.robots r ON r.id=cs.robot_id
       JOIN public.memberships m ON m.id=cs.membership_id AND m.organization_id=cs.organization_id
-        AND m.user_id=${user.vistaUserId}::uuid AND m.status='active'
+        AND m.user_id=${user.vistaUserId}::uuid AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
       JOIN public.roles role ON role.id=m.role_id AND role.code='student'
       JOIN public.learning_classroom_members cm ON cm.membership_id=m.id
         AND cm.classroom_id=(e.input_snapshot->>'classroomId')::uuid

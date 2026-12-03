@@ -1,0 +1,981 @@
+[
+ {
+  "name": "valid",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "home"
+    },
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 10,
+     "duration_s": 2
+    },
+    {
+     "op": "gripper",
+     "percent": 100,
+     "duration_s": 1
+    },
+    {
+     "op": "wait",
+     "seconds": 1
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "500deg",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 500,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "OUT_OF_RANGE"
+ },
+ {
+  "name": "-500deg",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": -500,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "OUT_OF_RANGE"
+ },
+ {
+  "name": "unknown joint",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "nose",
+     "degrees": 10,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "UNKNOWN_JOINT"
+ },
+ {
+  "name": "proto joint",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "__proto__",
+     "degrees": 10,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "UNKNOWN_JOINT"
+ },
+ {
+  "name": "string number",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": "10",
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "NOT_A_NUMBER"
+ },
+ {
+  "name": "bool number",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": true,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "NOT_A_NUMBER"
+ },
+ {
+  "name": "null number",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": null,
+     "duration_s": 2
+    }
+   ]
+  },
+  "error": "NOT_A_NUMBER"
+ },
+ {
+  "name": "gripper 101",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "gripper",
+     "percent": 101,
+     "duration_s": 1
+    }
+   ]
+  },
+  "error": "OUT_OF_RANGE"
+ },
+ {
+  "name": "teleport",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "teleport"
+    }
+   ]
+  },
+  "error": "UNSUPPORTED_ACTION"
+ },
+ {
+  "name": "extra field",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "home",
+     "x": 1
+    }
+   ]
+  },
+  "error": "UNKNOWN_FIELD"
+ },
+ {
+  "name": "too short",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 10,
+     "duration_s": 0.1
+    }
+   ]
+  },
+  "error": "INVALID_TIMING"
+ },
+ {
+  "name": "wait 0",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "wait",
+     "seconds": 0
+    }
+   ]
+  },
+  "error": "INVALID_TIMING"
+ },
+ {
+  "name": "wait 31",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "wait",
+     "seconds": 31
+    }
+   ]
+  },
+  "error": "INVALID_TIMING"
+ },
+ {
+  "name": "too fast",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 80,
+     "duration_s": 0.5
+    }
+   ]
+  },
+  "error": "TOO_FAST"
+ },
+ {
+  "name": "too many",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "home"
+    }
+   ]
+  },
+  "error": "TOO_MANY_STEPS"
+ },
+ {
+  "name": "too long",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "wait",
+     "seconds": 30
+    },
+    {
+     "op": "wait",
+     "seconds": 30
+    },
+    {
+     "op": "wait",
+     "seconds": 30
+    },
+    {
+     "op": "wait",
+     "seconds": 30
+    },
+    {
+     "op": "wait",
+     "seconds": 30
+    }
+   ]
+  },
+  "error": "TOO_LONG"
+ },
+ {
+  "name": "empty",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": []
+  },
+  "error": "EMPTY_PLAN"
+ },
+ {
+  "name": "wrong schema",
+  "plan": {
+   "schema": "vista.robot-program",
+   "schemaVersion": "1.0",
+   "steps": []
+  },
+  "error": "UNSUPPORTED_SCHEMA"
+ },
+ {
+  "name": "wrong version",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "2.0",
+   "steps": [
+    {
+     "op": "home"
+    }
+   ]
+  },
+  "error": "UNSUPPORTED_SCHEMA"
+ },
+ {
+  "name": "speed uses previous pose",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 60,
+     "duration_s": 1
+    },
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": -30,
+     "duration_s": 1
+    }
+   ]
+  },
+  "error": "TOO_FAST"
+ },
+ {
+  "name": "home resets pose",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 60,
+     "duration_s": 2
+    },
+    {
+     "op": "home"
+    },
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 50,
+     "duration_s": 1
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "exactly at speed limit is allowed",
+  "plan": {
+   "schema": "vista.so101-plan",
+   "schemaVersion": "1.0",
+   "steps": [
+    {
+     "op": "move_joint",
+     "joint": "elbow_flex",
+     "degrees": 60,
+     "duration_s": 1
+    }
+   ]
+  },
+  "error": null
+ }
+]

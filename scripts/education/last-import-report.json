@@ -1,0 +1,178 @@
+{
+ "mode": "commit",
+ "package": {
+  "sha256": "a42e9ad5d1b7e2c515abc6966db80dc030461a8d6f333660e2b74ac38c192f4e",
+  "totals": {
+   "courses": 2,
+   "modules": 11,
+   "lessons": 49,
+   "questions": 812,
+   "files": 201,
+   "student_files": 124,
+   "teacher_restricted_files": 77
+  }
+ },
+ "errors": [],
+ "warnings": [],
+ "courses": [
+  {
+   "code": "VISTA-BASIC",
+   "title": "Robotics & Python — Basic",
+   "action": "exists",
+   "modules": [
+    {
+     "code": "B1",
+     "action": "exists",
+     "lessons": [
+      {
+       "code": "B1-L1",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L2",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L3",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L4",
+       "action": "exists"
+      }
+     ],
+     "objectives": 0,
+     "mid": "c07bc979-7326-45a1-83d8-1bb42e4a2f11",
+     "quiz": "FAILED(409:This lesson already has a Question Bank quiz assignment.)"
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "module": "B1",
+   "bank": "practice",
+   "rows": 40,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": "not_requested"
+  },
+  {
+   "module": "B1",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "73f5e2d7657c64aa3371039015b8aabb4d22f8d879e7e4fb76203ead3a254510",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201,
+   "commit": {
+    "fileSha256": "73f5e2d7657c64aa3371039015b8aabb4d22f8d879e7e4fb76203ead3a254510",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "created": 20,
+    "failed": 0,
+    "http": 201
+   }
+  },
+  {
+   "module": "B1",
+   "bank": "reserve",
+   "rows": 8,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": "not_requested"
+  }
+ ],
+ "published": 0,
+ "mapping": {
+  "courses": {
+   "status": "IMPORTED_DRAFT",
+   "count": 2
+  },
+  "modules": {
+   "status": "IMPORTED_DRAFT",
+   "count": 11,
+   "note": "Module = learning_lessons row"
+  },
+  "lessons": {
+   "status": "IMPORTED_DRAFT",
+   "count": 49,
+   "note": "Lesson = section + one draft reading activity"
+  },
+  "objectives": {
+   "status": "IMPORTED_DRAFT",
+   "count": 49
+  },
+  "question_banks": {
+   "count": 33,
+   "rows": 812,
+   "by_bank": {
+    "module_quiz": {
+     "status": "PREVIEWED_OR_COMMITTED_AS_DRAFT",
+     "reason": null
+    },
+    "practice": {
+     "status": "PENDING_ACADEMIC_DECISION",
+     "reason": "what the \"practice\" bank is used for is not defined by the package or the master curriculum"
+    },
+    "reserve": {
+     "status": "PENDING_ACADEMIC_DECISION",
+     "reason": "what the \"reserve\" bank is used for is not defined by the package or the master curriculum"
+    }
+   }
+  },
+  "module_quiz": {
+   "count": 11,
+   "status": "IMPORTED_DRAFT_WITH_PROPOSED_SETTINGS",
+   "reason": null
+  },
+  "assignments": {
+   "count": 49,
+   "status": "PENDING_ACADEMIC_DECISION",
+   "reason": "an assignment exists only as a delivery to a classroom (createAssignment needs a classroom); the package defines none, so it cannot be created at course level"
+  },
+  "rubrics": {
+   "criteria": 196,
+   "status": "PENDING_ACADEMIC_DECISION",
+   "reason": "a rubric belongs to an assignment; criteria are kept in the package as the proposal, not created",
+   "points_per_lesson": [
+    100,
+    200,
+    300
+   ]
+  },
+  "labs": {
+   "count": 11,
+   "auto_graded_challenges": 7,
+   "instructor_graded": 4,
+   "status": "PENDING_ACADEMIC_DECISION",
+   "reason": "auto-graded labs need Blockly challenges authored on VISTA (\"phải tạo trên VISTA\"); the package has no challenge definition; instructor-graded labs are classroom assignments"
+  },
+  "pdf_references": {
+   "count": 49,
+   "status": "REFERENCED_NOT_UPLOADED",
+   "reason": "media upload goes through the Learning Media (S3) flow and rate limits; the importer records path and SHA-256 only",
+   "files_present": 49
+  },
+  "publish": {
+   "status": "NOT_RUN",
+   "reason": "the package declares academic review and safety review PENDING; the importer never publishes"
+  },
+  "package_status_declared_by_curriculum_owner": {
+   "content": "COMPLETE_DRAFT",
+   "technical": "OFFLINE_VALIDATED",
+   "academic": "PENDING",
+   "safety": "PENDING",
+   "lms_import": "NOT_RUN",
+   "publish": "NOT_RUN"
+  }
+ },
+ "verdict": "COMMIT_PARTIAL"
+}
