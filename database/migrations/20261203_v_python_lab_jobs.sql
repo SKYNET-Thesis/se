@@ -49,16 +49,16 @@ CREATE INDEX IF NOT EXISTS ix_python_lab_jobs_learner ON public.python_lab_jobs 
 CREATE INDEX IF NOT EXISTS ix_python_lab_jobs_leased ON public.python_lab_jobs (lease_expires_at) WHERE state IN ('VALIDATING','SIMULATING');
 
 CREATE TABLE IF NOT EXISTS public.python_lab_job_events (
-  id          bigserial PRIMARY KEY,
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- no sequence: the runtime role's sequence allowlist (migration L) stays untouched
   job_id      uuid NOT NULL REFERENCES public.python_lab_jobs(id),
-  at          timestamptz NOT NULL DEFAULT now(),
+  at          timestamptz NOT NULL DEFAULT clock_timestamp(),
   from_state  text,
   to_state    text NOT NULL,
   actor_type  text NOT NULL CHECK (actor_type IN ('student','device','system','instructor')),
   actor_id    uuid,
   detail      jsonb
 );
-CREATE INDEX IF NOT EXISTS ix_python_lab_job_events_job ON public.python_lab_job_events (job_id, id);
+CREATE INDEX IF NOT EXISTS ix_python_lab_job_events_job ON public.python_lab_job_events (job_id, at);
 
 ALTER TABLE public.python_lab_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.python_lab_job_events ENABLE ROW LEVEL SECURITY;
@@ -81,7 +81,6 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['python_lab_job_events'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime') THEN
       EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO vista_app_runtime', t);
-      EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public.python_lab_job_events_id_seq TO vista_app_runtime';
       IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND policyname='vista_app_runtime_backend_access') THEN
         EXECUTE format('CREATE POLICY vista_app_runtime_backend_access ON public.%I FOR ALL TO vista_app_runtime USING (true) WITH CHECK (true)', t);
       END IF;
