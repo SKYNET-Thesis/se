@@ -142,4 +142,13 @@ describe("SupabaseAuthGuard JWKS and temporary password gate", () => {
     expect(sql).not.toContain("education_school_user_profiles");
     expect(sql).not.toContain("password_change_required = true");
   });
+  it("reports a membership only inside its validity window [starts_at, ends_at); expired or future memberships are 'suspended' (fail closed)", async () => {
+    mockJwtVerify.mockResolvedValue({ payload: { sub: "00000000-0000-0000-0000-000000000009", iat: 1_800_000_010 } });
+    queryRaw.mockResolvedValueOnce([{ id: "user-11", email: "op@vista.test", status: "active", password_change_required: false, password_changed_at: null, temporary_password_expires_at: null }])
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    reflector.getAllAndOverride.mockReturnValue(false);
+    await expect(guard.canActivate(context("Bearer signed"))).resolves.toBe(true);
+    const membershipSql = queryRaw.mock.calls.map((c) => (c[0] as TemplateStringsArray).join("?")).find((q) => q.includes("FROM public.memberships m"))!;
+    expect(membershipSql).toMatch(/o\.status = 'active' AND m\.starts_at <= now\(\) AND \(m\.ends_at IS NULL OR m\.ends_at > now\(\)\) THEN m\.status ELSE 'suspended'/);
+  });
 });
