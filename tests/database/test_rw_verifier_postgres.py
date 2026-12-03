@@ -37,7 +37,8 @@ class StaticTests(unittest.TestCase):
         s = scopes["R-W"]
         self.assertEqual(s["versions"], ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs", "20261204_w_support_and_learning_questions"])  # applied in this order
         self.assertEqual(s["requiresApplied"], scopes["T-U"]["requiresApplied"] + scopes["T-U"]["versions"])
-        self.assertTrue(s["productionStatus"].startswith("PROPOSED, NOT APPROVED"))
+        self.assertTrue(s["productionStatus"].startswith("RELEASED 2026-12-03"))      # applied (run 47142073932); postflight failed on 7 privilege checks; superseded by scope X
+        self.assertIn("DO NOT RE-RUN", s["productionStatus"])
         self.assertEqual({v: pins[v] for v in s["versions"]}, s["sha256"])
         self.assertEqual(s["expectedCatalogBefore"], scopes["T-U"]["expectedCatalogAfter"])                       # starts where T-U ends
         self.assertEqual({k: s["expectedCatalogAfter"][k] - s["expectedCatalogBefore"][k] for k in s["expectedCatalogAfter"]}, {"tables": 9, "rls_enabled": 9, "policies": 9, "triggers": 0, "functions": 0})
@@ -47,7 +48,7 @@ class StaticTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/production-database-release.yml").read_text()
         self.assertIn('"R-W"', workflow); self.assertNotIn('"R-V"', workflow)
         self.assertIn("verify_production_release_rw", (ROOT / "scripts/production_db_release.py").read_text())
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-3:], s["versions"])
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-4:-1], s["versions"])   # X follows W
         for name in ("20261120_r_device_provisioning.sql", "20261203_v_python_lab_jobs.sql", "20261203_r_device_provisioning.sql", "20261204_w_support_and_learning_questions.sql"):
             self.assertFalse((ROOT / "database/staged-migrations" / name).exists())                              # promoted, not duplicated
 
@@ -56,8 +57,9 @@ class StaticTests(unittest.TestCase):
         (this is the defect that made R-V and W unplannable together). Scopes earlier than the manifest tail are released history and are checked by the release-flow tests."""
         scopes = json.loads((ROOT / "database/release-scopes.json").read_text())["scopes"]
         manifest = [e["version"] for e in json.loads((ROOT / "database/migrations/manifest.json").read_text())["migrations"]]
-        s = scopes["R-W"]
+        s = scopes["X"]                                       # the pending scope: R-W is released history, X is what the planner will be asked about
         self.assertEqual(s["requiresApplied"] + s["versions"], manifest)
+        self.assertEqual(s["requiresApplied"], scopes["R-W"]["requiresApplied"] + scopes["R-W"]["versions"])
 
     def test_the_sql_is_additive_idempotent_transaction_free_and_never_destructive(self):
         for path in (R_SQL, V_SQL, W_SQL):

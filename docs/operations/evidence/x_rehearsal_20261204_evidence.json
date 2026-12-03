@@ -1,0 +1,14 @@
+{
+  "applied": [
+    "20261204_x_revoke_exposed_privileges"
+  ],
+  "approvalReference": "prodsim-x",
+  "endedAt": "2026-12-03T15:55:44.532644+00:00",
+  "operator": "prodsim",
+  "planHash": "184bd0d8b5969e80c35fb8232931478fb989008ef16cb7ae012b1413efa13b4b",
+  "postflight": {
+    "failed": [],
+    "passed": 106
+  },
+  "startedAt": "2026-12-03T15:55:43.400180+00:00"
+}

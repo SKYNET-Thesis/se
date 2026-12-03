@@ -270,9 +270,12 @@ describe('CourseContentEditor', () => {
       sectionsNow = withQuiz({ kind: 'assignment', id: QUIZ_UUID });
       await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CourseContentEditor course={course} token="token-xyz" /></QueryClientProvider>); });
       await waitFor(() => expect(container.textContent).toContain('What is Robotics?'));
-      const quizRow = [...container.querySelectorAll('p')].find((p) => p.textContent === 'Safety quiz');
-      await act(async () => { quizRow?.closest('div[class*="cursor-pointer"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-      await waitFor(() => expect(panel().dataset.assignment).toBe(QUIZ_UUID));
+      // Wait for the persisted quiz row itself (the lesson text can render before the quiz activity row under load) before opening it.
+      const quizRowTarget = () => [...container.querySelectorAll('p')].find((p) => p.textContent === 'Safety quiz')?.closest('div[class*="cursor-pointer"]') ?? null;
+      await waitFor(() => expect(quizRowTarget()).not.toBeNull());
+      await act(async () => { quizRowTarget()?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      await waitFor(() => expect(panel()).not.toBeNull());
+      await waitFor(() => expect(panel().dataset.assignment).toBe(QUIZ_UUID));   // the reloaded activity still carries the saved assignment link
     });
 
     it('keeps the linked assignment and stays dirty until the saved activity has been refetched (no stale re-sync, no phantom "Unsaved changes")', async () => {

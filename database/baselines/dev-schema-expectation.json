@@ -34,8 +34,9 @@
     "20261128_u_staff_password_change_required",
     "20261203_r_device_provisioning",
     "20261203_v_python_lab_jobs",
-    "20261204_w_support_and_learning_questions"
+    "20261204_w_support_and_learning_questions",
+    "20261204_x_revoke_exposed_privileges"
   ],
   "note": "Schema fingerprint of a fresh PostgreSQL 17 bootstrap (baseline + manifest migrations) for a database owned by user vista_test. Regenerate with --verify-only --write-expectation after a reviewed manifest change.",
-  "schemaFingerprint": "9afa5d95ae5edadddf126035500db552deb47a98ce20fc68dac13de128d758ed"
+  "schemaFingerprint": "a961c3602b3c1fa4cd26a039742781ab7e1ec4e81898dbc4fc4d5f4977d1c675"
 }
