@@ -15,6 +15,7 @@ test('Ask instructor: student asks, instructor replies, student follows up and r
   await page.goto('/ask-instructor');
   await expect(page.getByRole('heading', { name: 'Ask instructor' })).toBeVisible();
   const title = `Why does my arm stop? ${run}`;
+  await page.getByLabel('Classroom').selectOption(fixture.classroomId as string);   // explicit: the default is the first enrolled classroom, which other specs change
   await page.getByLabel('Subject').fill(title);
   await page.getByLabel('Lesson or assignment (optional)').fill('Lesson 2');
   await page.getByLabel('Your question').fill('My loop halts after one move. <b>not bold</b>');
