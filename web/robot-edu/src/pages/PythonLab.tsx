@@ -72,7 +72,7 @@ export function PythonLab() {
         description="Write a Python program for the SO-101 arm. It runs in an isolated sandbox on an Edge device and is checked against the robot's limits. Nothing you run here moves a real robot." />
       {error && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
-        <section aria-label="Program editor" className="space-y-3">
+        <section aria-label="Program editor" className="min-w-0 space-y-3">
           <Suspense fallback={<div className="h-80 animate-pulse rounded-md bg-sunken" aria-busy="true" />}>
             <PythonEditor value={source} onChange={setSource} />
           </Suspense>
@@ -84,13 +84,13 @@ export function PythonLab() {
           </div>
           <p className="text-xs text-ink-muted">A run only simulates your program. To hand it in, submit a completed run to an assignment below. Physical execution is disabled until a commissioned robot and an instructor approval exist.</p>
         </section>
-        <section aria-label="Result" aria-live="polite" className="space-y-3">
+        <section aria-label="Result" aria-live="polite" className="min-w-0 space-y-3">
           {!current ? <EmptyState title="No run yet" description="Run your program to see its status, console output and the robot plan here." /> : (
             <div className="space-y-3 rounded-lg border border-line p-4">
               <div className="flex flex-wrap items-center gap-2"><Badge tone={stateTone(current.state)} dot>{current.state}</Badge><span className="text-sm text-ink-muted">{STATE_LABEL[current.state]}</span>{current.attempts > 1 && <Badge tone="warn">attempt {current.attempts}</Badge>}</div>
               {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
               <div><h3 className="text-sm font-medium">Console</h3><pre className="mt-1 max-h-48 overflow-auto rounded-md bg-sunken p-3 text-xs" data-testid="console">{current.stdout || (isTerminal(current.state) ? '(no output)' : '…')}</pre></div>
-              {current.plan && <div><h3 className="text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</h3><ol className="mt-1 max-h-40 list-decimal overflow-auto pl-5 text-xs">{current.plan.steps.map((s, i) => <li key={i}><code>{JSON.stringify(s)}</code></li>)}</ol></div>}
+              {current.plan && <div><h3 className="text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</h3><ol className="mt-1 max-h-40 list-decimal overflow-auto pl-5 text-xs">{current.plan.steps.map((s, i) => <li key={i}><code className="break-all">{JSON.stringify(s)}</code></li>)}</ol></div>}
               {sim && <div className="rounded-md bg-ok-soft p-3 text-sm text-ok" data-testid="sim-result">Simulation passed ({sim.engine}) — {sim.duration_s ?? sim.simTime}s{sim.engine === 'mujoco' ? `, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `, peak speed ${sim.maxSpeedDegPerS}°/s`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
             </div>)}
           {current && current.state === 'COMPLETED' && (
