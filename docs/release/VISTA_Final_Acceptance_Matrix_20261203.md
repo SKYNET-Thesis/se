@@ -54,3 +54,18 @@ Production re-test plan (**only after the owner approves and applies scope W and
 1. `python-lab.spec` and the 9 real-GoTrue-harness specs (student/staff auth) were **not re-run today**: `setup_local_demo.py` rebinds the fixture users' auth identities, so the fixture-based specs and the demo cannot share one database; the Edge path was covered by the real-agent E2E and `edge-devices.spec` instead. The first two curated runs (28 failures) were caused by that conflict, not by product code; they are not counted.
 2. The full 238-test Playwright suite was not run to completion (too slow); the subset above is what was run.
 3. Nothing in this table was changed on Production.
+
+## Update 2026-12-04 — supersedes the rows above where they differ
+**Release scope:** `R-V` and `W` no longer exist; the migrations R, V, W are released together as scope **`R-W`** (owner decision). Every "Migration R/V", "Migration W", "scope R-V", "scope W" row above now reads: *Implemented ✔ · Local Tested ✔ (real release tool rehearsal: plan → snapshot → apply, postflight 105/0, second plan `nothing_to_do`, `compat` compatible / blocked when unapplied; `test_rw_verifier_postgres` 11/11; whole `tests/database` suite 402 tests, 0 failures with the bootstrap label set) · CI ◐ (see Go/No-Go; read on the final head) · Deployed ✘ · Production ✘ · Accepted ✘ · Blocker: owner approval of `R-W`.*
+
+| Component | Local Accepted | Production Deployed | Production Accepted | Physical / other |
+|---|---|---|---|---|
+| Combined release scope R-W | **YES** (rehearsal above) | NO | NO | — |
+| Desktop onboarding (fresh machine) | **PARTIAL**: implemented; 9/9 isolated tests (temp HOME, fake `/dev/serial/by-id`), Desktop suite 80/80, typecheck, smoke, packaged `--linux dir` contents checked | NO | n/a | **Not Accepted**: not installed on a second clean computer; no real arm; AppImage/DEB not built or launched here |
+| Desktop Safety Guard | YES (18/18 fake bus) | NO | n/a | thresholds not validated on the arm |
+| Physical SO-101 | n/a | n/a | n/a | **OWNER_REPORTED_PASS — EVIDENCE_INCOMPLETE** (Physical Accepted: NO) |
+| Session refresh (real Electron/Supabase) | harness 11/11 | NO | n/a | BLOCKED on owner's interactive login |
+
+**Web regression (clean stack, 17 spec files incl. Python Lab with a live MuJoCo agent): 57 passed, 2 failed** in the single run; both failures were test-environment/spec-coupling defects, fixed and re-run green in a second run (`support` 2/2, `edge-devices` 1/1 → 3 passed): `edge-devices` failed because my own regression agent (also enrolled in school A) took a job that spec expects to stay unclaimed; `support` assumed a default classroom that other specs change (now selected explicitly on both sides). **There was no single run with all 59 green.** `lms-catalog-enrollment` is not idempotent (it enrolls `otherStudent`; a second run on the same database fails) — passes on a fresh stack.
+**The two former failures:** `platform-system-admin` 5/5 (stub route `/__test/users` implemented; identical failure on `origin/develop`/`main`) and `website-public-smoke` 6/6 (stale homepage-download assertion replaced by a `/download` test); both resolved with evidence.
+**Not run:** the 9 real-GoTrue harness specs (student/staff auth), WF03 runtime/MuJoCo-evidence specs (need the digital-twin service), the remaining ~45 specs of the 70-file suite (visual/a11y/route sweeps etc.), `ReleaseFlowTests` against Production-like infrastructure (they ran on a disposable DB: 53/53, backup 85/85). The Desktop macOS CI job failed on runner capacity and was re-run.

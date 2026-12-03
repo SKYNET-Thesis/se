@@ -15,3 +15,6 @@ Pending items already in `Report6/PENDING_CONTENT_CHECKLIST.md` are unchanged by
 
 ## Status of the two scope W features (for Report 6 wording)
 Local Accepted: yes. Production Deployed: **no**. Production Accepted: **no** (set only after Production E2E PASS with approved accounts/data). If Report 6 describes these screens, label the screenshots "local, not Production" and the warranty text as "status Unknown; policy is a draft".
+
+## Update 2026-12-04
+Report 6 source is **still unmodified**. New evidence available for it: Desktop onboarding guide `docs/guides/DESKTOP_FRESH_MACHINE_ONBOARDING.md` (status: implemented and tested in isolation, **not** accepted on a clean machine); release scope `R-W` runbook `docs/operations/PRODUCTION_DB_RELEASE_RW.md`; Go/No-Go `docs/release/VISTA_Production_Go_NoGo_20261204.md`. Screens added to the Robot Control Station (onboarding panel) have no screenshot yet.

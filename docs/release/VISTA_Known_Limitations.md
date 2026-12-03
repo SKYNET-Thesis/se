@@ -17,3 +17,10 @@
 | 13 | Simulation engine mặc định của Edge là `mujoco`; `mock` chỉ khi chọn rõ `--engine mock`. Không tự động fallback. | Máy thiếu mujoco/model sẽ không nhận job mô phỏng (báo lỗi rõ). | Cài `requirements.txt`. |
 | 14 | Trang School Admin hiển thị trạng thái Online/Offline từ heartbeat; **không hiển thị phiên bản Agent hay năng lực chi tiết** (engine, mô hình) — xem bằng `vista-edge status` trên máy Edge. | Quản trị viên không thấy engine từ web. | Mở rộng heartbeat nếu cần. |
 | 15 | Playwright (trình duyệt) không chạy trong CI của repo; chạy thủ công trên stack local. Spec `lms-robot-lab-access` phụ thuộc thứ tự khi chạy cùng bộ (gán robot trùng). | Cần chạy riêng hoặc stack mới. | — |
+
+## Added 2026-12-04
+* Warranty policy is a **DRAFT**; every commercial term is `PENDING_OWNER_POLICY_APPROVAL`; warranty status is UNKNOWN until an operator records a verified row.
+* "Ask instructor" has no e-mail/push notification (an in-page counter only), no attachments, no real-time chat.
+* Desktop SO-101 onboarding: discovery is Linux `/dev/serial/by-id` only; LeLab (Python venv) is an external install, not bundled; calibration ownership cannot be proven from the file (the operator confirms, then SHA-256 is pinned); not tested on a second clean computer.
+* `DEVICE_TOKEN_SECRET` was not rotated by owner decision (`OWNER_ACCEPTED_RISK`).
+* R, V, W are released as one scope `R-W`; W cannot be rolled forward separately.
