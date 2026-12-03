@@ -26,7 +26,7 @@ def _bwrap_cmd(workdir, fd):
             PY, '-I', '-S', '/opt/vista/_child.py']
 
 
-def run_python(source, timeout_s=10.0):
+def run_python(source, timeout_s=10.0, cancel_event=None):
     if not isinstance(source, str) or '\x00' in source:
         return {'status': 'rejected', 'diagnostic': {'kind': 'input', 'message': 'source must be text'}}
     if len(source.encode('utf-8')) > MAX_SOURCE_BYTES:
@@ -46,6 +46,8 @@ def run_python(source, timeout_s=10.0):
         data, deadline, timed_out = b'', time.monotonic() + timeout_s, False
         try:
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    proc.kill(); return {'status': 'cancelled', 'diagnostic': {'kind': 'cancel', 'message': 'cancelled'}}
                 left = deadline - time.monotonic()
                 if left <= 0:
                     timed_out = True; break

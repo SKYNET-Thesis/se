@@ -83,4 +83,16 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(ActionRefused): f2.send_action(good(), dt=1)
         self.assertEqual(len(d.sent), 1)
 
+
+class GoldenVectors(unittest.TestCase):
+    """The same vectors are run by services/education-api (python-plan.spec.ts): the Edge and the API must agree on every case."""
+    def test_vectors(self):
+        import json
+        for case in json.load(open(Path(__file__).with_name('plan_vectors.json'))):
+            if case['error'] is None:
+                validate_plan(case['plan'])
+            else:
+                with self.assertRaises(PlanError, msg=case['name']) as c: validate_plan(case['plan'])
+                self.assertEqual(c.exception.code, case['error'], case['name'])
+
 if __name__ == '__main__': unittest.main()

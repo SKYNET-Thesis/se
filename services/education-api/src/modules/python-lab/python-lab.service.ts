@@ -1,0 +1,230 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { PrismaService } from "../../common/database/prisma.service";
+import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
+import type { AuthenticatedDevice } from "../devices/device-provisioning.service";
+import { PlanError, validatePlan } from "./python-plan";
+
+export const LEASE_SECONDS = 30;
+export const MAX_SOURCE_BYTES = 32 * 1024;
+export const MAX_ACTIVE_JOBS_PER_LEARNER = 5;
+const STUDENT_PERMISSION = "learning.work.write";
+const STAFF_ROLES = new Set(["instructor", "school_admin"]);
+const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"]);
+
+type Tx = Prisma.TransactionClient;
+export interface JobRow {
+  id: string; organization_id: string; learner_user_id: string; classroom_id: string | null; lesson_ref: string | null; mode: string; state: string; source_code: string; source_sha256: string;
+  plan: unknown; stdout: string | null; diagnostic: unknown; result: unknown; claimed_by_device_id: string | null; lease_expires_at: Date | null; attempts: number; max_attempts: number;
+  cancel_requested_at: Date | null; created_at: Date; updated_at: Date; started_at: Date | null; finished_at: Date | null; expires_at: Date;
+}
+const COLS = `id, organization_id, learner_user_id, classroom_id, lesson_ref, mode, state, source_code, source_sha256, plan, stdout, diagnostic, result, claimed_by_device_id, lease_expires_at, attempts, max_attempts, cancel_requested_at, created_at, updated_at, started_at, finished_at, expires_at`;
+
+export interface DeviceResultBody { status: "completed" | "failed" | "cancelled"; plan?: unknown; stdout?: unknown; diagnostic?: unknown; simulation?: unknown }
+
+/** Public projection: never exposes the claiming device id, lease internals or other learners' data. */
+export function project(row: JobRow) {
+  return {
+    id: row.id, organizationId: row.organization_id, classroomId: row.classroom_id, lessonRef: row.lesson_ref, mode: row.mode, state: row.state,
+    sourceSha256: row.source_sha256, source: row.source_code, plan: row.plan ?? null, stdout: row.stdout ?? "", diagnostic: row.diagnostic ?? null, result: row.result ?? null,
+    attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
+  };
+}
+
+@Injectable()
+export class PythonLabService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async event(tx: Tx, jobId: string, from: string | null, to: string, actorType: "student" | "device" | "system" | "instructor", actorId: string | null, detail: Record<string, unknown> = {}) {
+    await tx.$executeRaw`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES (${jobId}::uuid, ${from}, ${to}, ${actorType}, ${actorId}::uuid, ${JSON.stringify(detail)}::jsonb)`;
+  }
+
+  // ---------------------------------------------------------------- student
+  /** A student may submit only inside an ACTIVE membership of the organisation (the auth guard already reports expired/future/revoked memberships as not active). */
+  private assertStudent(user: AuthenticatedUser, organizationId: string) {
+    const m = user.memberships.find((x) => x.organizationId === organizationId && x.status === "active" && x.permissions.includes(STUDENT_PERMISSION));
+    if (!m) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run Python programs in this organization." });
+  }
+
+  async create(user: AuthenticatedUser, dto: { organizationId: string; source: string; idempotencyKey: string; classroomId?: string; lessonRef?: string; mode?: string }) {
+    if (dto.mode !== undefined && dto.mode !== "simulation") throw new ForbiddenException({ code: "PHYSICAL_EXECUTION_BLOCKED", message: "Only simulation is available. Physical execution is not commissioned." });
+    this.assertStudent(user, dto.organizationId);
+    if (typeof dto.source !== "string" || dto.source.length === 0 || dto.source.includes("\u0000")) throw new BadRequestException({ code: "SOURCE_INVALID", message: "Program source must be non-empty text." });
+    if (Buffer.byteLength(dto.source, "utf8") > MAX_SOURCE_BYTES) throw new BadRequestException({ code: "SOURCE_TOO_LARGE", message: `Program exceeds ${MAX_SOURCE_BYTES} bytes.` });
+    if (typeof dto.idempotencyKey !== "string" || dto.idempotencyKey.length < 8 || dto.idempotencyKey.length > 80) throw new BadRequestException({ code: "IDEMPOTENCY_KEY_INVALID", message: "idempotencyKey must be 8-80 characters." });
+    const sha = createHash("sha256").update(dto.source, "utf8").digest("hex");
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
+      if (existing[0]) {
+        if (existing[0].source_sha256 !== sha || existing[0].organization_id !== dto.organizationId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program." });
+        return { ...project(existing[0]), duplicate: true };
+      }
+      const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM public.python_lab_jobs WHERE learner_user_id=${user.vistaUserId}::uuid AND state NOT IN ('COMPLETED','FAILED','CANCELLED','TIMED_OUT')`;
+      if (n >= MAX_ACTIVE_JOBS_PER_LEARNER) throw new HttpException({ code: "TOO_MANY_ACTIVE_JOBS", message: "Wait for your running programs to finish." }, 429);
+      const rows = await tx.$queryRawUnsafe<JobRow[]>(
+        `INSERT INTO public.python_lab_jobs(organization_id, learner_user_id, classroom_id, lesson_ref, source_code, source_sha256, idempotency_key)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7) ON CONFLICT (learner_user_id, idempotency_key) DO NOTHING RETURNING ${COLS}`,
+        dto.organizationId, user.vistaUserId, dto.classroomId ?? null, dto.lessonRef ?? null, dto.source, sha, dto.idempotencyKey);
+      if (!rows[0]) { // lost a race with an identical concurrent submit: return that row (same program) instead of failing
+        const winner = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
+        if (!winner[0] || winner[0].source_sha256 !== sha) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program." });
+        return { ...project(winner[0]), duplicate: true };
+      }
+      await this.event(tx, rows[0].id, null, "CREATED", "student", user.vistaUserId, { sourceSha256: sha });
+      return { ...project(rows[0]), duplicate: false };
+    });
+  }
+
+  async listMine(user: AuthenticatedUser) {
+    const rows = await this.prisma.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid ORDER BY created_at DESC LIMIT 50`, user.vistaUserId);
+    return rows.map(project);
+  }
+
+  async getMine(user: AuthenticatedUser, id: string) {
+    const rows = await this.prisma.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid LIMIT 1`, id, user.vistaUserId);
+    if (!rows[0]) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
+    return project(rows[0]);
+  }
+
+  async cancel(user: AuthenticatedUser, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid FOR UPDATE`, id, user.vistaUserId);
+      const job = rows[0];
+      if (!job) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
+      if (TERMINAL.has(job.state)) return project(job);
+      if (job.state === "CREATED") {
+        const done = await tx.$queryRawUnsafe<JobRow[]>(`UPDATE public.python_lab_jobs SET state='CANCELLED', finished_at=now(), updated_at=now(), cancel_requested_at=now() WHERE id=$1::uuid RETURNING ${COLS}`, id);
+        await this.event(tx, id, "CREATED", "CANCELLED", "student", user.vistaUserId);
+        return project(done[0]);
+      }
+      const marked = await tx.$queryRawUnsafe<JobRow[]>(`UPDATE public.python_lab_jobs SET cancel_requested_at=COALESCE(cancel_requested_at, now()), updated_at=now() WHERE id=$1::uuid RETURNING ${COLS}`, id);
+      await this.event(tx, id, job.state, job.state, "student", user.vistaUserId, { cancelRequested: true });
+      return project(marked[0]);
+    });
+  }
+
+  // ------------------------------------------------------------- instructor
+  async listForOrganization(user: AuthenticatedUser, organizationId: string) {
+    const ok = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && STAFF_ROLES.has(m.roleCode));
+    if (!ok) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "Instructor access to this organization is required." });
+    const rows = await this.prisma.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE organization_id=$1::uuid ORDER BY created_at DESC LIMIT 200`, organizationId);
+    return rows.map(project);
+  }
+
+  // ----------------------------------------------------------------- device
+  /** Requeue jobs whose worker vanished, time out stale ones, and cancel jobs whose learner lost an active membership. Called on every claim (no separate scheduler needed). */
+  async reap(tx: Tx, organizationId: string) {
+    await tx.$executeRaw`
+      WITH t AS (UPDATE public.python_lab_jobs SET state='TIMED_OUT', finished_at=now(), updated_at=now(), claimed_by_device_id=NULL, lease_expires_at=NULL
+                 WHERE organization_id=${organizationId}::uuid AND state='CREATED' AND expires_at <= now() RETURNING id)
+      INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, detail) SELECT id,'CREATED','TIMED_OUT','system','{"reason":"expired_before_claim"}'::jsonb FROM t`;
+    await tx.$executeRaw`
+      WITH l AS (UPDATE public.python_lab_jobs SET
+                   state=CASE WHEN cancel_requested_at IS NOT NULL THEN 'CANCELLED' WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'CREATED' END,
+                   finished_at=CASE WHEN cancel_requested_at IS NOT NULL OR attempts >= max_attempts THEN now() ELSE NULL END,
+                   diagnostic=CASE WHEN cancel_requested_at IS NULL AND attempts >= max_attempts THEN '{"kind":"worker","code":"WORKER_LOST","message":"The Edge worker stopped responding too many times."}'::jsonb ELSE diagnostic END,
+                   claimed_by_device_id=NULL, lease_expires_at=NULL, updated_at=now()
+                 WHERE organization_id=${organizationId}::uuid AND state IN ('VALIDATING','SIMULATING') AND lease_expires_at <= now() RETURNING id, state)
+      INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, detail) SELECT id,'LEASED',state,'system','{"reason":"lease_expired"}'::jsonb FROM l`;
+    await tx.$executeRaw`
+      WITH c AS (UPDATE public.python_lab_jobs j SET state='CANCELLED', finished_at=now(), updated_at=now(), claimed_by_device_id=NULL, lease_expires_at=NULL,
+                   diagnostic='{"kind":"authorization","code":"MEMBERSHIP_INVALID","message":"The learner no longer has an active membership."}'::jsonb
+                 WHERE j.organization_id=${organizationId}::uuid AND j.state IN ('CREATED','VALIDATING','SIMULATING')
+                   AND NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id=j.learner_user_id AND m.organization_id=j.organization_id AND m.status='active'
+                                   AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())) RETURNING id, state)
+      INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, detail) SELECT id,'ACTIVE','CANCELLED','system','{"reason":"membership_invalid"}'::jsonb FROM c`;
+  }
+
+  private assertEdge(device: AuthenticatedDevice) {
+    if (device.deviceKind !== "edge_runtime") throw new ForbiddenException({ code: "DEVICE_KIND_FORBIDDEN", message: "Only an edge runtime may execute Python jobs." });
+  }
+
+  /** Atomic claim: a job is handed to exactly one device (FOR UPDATE SKIP LOCKED), scoped to the device's own organization. */
+  async claim(device: AuthenticatedDevice) {
+    this.assertEdge(device);
+    return this.prisma.$transaction(async (tx) => {
+      await this.reap(tx, device.organizationId);
+      const picked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.python_lab_jobs WHERE organization_id=${device.organizationId}::uuid AND state='CREATED' AND cancel_requested_at IS NULL AND expires_at > now() AND mode='simulation'
+        ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1`;
+      if (!picked[0]) return null;
+      const rows = await tx.$queryRawUnsafe<JobRow[]>(
+        `UPDATE public.python_lab_jobs SET state='VALIDATING', claimed_by_device_id=$2::uuid, lease_expires_at=now() + make_interval(secs => $3), attempts=attempts+1, started_at=COALESCE(started_at, now()), updated_at=now()
+         WHERE id=$1::uuid AND state='CREATED' RETURNING ${COLS}`, picked[0].id, device.id, LEASE_SECONDS);
+      await this.event(tx, rows[0].id, "CREATED", "VALIDATING", "device", device.id, { attempt: rows[0].attempts });
+      return { id: rows[0].id, source: rows[0].source_code, sourceSha256: rows[0].source_sha256, leaseSeconds: LEASE_SECONDS, attempt: rows[0].attempts, mode: rows[0].mode };
+    });
+  }
+
+  private async owned(tx: Tx, device: AuthenticatedDevice, id: string): Promise<JobRow> {
+    const rows = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE id=$1::uuid AND organization_id=$2::uuid FOR UPDATE`, id, device.organizationId);
+    const job = rows[0];
+    if (!job || job.claimed_by_device_id !== device.id) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
+    return job;
+  }
+
+  /** Renews the lease. Tells the device whether the student asked to cancel. A lost lease is a hard 409: the device must stop and discard its work. */
+  async heartbeat(device: AuthenticatedDevice, id: string) {
+    this.assertEdge(device);
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.owned(tx, device, id);
+      if (!["VALIDATING", "SIMULATING"].includes(job.state) || !job.lease_expires_at || job.lease_expires_at.getTime() <= Date.now()) throw new ConflictException({ code: "LEASE_LOST", message: "The job lease is no longer held." });
+      await tx.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET lease_expires_at=now() + make_interval(secs => $2), updated_at=now() WHERE id=$1::uuid`, id, LEASE_SECONDS);
+      return { leaseSeconds: LEASE_SECONDS, cancelRequested: job.cancel_requested_at !== null };
+    });
+  }
+
+  async progress(device: AuthenticatedDevice, id: string, state: string) {
+    this.assertEdge(device);
+    if (state !== "SIMULATING") throw new BadRequestException({ code: "STATE_INVALID", message: "Only SIMULATING can be reported as progress." });
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.owned(tx, device, id);
+      if (job.state === "SIMULATING") return { state: "SIMULATING", cancelRequested: job.cancel_requested_at !== null };
+      if (job.state !== "VALIDATING" || !job.lease_expires_at || job.lease_expires_at.getTime() <= Date.now()) throw new ConflictException({ code: "LEASE_LOST", message: "The job lease is no longer held." });
+      await tx.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET state='SIMULATING', lease_expires_at=now() + make_interval(secs => $2), updated_at=now() WHERE id=$1::uuid`, id, LEASE_SECONDS);
+      await this.event(tx, id, "VALIDATING", "SIMULATING", "device", device.id);
+      return { state: "SIMULATING", cancelRequested: job.cancel_requested_at !== null };
+    });
+  }
+
+  /**
+   * Final report. Idempotent for the claimant (same body -> same row, no mutation); a different body after a terminal state is a conflict (replay protection).
+   * The plan is re-validated here: a device result is data, never trusted.
+   */
+  async result(device: AuthenticatedDevice, id: string, body: DeviceResultBody) {
+    this.assertEdge(device);
+    if (!body || !["completed", "failed", "cancelled"].includes(body.status)) throw new BadRequestException({ code: "RESULT_INVALID", message: "status must be completed, failed or cancelled." });
+    const stdout = typeof body.stdout === "string" ? body.stdout.slice(0, 8192) : "";
+    const digest = createHash("sha256").update(JSON.stringify({ s: body.status, p: body.plan ?? null, o: stdout, d: body.diagnostic ?? null, m: body.simulation ?? null })).digest("hex");
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.owned(tx, device, id);
+      if (TERMINAL.has(job.state)) {
+        const prior = (job.result as { reportSha256?: string } | null)?.reportSha256;
+        if (prior && prior === digest) return project(job);
+        throw new ConflictException({ code: "RESULT_CONFLICT", message: "The job already has a final result." });
+      }
+      if (!["VALIDATING", "SIMULATING"].includes(job.state) || !job.lease_expires_at || job.lease_expires_at.getTime() <= Date.now()) throw new ConflictException({ code: "LEASE_LOST", message: "The job lease is no longer held." });
+      let state: "COMPLETED" | "FAILED" | "CANCELLED" = "FAILED";
+      let plan: unknown = null; let diagnostic: unknown = body.diagnostic ?? null; let simulation: unknown = null;
+      if (job.cancel_requested_at !== null || body.status === "cancelled") state = "CANCELLED";
+      else if (body.status === "completed") {
+        try {
+          plan = validatePlan(body.plan);
+          const sim = body.simulation as { engine?: unknown; ok?: unknown } | undefined;
+          if (!sim || typeof sim !== "object" || !["mock", "mujoco"].includes(String(sim.engine)) || sim.ok !== true) throw new PlanError("SIMULATION_MISSING", "A passing simulation report is required.");
+          simulation = sim; state = "COMPLETED";
+        } catch (e) {
+          if (!(e instanceof PlanError)) throw e;
+          plan = null; diagnostic = { kind: "server_validation", ...e.toJSON() };
+        }
+      }
+      const result = { reportSha256: digest, simulation, deviceName: device.name };
+      const rows = await tx.$queryRawUnsafe<JobRow[]>(
+        `UPDATE public.python_lab_jobs SET state=$2, plan=$3::jsonb, stdout=$4, diagnostic=$5::jsonb, result=$6::jsonb, finished_at=now(), updated_at=now(), lease_expires_at=NULL WHERE id=$1::uuid RETURNING ${COLS}`,
+        id, state, plan === null ? null : JSON.stringify(plan), stdout, diagnostic === null ? null : JSON.stringify(diagnostic), JSON.stringify(result));
+      await this.event(tx, id, job.state, state, "device", device.id, { reportSha256: digest });
+      return project(rows[0]);
+    });
+  }
+}
