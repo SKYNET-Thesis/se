@@ -26,6 +26,23 @@ Legend: ✔ yes · ✘ no · ◐ partial · n/a. **Accepted = only with Producti
 | Production E2E | n/a | n/a | n/a | n/a | **NOT RUN** (blocked) | ✘ | all Production gates |
 | Report 6 | ✔ existing (84 pp, 30/11) | n/a | n/a | n/a | n/a | n/a | source **not modified** here; evidence index in `VISTA_Report6_Evidence_Package_20261203.md` |
 
+## Scope W features — three separate statuses (addendum)
+`Local Accepted` = verified on the disposable local stack. `Production Deployed` = running on Production. `Production Accepted` = Production E2E PASS with approved test accounts/data. **Production Accepted is never set before that E2E passes.**
+
+| Feature | Local Accepted | Production Deployed | Production Accepted |
+|---|---|---|---|
+| Device Warranty / Technical Support | **YES** (evidence below) | **NO** (scope W not approved or applied) | **NO** |
+| Student Ask Instructor / Learning Help | **YES** (evidence below) | **NO** | **NO** |
+
+Local evidence for both (all executed; nothing on Production):
+* **API + RBAC + tenant isolation:** DB spec `support.db.spec.ts` 5/5 (school admin vs other school vs student vs plain user all get 404; cross-school inbox 403; self-declared warranty 403; teacher of room A cannot read room B; revoked/expired membership denied; unenrolled member cannot ask; rate limits 429; validation 400). Browser spec `support.spec.ts` repeats the denials through the real API.
+* **Flows in the browser:** School Admin → System Admin → school replies → resolve → close (5 audited STATUS events); Student → Instructor → reply → follow-up → resolved.
+* **In-app notification:** the student's page shows "1 new answer" while a question is `ANSWERED` (asserted in `support.spec.ts`); it is a counter on the page, not a push/e-mail, and there is no notification store (unchanged platform limitation).
+* **Data stored correctly (read-only DB check after the E2E):** request row CLOSED with `closed_at`, assigned, category HARDWARE; event trail `CREATED, ASSIGNED, STATUS OPEN→IN_PROGRESS, COMMENT, STATUS →WAITING_FOR_USER, COMMENT, STATUS →IN_PROGRESS, STATUS →RESOLVED, STATUS →CLOSED` with the right actor roles; question RESOLVED with `resolved_at` and messages `student>instructor>student`; a `<b>` in a question is stored verbatim as text; warranty row ACTIVE only with verifier + timestamp; **9 of 10 devices have no warranty row and therefore read UNKNOWN**; no secret/token/password text in support events (the single regex hit was the test's own sentence "Enrollment code is NOT included here").
+* **Warranty UNKNOWN and DRAFT policy:** UI text "Unknown — no verified warranty record" asserted in `support.spec.ts`; policy file is DRAFT with every term `PENDING_OWNER_POLICY_APPROVAL`.
+
+Production re-test plan (**only after the owner approves and applies scope W and deploys**): with approved test accounts and data — (1) School Admin of a test school registers/uses a test device and reports an issue; (2) System Admin assigns, replies, sets status, leaves warranty UNKNOWN or records a verified test record; (3) School Admin replies and closes; (4) other-school admin and a student are refused (404/403); (5) Student asks, Instructor answers, Student follows up and resolves; other student/other school refused; (6) verify rows via read-only query; (7) screenshots. Production Accepted only when all seven pass.
+
 ## Counts from today's runs
 * API jest (RUN_POSTGRES_INTEGRATION=1): 172 suites passed, 6 skipped; 1839 tests passed, 44 skipped; exit 0.
 * Web: vitest 147 files / 931 tests passed; lint 0 errors; build OK.

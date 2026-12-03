@@ -12,3 +12,6 @@
 | Release status | `VISTA_Final_Acceptance_Matrix_20261203.md` | not released |
 
 Pending items already in `Report6/PENDING_CONTENT_CHECKLIST.md` are unchanged by this work.
+
+## Status of the two scope W features (for Report 6 wording)
+Local Accepted: yes. Production Deployed: **no**. Production Accepted: **no** (set only after Production E2E PASS with approved accounts/data). If Report 6 describes these screens, label the screenshots "local, not Production" and the warranty text as "status Unknown; policy is a draft".
