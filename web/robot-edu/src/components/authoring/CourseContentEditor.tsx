@@ -295,6 +295,9 @@ export function CourseContentEditor({
 
   // Navigation Guard Handler
   const requestNavigation = (lessonId: string, sectionId?: string, activityId?: string) => {
+    // An explicit selection always wins over the one-time "open the first activity" effect above: that effect runs after the outline's DOM is committed, so a fast click in
+    // between would otherwise be overridden by it (seen as the opened quiz panel disappearing).
+    initialSelectionDone.current = true;
     if (hasUnsavedChanges) {
       setPendingNavigation({ lessonId, sectionId, activityId });
     } else {
