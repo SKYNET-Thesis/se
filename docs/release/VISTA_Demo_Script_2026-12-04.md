@@ -55,6 +55,15 @@ print("done")
 - Va chạm: chương trình ở bước 6 thất bại với COLLISION — chỉ một engine vật lý thật mới tạo ra kết quả này.
 - Mô hình: URDF SO-101 trong `web/robot-edu/public/assets/so101` (hash mô hình có trong báo cáo job).
 
+## 5a. Edge là dịch vụ systemd (đã cài, chạy local)
+| Việc | Lệnh |
+|---|---|
+| Trạng thái + tự kiểm (identity, bubblewrap, MuJoCo, heartbeat, không serial) | `vista-edge status` |
+| Heartbeat | `vista-edge status` → `api_auth_and_heartbeat.heartbeat: "active"`; DB: `docker exec vista-int-pg psql -U vista_test -d vista_test_int -Atc "select name, now()-last_seen_at from public.robot_devices where name='ubuntu-edge-systemd'"` (≤ ~15 s) |
+| Log job | `vista-edge logs -f` (dòng `job_claimed`) ; audit: bảng `python_lab_job_events` |
+| Khôi phục dịch vụ lỗi | `vista-edge restart`; nếu vẫn lỗi: `vista-edge status` đọc trường `error`; cài lại: `edge/ubuntu-agent/deploy/install_user_service.sh` |
+| Khôi phục sau khi máy khởi động lại | `scripts/demo/start_local_demo.sh` (dựng lại DB/API/web, đăng ký lại thiết bị local, khởi động lại dịch vụ) |
+
 ## 5. Xem log của Edge
 `tail -f /tmp/vista-demo/agent.log` — JSON mỗi dòng: `agent_start`, `job_claimed`, `offline`, `result_rejected`, `lease_lost_discarding`. Không có token/khóa trong log (đã kiểm). Job và audit: bảng `python_lab_jobs`, `python_lab_job_events`.
 

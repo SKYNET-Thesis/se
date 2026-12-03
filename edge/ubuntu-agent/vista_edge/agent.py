@@ -185,12 +185,50 @@ class Worker:
                 log('offline', error=type(e).__name__, retryInS=backoff); self.stop.wait(backoff); backoff = min(backoff * 2, 60.0)
 
 
+def status(identity_path, engine_name='mujoco', service_pid=None, local_only=False):
+    """Self-check used by operators and by `systemctl` health probes. Exit code 0 only when EVERY gate passes. Never opens a serial port and never prints a secret."""
+    out = {'checks': {}, 'physical': 'BLOCKED (this agent has no serial/motor path; mode physical is rejected by the API and the database)'}
+    def gate(name, fn):
+        try: out['checks'][name] = {'ok': True, **(fn() or {})}
+        except SystemExit as e: out['checks'][name] = {'ok': False, 'error': str(e)}
+        except Exception as e: out['checks'][name] = {'ok': False, 'error': f'{type(e).__name__}: {str(e)[:160]}'}
+    box = {}
+    def ident_gate():
+        if stat.S_IMODE(os.stat(identity_path).st_mode) & 0o077: raise SystemExit('identity file is readable by others (chmod 600)')
+        box['ident'] = Identity(identity_path); return {'deviceId': box['ident'].device_id, 'api': box['ident'].api, 'transport': urlparse(box['ident'].api).scheme}
+    def sandbox_gate():
+        r = run_python('robot.home()\nprint("sandbox-ok")', timeout_s=10)
+        if r.get('status') != 'ok': raise SystemExit(f"sandbox failed: {r.get('status')} {r.get('diagnostic', {}).get('message', '')}")
+        return {'isolation': 'bubblewrap (no network, no /home, no devices)'}
+    def engine_gate():
+        sim = build_engine(engine_name)
+        r = sim({'schema': P.SCHEMA, 'schemaVersion': P.SCHEMA_VERSION, 'steps': [{'op': 'home'}, {'op': 'move_joint', 'joint': 'elbow_flex', 'degrees': 10, 'duration_s': 1}]})
+        if r.get('engine') != engine_name: raise SystemExit(f"engine reported {r.get('engine')}")
+        return {'engine': r['engine'], **({'engineVersion': r['engineVersion'], 'modelSha256': r['modelSha256'], 'mjSteps': r['mjSteps']} if engine_name == 'mujoco' else {})}
+    def api_gate():
+        sess = Session(box['ident']); t0 = time.time(); hb = sess.call('POST', '/devices/me/heartbeat')
+        return {'heartbeat': hb.get('status'), 'serverTime': hb.get('serverTime'), 'authenticated': True, 'latencyMs': round((time.time() - t0) * 1000)}
+    def serial_gate():
+        if service_pid is None: return {'note': 'pass --pid <service main pid> to inspect open descriptors'}
+        held = [os.readlink(f'/proc/{service_pid}/fd/{fd}') for fd in os.listdir(f'/proc/{service_pid}/fd') if os.path.islink(f'/proc/{service_pid}/fd/{fd}')]
+        bad = [h for h in held if h.startswith('/dev/tty') or h.startswith('/dev/serial')]
+        if bad: raise SystemExit(f'the service holds serial/tty descriptors: {bad}')
+        return {'serialDescriptorsHeld': 0}
+    gate('identity', ident_gate); gate('sandbox', sandbox_gate); gate('engine', engine_gate)
+    if out['checks']['identity']['ok'] and not local_only: gate('api_auth_and_heartbeat', api_gate)
+    gate('no_serial_access', serial_gate)
+    out['ok'] = all(c['ok'] for c in out['checks'].values())
+    print(json.dumps(out, indent=1)); return 0 if out['ok'] else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='vista-edge-agent')
     sub = ap.add_subparsers(dest='cmd', required=True)
     e = sub.add_parser('enroll'); e.add_argument('--api', required=True); e.add_argument('--code', required=True); e.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json'))
     r = sub.add_parser('run'); r.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json')); r.add_argument('--poll', type=float, default=2.0); r.add_argument('--sandbox-timeout', type=float, default=10.0); r.add_argument('--engine', choices=['mujoco', 'mock'], default='mujoco')
+    st = sub.add_parser('status'); st.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json')); st.add_argument('--engine', choices=['mujoco', 'mock'], default='mujoco'); st.add_argument('--pid', type=int); st.add_argument('--local-only', action='store_true', help='skip the API check (used before service start so a network outage cannot block the boot)')
     a = ap.parse_args(argv)
+    if a.cmd == 'status': return status(a.identity, a.engine, a.pid, a.local_only)
     if a.cmd == 'enroll': return enroll(a.api, a.code, a.identity)
     ident = Identity(a.identity)
     if stat.S_IMODE(os.stat(a.identity).st_mode) & 0o077: raise SystemExit('identity file must be readable only by its owner (chmod 600)')
@@ -202,4 +240,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
