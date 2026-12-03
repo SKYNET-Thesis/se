@@ -32,3 +32,15 @@ Connect/power the Leader and Follower; **detection and read-only inspection only
 
 ## Status words
 Detected: yes. Calibration present: yes (hash recorded). Guard unit-tested on fake bus: yes. Physical motion: **never executed in this sprint**. **Physical Accepted: NO.**
+
+
+## Update 2026-12-04 — owner reports physical testing completed
+**Status: `OWNER-REPORTED, EVIDENCE INCOMPLETE` — Physical Accepted is NOT recorded.** I searched the machine read-only: both calibration files are unchanged since 2026-12-02 (Leader `87039e07…` 14:15, Follower `ba9ceb3d…` 14:16), and there is no guard status file, recording, teleoperation log or acceptance record produced after the preflight. I did not observe the session (no torque, motion or serial access by me).
+
+To record **Physical Accepted** I need, from the owner (no secrets, no tokens):
+1. Which arm moved (Leader serial `5B8E116773` / Follower serial `5B79016810`, confirmed by eye) and the date/time and duration of the session.
+2. The Desktop **action-guard status** after the session (installed = true, refusals count, last refusal code) — the status file is written by the Desktop service while it runs; copy its contents or a screenshot of the Robot Station guard chip.
+3. What was exercised (smallest motion, Leader→Follower teleop, any limit/refusal triggered) and the result, including any grinding, overheating or unexpected motion.
+4. Confirmation that the guard was **active** throughout and no threshold was relaxed.
+5. Any recording / log files kept (paths), and whether calibration was re-run (hashes will then change — please say so).
+Until these are supplied the matrix keeps `Physical Accepted: NO (owner-reported, evidence incomplete)`.
