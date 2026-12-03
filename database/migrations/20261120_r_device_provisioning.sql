@@ -1,11 +1,10 @@
--- Staged migration R: Desktop / Edge device provisioning (per-device identity, enrollment challenge, credential lifecycle).
--- NOT part of the release manifest and NOT approved for Production. Additive and idempotent. No shared or long-lived cloud credential is created here:
+-- Migration R: Desktop / Edge device provisioning (per-device identity, enrollment challenge, credential lifecycle).
+-- Released only through the approval-gated Production Database Release (scope R-V). Additive and idempotent. The runner owns the transaction (no BEGIN/COMMIT here). No shared or long-lived cloud credential is created here:
 -- a device holds its own Ed25519 private key, the server stores only the public key and a hash of the one-time enrollment code.
 -- Depends on: L (runtime role), K (permissions/roles). The runtime role gets SELECT/INSERT/UPDATE only (never DELETE: devices are revoked, not erased).
 -- Rollback (after the API build that uses it no longer runs): DROP TABLE public.device_enrollment_challenges, public.robot_devices;
 --   DELETE FROM public.role_permissions WHERE permission_id IN (SELECT id FROM public.permissions WHERE code='education.devices.manage');
 --   DELETE FROM public.permissions WHERE code='education.devices.manage';
-BEGIN;
 DO $$
 BEGIN
   IF to_regclass('public.organizations') IS NULL OR to_regclass('public.users') IS NULL OR to_regclass('public.robots') IS NULL THEN
@@ -86,4 +85,3 @@ ON CONFLICT (code) DO UPDATE SET description=EXCLUDED.description;
 INSERT INTO public.role_permissions(role_id, permission_id)
 SELECT r.id, p.id FROM public.roles r, public.permissions p WHERE r.code='school_admin' AND r.scope='organization' AND p.code='education.devices.manage'
 ON CONFLICT DO NOTHING;
-COMMIT;

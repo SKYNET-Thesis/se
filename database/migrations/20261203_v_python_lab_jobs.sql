@@ -1,5 +1,5 @@
--- Migration V (STAGED, unapproved, additive, idempotent): Student Python Lab execution jobs.
--- Not registered in database/migrations/manifest.json and NOT for Production until the owner approves a release scope.
+-- Migration V (additive, idempotent; released only through scope R-V): Student Python Lab execution jobs.
+-- Depends on R. Released only through the approval-gated Production Database Release (scope R-V).
 -- Depends on: the base schema, R (robot_devices). Preserves every existing row; creates two new tables only.
 --
 -- python_lab_jobs: one immutable student program (source_code + SHA-256) to be executed by an Edge device in a sandbox.
