@@ -4,7 +4,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$HOME/.local/share/vista-edge"; CONF="$HOME/.config/vista-edge"; UNITS="$HOME/.config/systemd/user"
-command -v bwrap >/dev/null || { echo "bubblewrap is required: sudo apt install bubblewrap"; exit 1; }
+"$HERE/deploy/preflight.sh" || { echo "Preflight failed; nothing was installed."; exit 1; }
 mkdir -p "$APP" "$CONF" "$UNITS" "$HOME/.local/bin"; chmod 700 "$CONF"
 # a private copy of the agent code (the service must not depend on a working tree that may be checked out to another branch)
 rm -rf "$APP/agent"; mkdir -p "$APP/agent"; cp -r "$HERE/vista_edge" "$HERE/requirements.txt" "$APP/agent/"
@@ -19,18 +19,8 @@ VISTA_SO101_MODEL_DIR=$APP/model/so101
 EOT
 chmod 600 "$CONF/agent.env"
 sed "s#%h/.local/share/vista-edge/agent#$APP/agent#" "$HERE/deploy/vista-edge-agent.service" > "$UNITS/vista-edge-agent.service"
-cat > "$HOME/.local/bin/vista-edge" <<EOT
-#!/usr/bin/env bash
-# vista-edge status | enroll --api URL --code CODE | logs | restart | stop | start
-set -e; APP="$APP"; CONF="$CONF"; . "\$CONF/agent.env"; export VISTA_SO101_MODEL_DIR
-case "\${1:-status}" in
-  status) PID=\$(systemctl --user show -p MainPID --value vista-edge-agent 2>/dev/null || true); echo "service: \$(systemctl --user is-active vista-edge-agent || true)  enabled: \$(systemctl --user is-enabled vista-edge-agent 2>/dev/null || true)  restarts: \$(systemctl --user show -p NRestarts --value vista-edge-agent)"; cd "\$APP/agent"; exec "\$APP/venv/bin/python" -m vista_edge.agent status --identity "\$VISTA_EDGE_IDENTITY" --engine "\$VISTA_EDGE_ENGINE" \${PID:+--pid \$PID} ;;
-  enroll) shift; cd "\$APP/agent"; exec "\$APP/venv/bin/python" -m vista_edge.agent enroll --identity "\$VISTA_EDGE_IDENTITY" "\$@" ;;
-  logs) shift; exec journalctl --user -u vista-edge-agent "\${@:--n 50 --no-pager}" ;;
-  start|stop|restart) exec systemctl --user "\$1" vista-edge-agent ;;
-  *) echo "usage: vista-edge status|enroll --api URL --code CODE|logs [journalctl args]|start|stop|restart"; exit 2 ;;
-esac
-EOT
+sed -e "s#@APP@#$APP#" -e "s#@CONF@#$CONF#" "$HERE/deploy/vista-edge.sh" > "$HOME/.local/bin/vista-edge"
+echo "$(cd "$HERE/../.." && pwd)" > "$CONF/source"
 chmod +x "$HOME/.local/bin/vista-edge"
 systemctl --user daemon-reload; systemctl --user enable vista-edge-agent.service >/dev/null 2>&1
 echo "Installed. Linger (start at boot without login): $(loginctl show-user "$USER" -p Linger --value) (if 'no': sudo loginctl enable-linger $USER)"

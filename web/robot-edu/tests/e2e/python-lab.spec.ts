@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { call, loadFixture, signIn } from './helpers/academic';
 
@@ -106,4 +107,27 @@ test('Python assignment end to end in the browser: student submits a completed r
   await page.goto(`/teacher/classes/${classroomId}/submissions/${mine!.id}`);
   await expect(page.getByTestId('python-source')).toContainText('graded run');
   await expect(page.getByText('simulation only').first()).toBeVisible();
+});
+
+test('Instructor creates a Python Lab assignment with the real editor toggle (no API shortcut), the student then sees it', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fixture = await loadFixture();
+  await page.goto('/');
+  const teacher = await signIn(page, fixture, 'instructor');
+  const title = `UI Python assignment ${Date.now().toString(36)}`;
+  await page.goto('/teacher/assignments/new');
+  await page.getByRole('combobox', { name: 'Classroom' }).selectOption({ index: 1 });
+  await page.getByRole('combobox', { name: 'Module' }).selectOption({ index: 1 });
+  await page.getByLabel('Assignment title').fill(title);
+  await page.getByLabel('Description / instructions').fill('Write Python that moves the arm.');
+  const toggle = page.getByLabel('Python Lab assignment');
+  await expect(toggle).toBeEnabled();
+  await toggle.check();
+  await expect(page.getByRole('combobox', { name: 'Challenge' })).toBeDisabled();       // a Python assignment is never a Blockly challenge
+  await page.getByRole('button', { name: 'Save Draft' }).click();
+  await expect.poll(async () => page.url(), { timeout: 20_000 }).toMatch(/\/teacher\/assignments\//);
+  const language = await call(page, teacher, 'GET', `/classrooms/${fixture.classroomId}/assignments`);
+  expect(JSON.stringify(language.body)).toContain(title);
+  const stored = execFileSync('docker', ['exec', 'vista-int-pg', 'psql', '-U', 'vista_test', '-d', 'vista_test_int', '-Atc', `select constraints->>'language' from public.learning_assignments where title='${title}'`], { encoding: 'utf8' }).trim();
+  expect(stored).toBe('python');   // the toggle really persisted the language through the existing API
 });

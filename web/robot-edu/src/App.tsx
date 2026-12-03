@@ -16,6 +16,7 @@ import { CourseInfo } from './pages/CourseInfo';
 import { ActivityReader } from './pages/ActivityReader';
 const PythonLab = lazy(() => import('./pages/PythonLab').then((module) => ({ default: module.PythonLab })));
 const PythonJobs = lazy(() => import('./pages/teacher/PythonJobs').then((module) => ({ default: module.PythonJobs })));
+const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
 const Practice = lazy(() => import('./pages/Practice').then((module) => ({ default: module.Practice })));
 import { SimulationResult } from './pages/SimulationResult';
@@ -131,6 +132,7 @@ export function App() {
  <Route path="school/quizzes" element={<RequireRole roles={['school_admin']}><QuizDeliveries audience="school" /></RequireRole>} />
                   <Route path="school/courses" element={<RequireRole roles={['school_admin']}><SchoolCourses /></RequireRole>} />
                   <Route path="school/offerings" element={<RequireRole roles={['school_admin']}><SchoolOfferings /></RequireRole>} />
+                  <Route path="school/devices" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><EdgeDevices /></Suspense></RequireRole>} />
                   <Route path="school/profile" element={<RequireRole roles={['school_admin']}><SchoolProfile /></RequireRole>} />
                   <Route path="school/roles" element={<RequireRole roles={['school_admin']}><SchoolRoles /></RequireRole>} />
                   <Route path="school/import" element={<RequireRole roles={['school_admin']}><SchoolImportUsers /></RequireRole>} />

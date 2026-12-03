@@ -39,6 +39,8 @@ export interface DraftAssignmentInput {
   challengeId: string;
   title: string;
   instructions: string;
+  /** `python`: a Python Lab assignment (the student submits a completed simulation run). Omitted = the existing Blockly flow. */
+  language?: 'python';
 }
 
 export function createDraftBody(input: DraftAssignmentInput) {
@@ -47,6 +49,7 @@ export function createDraftBody(input: DraftAssignmentInput) {
     ...(input.challengeId ? { challengeId: input.challengeId } : {}),
     title: input.title.trim(),
     instructions: input.instructions.trim(),
+    ...(input.language === 'python' && !input.challengeId ? { language: 'python' as const } : {}),
   };
 }
 
