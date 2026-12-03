@@ -49,6 +49,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
     { to: '/python-lab', label: 'Python Lab', icon: PuzzleIcon },
+    { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
     { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]
 
@@ -72,6 +73,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
     { to: '/teacher/python-jobs', label: 'Python Lab runs', icon: InboxIcon },
+    { to: '/teacher/questions', label: 'Student questions', icon: InboxIcon },
     { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon },
     { to: '/courses', label: 'Student catalogue', icon: BookOpenIcon }]
@@ -93,7 +95,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/admin/organizations', label: 'Organizations', icon: BuildingIcon },
     { to: '/admin/robots', label: 'Robot Resources', icon: BotIcon },
-    { to: '/admin/students', label: 'Student accounts', icon: UsersIcon }]
+    { to: '/admin/students', label: 'Student accounts', icon: UsersIcon },
+    { to: '/admin/support', label: 'Support inbox', icon: InboxIcon }]
 
   },
   {
@@ -115,6 +118,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/school/import', label: 'Import users', icon: InboxIcon },
     { to: '/school/roles', label: 'Roles & permissions', icon: ClipboardCheckIcon },
     { to: '/school/devices', label: 'Edge devices', icon: Cpu },
+    { to: '/school/support', label: 'Device support', icon: InboxIcon },
     { to: '/school/profile', label: 'School profile', icon: BuildingIcon }]
   },
   {
