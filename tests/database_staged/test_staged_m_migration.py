@@ -40,14 +40,9 @@ class StagedMigrationMTests(unittest.TestCase):
         finally:
             run(undo)
 
-    def _extension_present(self):
-        return bool(km.present_staged_extension(URL, ROOT))
-
-    def test_staged_device_tables_are_verified_with_their_exact_grants_not_waved_through(self):
-        if not self._extension_present():  # M-only database: apply the staged R through the same guarded disposable-database script (idempotent)
-            import subprocess, sys
-            subprocess.run([sys.executable, str(ROOT / "scripts/apply_staged_migration_to_test_database.py"), "--database-url", URL, str(ROOT / "database/staged-migrations/20261120_r_device_provisioning.sql")], check=True, capture_output=True, cwd=ROOT)
-        self.assertEqual(km.staged_extension_privileges(ROOT)["robot_devices"], {"SELECT", "INSERT", "UPDATE"})
+    def test_released_device_tables_are_verified_with_their_exact_grants_not_waved_through(self):
+        # R (device provisioning) is part of the release inventory (scope R-V): the bootstrapped database already has it, nothing to apply here.
+        self.assertEqual(km.staged_extension_privileges(ROOT, km.RELEASED_EXTENSION_FILES)["robot_devices"], {"SELECT", "INSERT", "UPDATE"})
         # an extra privilege on a device table must fail the exact-grant check
         failed = self._with_statement("GRANT DELETE ON public.robot_devices TO vista_app_runtime", "REVOKE DELETE ON public.robot_devices FROM vista_app_runtime")
         self.assertIn("complete table allowlist has exactly the required privileges", failed)
@@ -65,10 +60,10 @@ class StagedMigrationMTests(unittest.TestCase):
         import inspect
         source = inspect.getsource(km.verify)
         # Only the disposable staged path may extend the frozen allowlist with STAGED tables; the production path accepts nothing but the reviewed,
-        # released additive scopes (exactly scope S's table, with the exact grants its own SQL declares).
+        # released additive scopes (scope S's table and the R-V tables, with the exact grants their own SQL declares).
         self.assertIn("present_staged_extension(url, root, staged)", source)
-        self.assertEqual(km.RELEASED_EXTENSION_FILES, ["database/migrations/20261127_s_classroom_lab_sessions.sql"])
-        self.assertEqual(km.staged_extension_privileges(ROOT, km.RELEASED_EXTENSION_FILES), {"classroom_lab_sessions": {"SELECT", "INSERT", "UPDATE"}})
+        self.assertEqual(km.RELEASED_EXTENSION_FILES, ["database/migrations/20261127_s_classroom_lab_sessions.sql", "database/migrations/20261203_r_device_provisioning.sql", "database/migrations/20261203_v_python_lab_jobs.sql"])
+        self.assertEqual(km.staged_extension_privileges(ROOT, km.RELEASED_EXTENSION_FILES), {"classroom_lab_sessions": {"SELECT", "INSERT", "UPDATE"}, "robot_devices": {"SELECT", "INSERT", "UPDATE"}, "device_enrollment_challenges": {"SELECT", "INSERT", "UPDATE"}, "python_lab_jobs": {"SELECT", "INSERT", "UPDATE"}, "python_lab_job_events": {"SELECT", "INSERT"}})
 
     def test_staged_application_never_marks_m_as_released(self):
         ledger = base.query(URL, "SELECT COALESCE(json_agg(version ORDER BY version),'[]'::json)::text FROM public.vista_schema_migrations")

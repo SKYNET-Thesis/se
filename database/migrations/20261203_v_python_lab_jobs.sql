@@ -62,17 +62,26 @@ CREATE INDEX IF NOT EXISTS ix_python_lab_job_events_job ON public.python_lab_job
 
 ALTER TABLE public.python_lab_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.python_lab_job_events ENABLE ROW LEVEL SECURITY;
+-- One loop per privilege set, each with a literal `GRANT ... ON TABLE public.%I TO vista_app_runtime`, so the release verifiers can parse the exact grants from this file.
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['python_lab_jobs','python_lab_job_events'] LOOP
+  FOREACH t IN ARRAY ARRAY['python_lab_jobs'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime') THEN
-      IF t = 'python_lab_jobs' THEN
-        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE public.python_lab_jobs TO vista_app_runtime';
-      ELSE
-        EXECUTE 'GRANT SELECT, INSERT ON TABLE public.python_lab_job_events TO vista_app_runtime';
-        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public.python_lab_job_events_id_seq TO vista_app_runtime';
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO vista_app_runtime', t);
+      IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND policyname='vista_app_runtime_backend_access') THEN
+        EXECUTE format('CREATE POLICY vista_app_runtime_backend_access ON public.%I FOR ALL TO vista_app_runtime USING (true) WITH CHECK (true)', t);
       END IF;
+    END IF;
+  END LOOP;
+END $$;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['python_lab_job_events'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime') THEN
+      EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO vista_app_runtime', t);
+      EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public.python_lab_job_events_id_seq TO vista_app_runtime';
       IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND policyname='vista_app_runtime_backend_access') THEN
         EXECUTE format('CREATE POLICY vista_app_runtime_backend_access ON public.%I FOR ALL TO vista_app_runtime USING (true) WITH CHECK (true)', t);
       END IF;
