@@ -12,15 +12,21 @@ const f = fixture as unknown as { classroomId: string; programAssignmentId: stri
 
 test('rubric levels: template, descriptors, partial draft, release gate, student result, Gradebook', async ({ page, browser }) => {
   test.setTimeout(240_000);
-  // 1. instructor applies the Blockly template in the real assignment editor and saves
+  // 0. Test isolation: this journey creates its OWN draft assignment instead of reusing the shared fixture delivery, whose rubric earlier specs of the same run may already have
+  //    scored (a scored rubric is locked, which hid the template control). The shared fixture is left untouched.
   const teacherToken = await signIn(page, fixture, 'instructor');
-  await page.goto(`/teacher/assignments/${f.classroomId}/${f.programAssignmentId}/edit`);
+  const draft = await call(page, teacherToken, 'POST', `/classrooms/${f.classroomId}/assignments`, { lessonId: (fixture as unknown as { lessonId: string }).lessonId, title: `Rubric levels ${Date.now().toString(36)}`, instructions: 'Levels journey.' });
+  expect(draft.status).toBe(201);
+  const assignmentId = draft.body.assignment_id as string; const deliveryId = draft.body.id as string;
+  // 1. instructor applies the Blockly template in the real assignment editor and saves
+  await page.goto(`/teacher/assignments/${f.classroomId}/${assignmentId}/edit`);
   await page.getByLabel('Apply rubric template').selectOption('blockly');
   await expect(page.getByLabel('Criterion 1 title')).toHaveValue('Program correctness');
   await expect(page.getByText('Total: 36 points')).toBeVisible();
   await page.getByRole('button', { name: 'Save rubric' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Rubric saved.' })).toBeVisible();
-  const saved = await call(page, teacherToken, 'GET', `/classrooms/${f.classroomId}/assignments/${f.programAssignmentId}/rubric`);
+  const saved = await call(page, teacherToken, 'GET', `/classrooms/${f.classroomId}/assignments/${assignmentId}/rubric`);
+  expect((await call(page, teacherToken, 'POST', `/classrooms/${f.classroomId}/assignments/${assignmentId}/publish`)).status).toBeLessThan(300);
   const criteria = saved.body.criteria as Array<{ id: string; title: string; maxPoints: number; descriptors: string[] | null }>;
   expect(criteria.map((c) => c.maxPoints)).toEqual([12, 8, 4, 8, 4]);
   expect(criteria[0].descriptors?.[0]).toBe('All required logic works');
@@ -28,10 +34,10 @@ test('rubric levels: template, descriptors, partial draft, release gate, student
   // 2. student: sees the level descriptors before submitting, then submits
   const studentPage = await browser.newPage();
   const studentToken = await signIn(studentPage, fixture, 'student');
-  await studentPage.goto(`/my-learning/${f.programDeliveryId}`);
+  await studentPage.goto(`/my-learning/${deliveryId}`);
   await expect(studentPage.getByRole('group', { name: /Achievement levels for Program correctness/ }).or(studentPage.getByLabel(/Achievement levels for Program correctness/))).toBeVisible();
   await expect(studentPage.getByText('All required logic works')).toBeVisible();
-  const attempt = await call(studentPage, studentToken, 'POST', `/classroom-assignments/${f.programDeliveryId}/attempts`);
+  const attempt = await call(studentPage, studentToken, 'POST', `/classroom-assignments/${deliveryId}/attempts`);
   const attemptId = (attempt.body as { id: string }).id;
   const program = await call(studentPage, studentToken, 'POST', `/me/attempts/${attemptId}/program`, { title: 'Levels', workspaceJson: { blocks: { languageVersion: 0, blocks: [] } }, robotProgram: { kind: 'robot_program', schemaVersion: 1, steps: [{ type: 'home', arm: 'left' }] } });
   const version = await call(studentPage, studentToken, 'POST', `/me/programs/${(program.body as { id: string }).id}/versions`, { changeSummary: 'levels' });
