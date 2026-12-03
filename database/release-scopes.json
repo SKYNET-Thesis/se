@@ -309,6 +309,54 @@
         "functions": 15
       },
       "verifier": "tu"
+    },
+    "R-V": {
+      "description": "Migration R (device provisioning: robot_devices, device_enrollment_challenges with RLS, one backend policy and runtime SELECT/INSERT/UPDATE; permission education.devices.manage for school_admin) and migration V (Student Python Lab: python_lab_jobs with runtime SELECT/INSERT/UPDATE and a CHECK that only 'simulation' jobs can be stored; python_lab_job_events append-only with runtime SELECT/INSERT). Additive only: 4 new tables, no existing table/column/policy/trigger/function changes, no row rewritten. Requires D-L, N, O-Q, S and T-U applied.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Order: apply the migrations FIRST, then deploy the API that contains the python-lab module and DEVICE_PROVISIONING_ENABLED=true with DEVICE_TOKEN_SECRET (>=48 characters). An API without these tables ignores them; the new API's job and device routes fail until they exist. The same API release also changes authorization: memberships count only inside [starts_at, ends_at); run `verify_production_release_rv.py --preview` and review membership_impact_of_the_api_change BEFORE deploying the API.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required"
+      ],
+      "versions": [
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs"
+      ],
+      "sha256": {
+        "20261203_r_device_provisioning": "8f776afb34200e120261058530957518f4a431132fc4e52afc8d1487f7f7aff2",
+        "20261203_v_python_lab_jobs": "3aa58762923514929470f47ea1d221e8e87860edc28a3151cb293cc3139d27c0"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 92,
+        "rls_enabled": 50,
+        "policies": 49,
+        "triggers": 22,
+        "functions": 15
+      },
+      "expectedCatalogAfter": {
+        "tables": 96,
+        "rls_enabled": 54,
+        "policies": 53,
+        "triggers": 22,
+        "functions": 15
+      },
+      "verifier": "rv"
     }
   }
 }

@@ -188,7 +188,7 @@ class StaticSafeguardTests(unittest.TestCase):
         self.assertEqual(d_i["versions"], [e["version"] for e in manifest["migrations"]][: len(d_i["versions"])])
         self.assertIn("20261114_j_one_submission_per_attempt", d_i["excludedVersions"])  # Stage J can never ride along with D-I
         registered = [e["version"] for e in manifest["migrations"]]
-        reviewed = d_i["versions"] + scopes["J"]["versions"] + scopes["K-L"]["versions"] + scopes["N"]["versions"] + scopes["O-Q"]["versions"] + scopes["S"]["versions"] + scopes["T-U"]["versions"]
+        reviewed = d_i["versions"] + scopes["J"]["versions"] + scopes["K-L"]["versions"] + scopes["N"]["versions"] + scopes["O-Q"]["versions"] + scopes["S"]["versions"] + scopes["T-U"]["versions"] + scopes["R-V"]["versions"]
         self.assertEqual(registered[:len(reviewed)], reviewed)  # J precedes K-L, which precede N; M is staged, not manifested
         # Every manifest migration now belongs to exactly one reviewed (not necessarily approved) scope.
         unscoped = registered[len(reviewed):]

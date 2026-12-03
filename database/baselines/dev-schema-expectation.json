@@ -1,16 +1,16 @@
 {
   "counts": {
-    "columns": 850,
-    "constraints": 519,
+    "columns": 911,
+    "constraints": 551,
     "foreign_tables": 0,
     "functions": 15,
-    "indexes": 252,
+    "indexes": 266,
     "materialized_views": 0,
-    "policies": 49,
-    "rls_enabled": 50,
+    "policies": 53,
+    "rls_enabled": 54,
     "rls_forced": 0,
-    "sequences": 1,
-    "tables": 92,
+    "sequences": 2,
+    "tables": 96,
     "triggers": 22,
     "types": 1,
     "views": 0
@@ -31,8 +31,10 @@
     "20261120_q_media_archive",
     "20261127_s_classroom_lab_sessions",
     "20261128_t_rubric_level_descriptors",
-    "20261128_u_staff_password_change_required"
+    "20261128_u_staff_password_change_required",
+    "20261203_r_device_provisioning",
+    "20261203_v_python_lab_jobs"
   ],
   "note": "Schema fingerprint of a fresh PostgreSQL 17 bootstrap (baseline + manifest migrations) for a database owned by user vista_test. Regenerate with --verify-only --write-expectation after a reviewed manifest change.",
-  "schemaFingerprint": "90ef09de33f51fb9d14e297a5d4a9f8b2fd6abcb2dc837c7897ce9c91c42f235"
+  "schemaFingerprint": "25a8db525ee25606b609912172969887498026e05b44cc75ab9f8648955cb02e"
 }

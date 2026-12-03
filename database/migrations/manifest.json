@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "a0252d4cead27805022fcad91b3155bc7f41b498",
+  "sourceCommit": "7d2802c307d3b5a3ca9ab094ba3bb6f53b31717a",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -108,7 +108,7 @@
     {
       "version": "20261203_v_python_lab_jobs",
       "path": "database/migrations/20261203_v_python_lab_jobs.sql",
-      "sha256": "a662d10170acf9e190f2265e45ec72018b81e16c1cac7d97e8885cb54c1a0c00",
+      "sha256": "3aa58762923514929470f47ea1d221e8e87860edc28a3151cb293cc3139d27c0",
       "order": 18
     }
   ]
