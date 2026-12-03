@@ -34,7 +34,7 @@ test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/
   await expect(page.getByText('COMPLETED', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('console')).toContainText('hello from the lab');
   await expect(page.getByText(/Robot plan \(3 commands\)/)).toBeVisible();
-  await expect(page.getByTestId('sim-result')).toContainText('Simulation passed (mock)');
+  await expect(page.getByTestId('sim-result')).toContainText(/Simulation passed \((mock|mujoco)\)/);
   await expect(page.getByTestId('sim-result')).toContainText('no robot moved');
 
   // 2. syntax error is explained with its line
@@ -58,7 +58,7 @@ test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/
   await expect(page.getByRole('heading', { name: 'Python Lab runs' })).toBeVisible();
   await page.getByRole('button', { name: /COMPLETED/ }).first().click();
   await expect(page.getByTestId('job-detail')).toContainText("hello from the lab");
-  await expect(page.getByTestId('job-detail')).toContainText('Simulation engine: mock');
+  await expect(page.getByTestId('job-detail')).toContainText(/Simulation engine: (mock|mujoco)/);
 });
 
 test('Python Lab is not reachable by an instructor as a student page (role gate)', async ({ page }) => {

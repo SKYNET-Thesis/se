@@ -3,7 +3,7 @@ export type PythonJobState = 'CREATED' | 'VALIDATING' | 'SIMULATING' | 'READY_FO
 export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
   plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string } | null;
-  result: { simulation?: { engine?: string; duration_s?: number; maxSpeedDegPerS?: number; finalPose?: Record<string, number> } | null } | null;
+  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number> } | null } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
 }
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);

@@ -79,7 +79,7 @@ export function PythonLab() {
               {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
               <div><h3 className="text-sm font-medium">Console</h3><pre className="mt-1 max-h-48 overflow-auto rounded-md bg-sunken p-3 text-xs" data-testid="console">{current.stdout || (isTerminal(current.state) ? '(no output)' : '…')}</pre></div>
               {current.plan && <div><h3 className="text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</h3><ol className="mt-1 max-h-40 list-decimal overflow-auto pl-5 text-xs">{current.plan.steps.map((s, i) => <li key={i}><code>{JSON.stringify(s)}</code></li>)}</ol></div>}
-              {sim && <div className="rounded-md bg-ok-soft p-3 text-sm text-ok" data-testid="sim-result">Simulation passed ({sim.engine}) — {sim.duration_s}s, peak speed {sim.maxSpeedDegPerS}°/s. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
+              {sim && <div className="rounded-md bg-ok-soft p-3 text-sm text-ok" data-testid="sim-result">Simulation passed ({sim.engine}) — {sim.duration_s ?? sim.simTime}s{sim.engine === 'mujoco' ? `, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `, peak speed ${sim.maxSpeedDegPerS}°/s`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
             </div>)}
           <div><h3 className="text-sm font-medium">My runs</h3>
             {jobs.length === 0 ? <p className="text-sm text-ink-muted">Nothing yet.</p> : <ul className="mt-1 divide-y divide-line rounded-md border border-line">{jobs.slice(0, 10).map((j) => (

@@ -16,6 +16,20 @@ from . import plan as P
 from .sandbox import run_python
 from .simulate import simulate
 
+
+def build_engine(name):
+    """No silent fallback: the engine is chosen explicitly. `mujoco` fails fast when the model or MuJoCo is missing; `mock` is for tests only."""
+    if name == 'mock': return simulate
+    from .mujoco_engine import Engine
+    return Engine().simulate
+
+try:
+    from .mujoco_engine import SimError
+    SimErrors = SimError
+except ImportError:  # mujoco not installed: only the mock engine can be used
+    class SimErrors(Exception):
+        def as_dict(self): return {}
+
 LOOPBACK = {'127.0.0.1', 'localhost', '::1'}
 b64u = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=').decode()
 
@@ -144,7 +158,7 @@ class Worker:
             try:
                 self.s.call('POST', f'/devices/me/python-jobs/{jid}/progress', {'state': 'SIMULATING'})
                 sim = self.sim(res['plan'])
-            except P.PlanError as e:
+            except (P.PlanError, SimErrors) as e:
                 return self._report(jid, {'status': 'failed', 'stdout': res.get('stdout', ''), 'diagnostic': {'kind': 'simulation', **e.as_dict()}})
             except ApiError as e:
                 if e.status in (404, 409): log('lease_lost_discarding', job=jid); return
@@ -175,13 +189,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='vista-edge-agent')
     sub = ap.add_subparsers(dest='cmd', required=True)
     e = sub.add_parser('enroll'); e.add_argument('--api', required=True); e.add_argument('--code', required=True); e.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json'))
-    r = sub.add_parser('run'); r.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json')); r.add_argument('--poll', type=float, default=2.0); r.add_argument('--sandbox-timeout', type=float, default=10.0)
+    r = sub.add_parser('run'); r.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json')); r.add_argument('--poll', type=float, default=2.0); r.add_argument('--sandbox-timeout', type=float, default=10.0); r.add_argument('--engine', choices=['mujoco', 'mock'], default='mujoco')
     a = ap.parse_args(argv)
     if a.cmd == 'enroll': return enroll(a.api, a.code, a.identity)
     ident = Identity(a.identity)
     if stat.S_IMODE(os.stat(a.identity).st_mode) & 0o077: raise SystemExit('identity file must be readable only by its owner (chmod 600)')
-    log('agent_start', deviceId=ident.device_id, api=ident.api)
-    w = Worker(Session(ident), sandbox_timeout=a.sandbox_timeout, poll_s=a.poll)
+    sim = build_engine(a.engine)
+    log('agent_start', deviceId=ident.device_id, api=ident.api, engine=a.engine)
+    w = Worker(Session(ident), sandbox_timeout=a.sandbox_timeout, poll_s=a.poll, sim=sim)
     try: w.run()
     except KeyboardInterrupt: log('agent_stop')
 

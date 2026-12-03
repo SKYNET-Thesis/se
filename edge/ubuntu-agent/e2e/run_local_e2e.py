@@ -16,6 +16,7 @@ OTHER_ORG = FX['otherSchoolId']
 U = FX['users']
 HERE = Path(__file__).resolve().parents[1]
 results = []
+ENGINE = os.environ.get('VISTA_E2E_ENGINE', 'mock')  # 'mujoco' runs the agents with the real MuJoCo engine (use the edge venv python)
 
 
 def tok(auth_user_id): return json.load(urllib.request.urlopen(f'{JWKS}/token?sub={auth_user_id}'))['access_token']
@@ -49,7 +50,7 @@ def make_identity(org_admin_auth_id, org, name):
 procs = []
 def start_agent(identity, timeout=3, label='agent'):
     log = open(f'/tmp/vista-edge-{label}.log', 'w')
-    p = subprocess.Popen([sys.executable, '-m', 'vista_edge.agent', 'run', '--identity', identity, '--poll', '1', '--sandbox-timeout', str(timeout)], cwd=HERE, stdout=log, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([sys.executable, '-m', 'vista_edge.agent', 'run', '--identity', identity, '--poll', '1', '--sandbox-timeout', str(timeout), '--engine', ENGINE], cwd=HERE, stdout=log, stderr=subprocess.STDOUT)
     procs.append(p); return p
 def stop(p, sig=signal.SIGTERM):
     p.send_signal(sig); p.wait(timeout=15)
@@ -93,6 +94,7 @@ def main():
         ('500 degrees -> rejected', "robot.move_joint('elbow_flex', 500)", 'FAILED', 'OUT_OF_RANGE'),
         ('Unknown joint -> rejected', "robot.move_joint('nose', 5)", 'FAILED', 'UNKNOWN_JOINT'),
         ('Unsupported robot API -> rejected', 'robot.fly()', 'FAILED', 'runtime'),
+        *([('MuJoCo: self-colliding but plan-legal pose -> FAILED (COLLISION)', "robot.move_joint('shoulder_pan', 60, 3)\nrobot.move_joint('shoulder_lift', 90, 3)\nrobot.move_joint('elbow_flex', 60, 3)", 'FAILED', 'COLLISION')] if ENGINE == 'mujoco' else []),
         ('Infinite loop -> timeout', 'while True: pass', 'FAILED', 'timeout'),
         ('Sandbox: network blocked', "import socket\ntry:\n    socket.create_connection(('1.1.1.1', 53), 2); print('OPEN')\nexcept OSError: print('BLOCKED')\nrobot.home()", 'COMPLETED', None),
         ('Output flood is capped', "for _ in range(100000): print('x' * 100)\nrobot.home()", 'COMPLETED', None),
@@ -103,7 +105,8 @@ def main():
         d = j.get('diagnostic') or {}
         ok = j['state'] == state and (code is None or code in (d.get('kind'), d.get('code'), d.get('sandboxStatus')))
         extra = ''
-        if name.startswith('Valid'): ok = ok and j['plan']['steps'][1]['joint'] == 'elbow_flex' and j['result']['simulation']['engine'] == 'mock' and j['stdout'] == 'hello\n'; extra = j['result']['simulation']
+        if name.startswith('Valid') and ENGINE == 'mujoco': ok = ok and j['result']['simulation']['collisions'] == [] and len(j['result']['simulation']['modelSha256']) == 64 and j['result']['simulation']['mjSteps'] > 1000
+        if name.startswith('Valid'): ok = ok and j['plan']['steps'][1]['joint'] == 'elbow_flex' and j['result']['simulation']['engine'] == ENGINE and j['stdout'] == 'hello\n'; extra = j['result']['simulation']
         if 'network' in name: ok = ok and j['stdout'].strip() == 'BLOCKED'
         if 'flood' in name: ok = ok and len(j['stdout']) <= 8192
         record(name, ok, {'state': j['state'], 'diag': {k: d.get(k) for k in ('kind', 'code', 'sandboxStatus')}, 'sim': extra})
@@ -198,7 +201,7 @@ def main():
     results.append({'test': 'Hardware ownership conflict', 'status': 'BLOCKED', 'evidence': 'no physical path exists: mode=physical is rejected by the API and by a DB CHECK; hardware UNAVAILABLE'})
     results.append({'test': 'Expired approval / revoked approver', 'status': 'NOT_RUN', 'evidence': 'approval states are reserved for the physical path (not implemented)'})
     summary = {s: sum(r['status'] == s for r in results) for s in ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN')}
-    json.dump({'at': time.strftime('%FT%TZ', time.gmtime()), 'summary': summary, 'results': results}, open('/tmp/vista-python-lab-e2e-evidence.json', 'w'), indent=1)
+    json.dump({'at': time.strftime('%FT%TZ', time.gmtime()), 'summary': summary, 'results': results}, open(f'/tmp/vista-python-lab-e2e-evidence-{ENGINE}.json', 'w'), indent=1)
     print(summary); return 0 if summary['FAIL'] == 0 else 1
 
 

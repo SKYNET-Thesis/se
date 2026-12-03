@@ -211,8 +211,13 @@ export class PythonLabService {
       else if (body.status === "completed") {
         try {
           plan = validatePlan(body.plan);
-          const sim = body.simulation as { engine?: unknown; ok?: unknown } | undefined;
+          const sim = body.simulation as { engine?: unknown; ok?: unknown; modelSha256?: unknown; mjSteps?: unknown; simTime?: unknown; collisions?: unknown; stateDigest?: unknown } | undefined;
           if (!sim || typeof sim !== "object" || !["mock", "mujoco"].includes(String(sim.engine)) || sim.ok !== true) throw new PlanError("SIMULATION_MISSING", "A passing simulation report is required.");
+          if (sim.engine === "mujoco") { // a "mujoco" label alone proves nothing: the report must carry the physical evidence a real run produces
+            const hex64 = (v: unknown) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+            if (!hex64(sim.modelSha256) || !hex64(sim.stateDigest) || !Number.isInteger(sim.mjSteps) || (sim.mjSteps as number) <= 0 || typeof sim.simTime !== "number" || !(sim.simTime > 0) || !Array.isArray(sim.collisions) || sim.collisions.length !== 0)
+              throw new PlanError("SIMULATION_EVIDENCE_INVALID", "The MuJoCo report lacks the evidence of a real, collision-free run.");
+          }
           simulation = sim; state = "COMPLETED";
         } catch (e) {
           if (!(e instanceof PlanError)) throw e;
