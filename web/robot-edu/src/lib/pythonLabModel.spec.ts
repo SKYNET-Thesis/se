@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_CODE, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone } from './pythonLabModel';
+import { STARTER_CODE, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone } from './pythonLabModel';
 
 describe('pythonLabModel', () => {
   it('classifies states', () => {
@@ -28,5 +28,12 @@ describe('pythonLabModel', () => {
   it('picks only an ACTIVE student membership', () => {
     expect(pickOrganizationId([{ organizationId: 'o1', status: 'suspended', roleCode: 'student' }, { organizationId: 'o2', status: 'active', roleCode: 'student' }])).toBe('o2');
     expect(pickOrganizationId([{ organizationId: 'o1', status: 'active', roleCode: 'instructor' }])).toBeNull();
+  });
+  it('only a COMPLETED run that has not been submitted can be submitted', () => {
+    expect(canSubmit({ state: 'COMPLETED', submission: null })).toBe(true);
+    expect(canSubmit({ state: 'COMPLETED', submission: { submissionId: 's1' } })).toBe(false);
+    expect(canSubmit({ state: 'FAILED', submission: null })).toBe(false);
+    expect(canSubmit({ state: 'SIMULATING', submission: null })).toBe(false);
+    expect(canSubmit(null)).toBe(false);
   });
 });

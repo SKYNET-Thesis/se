@@ -1,0 +1,80 @@
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { PrismaService } from "../../common/database/prisma.service";
+import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
+import { LearningService } from "../learning/learning.service";
+import { ProgrammingService } from "../learning/programming.service";
+
+/**
+ * Python Lab -> the EXISTING Assignment / Attempt / Submission / Rubric / Gradebook flow.
+ * A Python assignment is a normal classroom assignment whose `constraints.language = 'python'`. The student submits a COMPLETED simulation job; the program and plan
+ * come from the server-stored job (never from the client), and every rule of the existing flow still applies because the existing services do the work
+ * (enrolment, availability window, attempt limit, one final submission per attempt). Nothing is graded or released automatically: the submission waits for the
+ * instructor, who uses the existing rubric and release flow.
+ */
+@Injectable()
+export class PythonLabSubmissionService {
+  constructor(private readonly prisma: PrismaService, private readonly learning: LearningService, private readonly programming: ProgrammingService) {}
+
+  /** Published Python assignments the student can open now (active classroom, offering and enrolment, inside the availability window, student membership in force). */
+  async availableAssignments(user: AuthenticatedUser) {
+    const orgs = user.memberships.filter((m) => m.status === "active" && m.permissions.includes("learning.work.write")).map((m) => m.organizationId);
+    if (!orgs.length) return [];
+    return this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
+      `SELECT ca.id AS "classroomAssignmentId", a.title, a.instructions, ca.due_at AS "dueAt", c.name AS "classroomName", c.organization_id AS "organizationId", ca.max_attempts AS "maxAttempts"
+       FROM public.learning_classroom_assignments ca
+       JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language'='python'
+       JOIN public.learning_lessons l ON l.id=a.lesson_id
+       JOIN public.learning_classrooms c ON c.id=ca.classroom_id AND c.status='active'
+       JOIN public.learning_course_offerings o ON o.id=c.offering_id AND o.course_id=l.course_id AND o.status='active'
+       JOIN public.learning_enrollments e ON e.course_id=l.course_id AND e.offering_id=o.id AND e.classroom_id=c.id AND e.learner_user_id=$1::uuid AND e.status='active'
+       WHERE ca.status='published' AND (ca.available_from IS NULL OR ca.available_from<=now()) AND (ca.close_at IS NULL OR ca.close_at>now()) AND c.organization_id = ANY($2::uuid[])
+       ORDER BY ca.due_at NULLS LAST, a.title LIMIT 50`, user.vistaUserId, orgs);
+  }
+
+  async submit(user: AuthenticatedUser, jobId: string, dto: { classroomAssignmentId: string; reflection?: string }) {
+    const jobs = await this.prisma.$queryRawUnsafe<Array<{ id: string; organization_id: string; state: string; source_code: string; source_sha256: string; plan: unknown; result: Record<string, unknown> | null }>>(
+      `SELECT id, organization_id, state, source_code, source_sha256, plan, result FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid`, jobId, user.vistaUserId);
+    const job = jobs[0];
+    if (!job) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
+    // Fail closed BEFORE anything (including the idempotent replay): the learner needs an ACTIVE membership of the job's organization inside its validity window.
+    if (!user.memberships.some((m) => m.organizationId === job.organization_id && m.status === "active" && m.permissions.includes("learning.work.write"))) {
+      throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot submit Python programs in this organization." });
+    }
+    const existing = (job.result as { submission?: { submissionId?: string; attemptId?: string } } | null)?.submission;
+    if (existing?.submissionId) return { ...existing, alreadySubmitted: true };
+    if (job.state !== "COMPLETED" || !job.plan) throw new ConflictException({ code: "JOB_NOT_COMPLETED", message: "Only a completed simulation run can be submitted." });
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; language: string | null; title: string }>>(
+      `SELECT c.organization_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
+       JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_classrooms c ON c.id=ca.classroom_id WHERE ca.id=$1::uuid`, dto.classroomAssignmentId);
+    const target = rows[0];
+    if (!target) throw new NotFoundException({ code: "ASSIGNMENT_NOT_FOUND", message: "Assignment was not found." });
+    if (target.language !== "python") throw new ConflictException({ code: "NOT_A_PYTHON_ASSIGNMENT", message: "This assignment does not take Python programs." });
+    if (target.organization_id !== job.organization_id) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "This run belongs to another organization." });
+    // Claim the submission of this job exactly once (a double click or a retry cannot create a second attempt/submission).
+    const claimed = await this.prisma.$executeRawUnsafe(
+      `UPDATE public.python_lab_jobs SET result = COALESCE(result,'{}'::jsonb) || '{"submission":{"state":"pending"}}'::jsonb, updated_at=now() WHERE id=$1::uuid AND state='COMPLETED' AND (result->'submission') IS NULL`, jobId);
+    if (claimed !== 1) throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "This run is already being submitted." });
+    try {
+      const attempt = await this.learning.startAttempt(user, dto.classroomAssignmentId) as { id: string };
+      const open = await this.prisma.$queryRawUnsafe<Array<{ program_id: string | null }>>(`SELECT program_id FROM public.learning_assignment_attempts WHERE id=$1::uuid`, attempt.id);
+      let programId = open[0]?.program_id ?? null;
+      if (!programId) {
+        const program = await this.programming.createProgram(user, attempt.id, {
+          title: `Python — ${target.title}`.slice(0, 200),
+          workspaceJson: { language: "python", jobId: job.id, sourceSha256: job.source_sha256, source: job.source_code },
+          robotProgram: { schemaVersion: 1, kind: "so101_plan", planVersion: "1.0", steps: (job.plan as { steps: unknown[] }).steps },
+        }) as { id: string };
+        programId = program.id;
+      }
+      const version = await this.programming.createVersion(user, programId, { changeSummary: `Python Lab run ${job.id.slice(0, 8)} (simulation passed)` }) as { id: string };
+      const submission = await this.programming.submit(user, attempt.id, { programVersionId: version.id, reflection: dto.reflection }) as { id: string; attempt_id: string };
+      const link = { state: "submitted", submissionId: submission.id, attemptId: attempt.id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: new Date().toISOString() };
+      await this.prisma.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET result = result || $2::jsonb, updated_at=now() WHERE id=$1::uuid`, jobId, JSON.stringify({ submission: link }));
+      await this.prisma.$executeRawUnsafe(`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES ($1::uuid,'COMPLETED','COMPLETED','student',$2::uuid,$3::jsonb)`, jobId, user.vistaUserId, JSON.stringify({ submitted: link.submissionId }));
+      return { ...link, alreadySubmitted: false };
+    } catch (error) {
+      await this.prisma.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET result = result - 'submission', updated_at=now() WHERE id=$1::uuid AND result->'submission'->>'state'='pending'`, jobId); // release the claim so the learner can retry
+      throw error;
+    }
+  }
+}

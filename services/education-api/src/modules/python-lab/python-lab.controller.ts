@@ -6,6 +6,7 @@ import { CurrentUser } from "../identity/auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
 import { DeviceAuthGuard, type DeviceRequest } from "../devices/device-auth.guard";
 import { PythonLabService, type DeviceResultBody } from "./python-lab.service";
+import { PythonLabSubmissionService } from "./python-lab-submission.service";
 
 export class CreatePythonJobDto {
   @IsUUID() organizationId!: string;
@@ -15,12 +16,18 @@ export class CreatePythonJobDto {
   @IsOptional() @IsString() @MaxLength(120) lessonRef?: string;
   @IsOptional() @IsString() mode?: string;
 }
+export class SubmitPythonJobDto {
+  @IsUUID() classroomAssignmentId!: string;
+  @IsOptional() @IsString() @MaxLength(5000) reflection?: string;
+}
 export class ProgressDto { @IsIn(["SIMULATING"]) state!: string; }
 
 /** Students and instructors. Authorization lives in the service (active membership inside its validity window). */
 @ApiTags("Python Lab") @ApiBearerAuth() @UseGuards(SupabaseAuthGuard) @Controller()
 export class PythonLabController {
-  constructor(private readonly jobs: PythonLabService) {}
+  constructor(private readonly jobs: PythonLabService, private readonly submissions: PythonLabSubmissionService) {}
+  @Get("me/python-assignments") assignments(@CurrentUser() user: AuthenticatedUser) { return this.submissions.availableAssignments(user); }
+  @Post("me/python-jobs/:jobId/submit") @HttpCode(200) submit(@CurrentUser() user: AuthenticatedUser, @Param("jobId", ParseUUIDPipe) id: string, @Body() dto: SubmitPythonJobDto) { return this.submissions.submit(user, id, dto); }
   @Post("me/python-jobs") create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreatePythonJobDto) { return this.jobs.create(user, dto); }
   @Get("me/python-jobs") list(@CurrentUser() user: AuthenticatedUser) { return this.jobs.listMine(user); }
   @Get("me/python-jobs/:jobId") get(@CurrentUser() user: AuthenticatedUser, @Param("jobId", ParseUUIDPipe) id: string) { return this.jobs.getMine(user, id); }

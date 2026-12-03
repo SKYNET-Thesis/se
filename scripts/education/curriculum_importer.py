@@ -78,6 +78,38 @@ def validate_package(root: Path, cur: dict, man: dict):
     return errors, warns
 
 
+PENDING = 'PENDING_ACADEMIC_DECISION'
+
+
+def mapping_report(root: Path, cur: dict, man: dict, quiz_settings: str, banks) -> dict:
+    """What the package contains beyond Course/Module/Lesson/Reading/Objective and what the importer does with it. Nothing here invents an academic rule: where the package
+    only PROPOSES a value (quiz pass mark, attempts) or leaves the target undefined (what a practice/reserve bank is for, how a lab is delivered), the status is
+    PENDING_ACADEMIC_DECISION and nothing is created, scored or published."""
+    mods, lessons = cur['modules'], [l for m in cur['modules'] for l in m['lessons']]
+    criteria = [(l['code'], c) for l in lessons for r in (l['assignment'] or {}).get('rubrics', []) for c in r.get('criteria', [])]
+    banks_csv = list(csv.DictReader(open(Path(root) / 'csv/question_banks.csv', encoding='utf-8-sig')))
+    labs = [lab for m in mods for lab in (m.get('labs') or [])]
+    auto = [l for l in labs if 'tự chấm' in (l.get('grading') or '')]
+    pdfs = [l for l in lessons if l.get('pdf_ref')]
+    quiz_ok = quiz_settings == 'accept-proposed'
+    return {
+        'courses': {'status': 'IMPORTED_DRAFT', 'count': len(cur['courses'])}, 'modules': {'status': 'IMPORTED_DRAFT', 'count': len(mods), 'note': 'Module = learning_lessons row'},
+        'lessons': {'status': 'IMPORTED_DRAFT', 'count': len(lessons), 'note': 'Lesson = section + one draft reading activity'}, 'objectives': {'status': 'IMPORTED_DRAFT', 'count': sum(len(l['objectives']) for l in lessons)},
+        'question_banks': {'count': len(banks_csv), 'rows': sum(int(b['rows']) for b in banks_csv),
+                           'by_bank': {b: {'status': ('PREVIEWED_OR_COMMITTED_AS_DRAFT' if b in banks else PENDING), 'reason': None if b in banks else f'what the "{b}" bank is used for is not defined by the package or the master curriculum'}
+                                       for b in sorted({x['bank'] for x in banks_csv})}},
+        'module_quiz': {'count': len([m for m in mods if m.get('quiz')]), 'status': 'IMPORTED_DRAFT_WITH_PROPOSED_SETTINGS' if quiz_ok else PENDING,
+                        'reason': None if quiz_ok else 'pass mark and attempts are only PROPOSED (80 %, 2 attempts); applying them needs --quiz-settings accept-proposed from an academic owner'},
+        'assignments': {'count': len(lessons), 'status': PENDING, 'reason': 'an assignment exists only as a delivery to a classroom (createAssignment needs a classroom); the package defines none, so it cannot be created at course level'},
+        'rubrics': {'criteria': len(criteria), 'status': PENDING, 'reason': 'a rubric belongs to an assignment; criteria are kept in the package as the proposal, not created', 'points_per_lesson': sorted({sum(c['max_points'] for lc, c in criteria if lc == l['code']) for l in lessons})},
+        'labs': {'count': len(labs), 'auto_graded_challenges': len(auto), 'instructor_graded': len(labs) - len(auto), 'status': PENDING,
+                 'reason': 'auto-graded labs need Blockly challenges authored on VISTA ("phải tạo trên VISTA"); the package has no challenge definition; instructor-graded labs are classroom assignments'},
+        'pdf_references': {'count': len(pdfs), 'status': 'REFERENCED_NOT_UPLOADED', 'reason': 'media upload goes through the Learning Media (S3) flow and rate limits; the importer records path and SHA-256 only', 'files_present': sum((Path(root) / l['pdf_ref']).is_file() for l in pdfs)},
+        'publish': {'status': 'NOT_RUN', 'reason': 'the package declares academic review and safety review PENDING; the importer never publishes'},
+        'package_status_declared_by_curriculum_owner': mods[0].get('status') if mods else None,
+    }
+
+
 class Api:
     def __init__(self, base, token, allow_remote=False):
         u = urlparse(base)
@@ -94,13 +126,14 @@ class Api:
             except Exception: return e.code, {}
 
 
-def multipart(field, filename, content: bytes, ctype='text/csv'):
+def multipart(field, filename, content: bytes, ctype='text/csv', fields=None):
     b = uuid.uuid4().hex
-    body = (f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: {ctype}\r\n\r\n').encode() + content + f'\r\n--{b}--\r\n'.encode()
+    parts = b''.join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (fields or {}).items())
+    body = parts + (f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: {ctype}\r\n\r\n').encode() + content + f'\r\n--{b}--\r\n'.encode()
     return body, {'Content-Type': f'multipart/form-data; boundary={b}'}
 
 
-def run(root, api, mode='dry-run', only=None, questions='preview', banks=('module_quiz',), report_path=None, log=print):
+def run(root, api, mode='dry-run', only=None, questions='preview', banks=('module_quiz',), quiz_settings='pending', objective_decision='pending', report_path=None, log=print):
     root = Path(root); cur, man = load_package(root)
     errors, warns = validate_package(root, cur, man)
     report = {'mode': mode, 'package': {'sha256': man['curriculum']['sha256'], 'totals': man['totals']}, 'errors': errors, 'warnings': warns, 'courses': [], 'questions': [], 'published': 0}
@@ -109,12 +142,17 @@ def run(root, api, mode='dry-run', only=None, questions='preview', banks=('modul
         if report_path: Path(report_path).write_text(json.dumps(report, indent=1, ensure_ascii=False)); 
         return report
     mods_by_course = {c['code']: [m for m in cur['modules'] if m['course_code'] == c['code']] for c in cur['courses']}
-    s, listing = api.call('GET', '/courses?page=1&pageSize=100'); existing = {}
-    if s == 200:
-        for item in (listing.get('items') if isinstance(listing, dict) else listing) or []:
+    existing, page, listed_ok = {}, 1, True
+    while True:  # every page: an importer that reads only the first page would create duplicates once the catalogue grows
+        s, listing = api.call('GET', f'/courses?page={page}&pageSize=100')
+        if s != 200: listed_ok = False; report['warnings'].append(f'could not list courses (HTTP {s}) on page {page}; every course is assumed new'); break
+        items = (listing.get('items') if isinstance(listing, dict) else listing) or []
+        for item in items:
             for t in item.get('tags') or []:
-                if t.startswith('vista-import_'): existing[t.split('_', 1)[1]] = item['id']
-    else: report['warnings'].append(f'could not list courses (HTTP {s}); every course is assumed new')
+                if t.startswith('vista-import_'): existing.setdefault(t.split('_', 1)[1], item['id'])
+        total = listing.get('total') if isinstance(listing, dict) else None
+        if len(items) < 100 or (total is not None and page * 100 >= total) or page >= 200: break
+        page += 1
     ids = dict(existing)
     for course in cur['courses']:
         if only and not any(m['code'] in only for m in mods_by_course[course['code']]): continue
@@ -161,6 +199,14 @@ def run(root, api, mode='dry-run', only=None, questions='preview', banks=('modul
             # question banks: server-side preview validates every row against the real import contract
             me['mid'] = mid
         log(f'{course["code"]}: {entry["action"]}')
+    # Module quiz: only with an explicit academic decision (the package proposes 80 % and 2 attempts; it does not decide).
+    if mode == 'commit' and quiz_settings == 'accept-proposed':
+        for c in report['courses']:
+            for me in c['modules']:
+                mod = next(m for m in cur['modules'] if m['code'] == me['code'])
+                if me.get('mid') and mod.get('quiz'):
+                    q = mod['quiz']; s2, resp = api.call('POST', f'/author/question-bank/quiz-authoring/lessons/{me["mid"]}/assignment', {'title': f'{q["code"]} — {mod["title"]}', 'instructions': f'Module quiz: {mod["title"]}.', 'passPercent': q['proposed_pass_percent']})
+                    me['quiz'] = 'created (draft, proposed settings)' if s2 in (200, 201) else ('exists' if s2 == 409 else f'FAILED({s2}:{(resp or {}).get("message")})')
     # Question banks. The teacher_restricted CSV is read locally and sent ONLY to the API of the target lesson (server-side preview validates every row against the real import
     # contract; `--questions commit` imports it). Which bank maps to which lesson is a curriculum decision: only banks named in --banks are touched (default: module_quiz).
     mid_by_module = {m['code']: m.get('mid') for c in report['courses'] for m in c['modules']}
@@ -171,14 +217,20 @@ def run(root, api, mode='dry-run', only=None, questions='preview', banks=('modul
         if questions == 'skip' or q['bank'] not in banks: continue
         mid = mid_by_module.get(q['module_code'])
         if not mid: rec['result'] = 'target module does not exist yet (run commit first)'; continue
-        body, hdr = multipart('file', Path(q['csv_ref']).name, (root / q['csv_ref']).read_bytes())
-        route = 'import/preview' if questions == 'preview' or mode == 'dry-run' else 'import'
-        s, resp = api.call('POST', f'/author/question-bank/quiz-authoring/lessons/{mid}/{route}', raw=body, headers=hdr)
-        rec['http'] = s
-        if s in (200, 201) and isinstance(resp, dict):
-            rows = resp.get('rows') or []
-            rec['result'] = {'route': route, **{k: resp[k] for k in resp if isinstance(resp[k], (int, str, bool))}, 'rowErrors': sum(1 for r in rows if isinstance(r, dict) and r.get('errors'))}
-        else: rec['result'] = f'FAILED({s}:{(resp or {}).get("message")})'
+        data = (root / q['csv_ref']).read_bytes()
+        body, hdr = multipart('file', Path(q['csv_ref']).name, data)
+        s1, prev = api.call('POST', f'/author/question-bank/quiz-authoring/lessons/{mid}/import/preview', raw=body, headers=hdr)
+        rec['http'] = s1
+        if s1 not in (200, 201) or not isinstance(prev, dict): rec['result'] = f'FAILED({s1}:{(prev or {}).get("message")})'; continue
+        rows = prev.get('rows') or []
+        rec['result'] = {'route': 'import/preview', **{k: prev[k] for k in prev if isinstance(prev[k], (int, str, bool))}, 'rowErrors': sum(1 for r in rows if isinstance(r, dict) and r.get('errors'))}
+        if questions == 'commit' and mode == 'commit':
+            # Which Learning Outcome the questions map to is an academic decision (the CSV leaves learning_objective blank): never guessed.
+            if objective_decision != 'module-bank': rec['commit'] = f'{PENDING}: Learning Outcome mapping (pass --objective-decision module-bank to create one outcome per module bank)'; continue
+            body2, hdr2 = multipart('file', Path(q['csv_ref']).name, data, fields={'confirm': 'true', 'expectedSha256': prev['fileSha256'], 'newObjective': f'{q["module_code"]} {q["bank"]} question bank'})
+            s2, resp = api.call('POST', f'/author/question-bank/quiz-authoring/lessons/{mid}/import', raw=body2, headers=hdr2)
+            rec['commit'] = ({k: resp[k] for k in resp if isinstance(resp[k], (int, str, bool))} | {'http': s2}) if s2 in (200, 201) and isinstance(resp, dict) else f'FAILED({s2}:{(resp or {}).get("message")})'
+    report['mapping'] = mapping_report(root, cur, man, quiz_settings, banks)
     report['verdict'] = 'DRY_RUN_OK' if mode == 'dry-run' else ('COMMIT_PARTIAL' if any('FAILED' in json.dumps(c) for c in report['courses']) else 'COMMIT_OK')
     if report_path: Path(report_path).write_text(json.dumps(report, indent=1, ensure_ascii=False))
     return report
@@ -187,11 +239,11 @@ def run(root, api, mode='dry-run', only=None, questions='preview', banks=('modul
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--package', required=True); ap.add_argument('--api', required=True, help='e.g. http://127.0.0.1:3001/api/v1')
-    ap.add_argument('--mode', choices=['dry-run', 'commit'], default='dry-run'); ap.add_argument('--only', nargs='*'); ap.add_argument('--report'); ap.add_argument('--allow-remote', action='store_true'); ap.add_argument('--questions', choices=['skip', 'preview', 'commit'], default='preview'); ap.add_argument('--banks', nargs='*', default=['module_quiz'])
+    ap.add_argument('--mode', choices=['dry-run', 'commit'], default='dry-run'); ap.add_argument('--only', nargs='*'); ap.add_argument('--report'); ap.add_argument('--allow-remote', action='store_true'); ap.add_argument('--questions', choices=['skip', 'preview', 'commit'], default='preview'); ap.add_argument('--banks', nargs='*', default=['module_quiz']); ap.add_argument('--objective-decision', choices=['pending', 'module-bank'], default='pending', help='how imported questions map to a Learning Outcome (academic decision; the CSV leaves it blank)'); ap.add_argument('--quiz-settings', choices=['pending', 'accept-proposed'], default='pending', help='apply the package\'s PROPOSED quiz pass mark/attempts (an academic decision)')
     a = ap.parse_args(argv)
     token = os.environ.get('VISTA_IMPORT_TOKEN')
     if not token: raise SystemExit('set VISTA_IMPORT_TOKEN (never pass tokens on the command line)')
-    r = run(a.package, Api(a.api, token, a.allow_remote), a.mode, set(a.only) if a.only else None, questions=a.questions, banks=tuple(a.banks), report_path=a.report)
+    r = run(a.package, Api(a.api, token, a.allow_remote), a.mode, set(a.only) if a.only else None, questions=a.questions, banks=tuple(a.banks), quiz_settings=a.quiz_settings, objective_decision=a.objective_decision, report_path=a.report)
     print(json.dumps({k: r[k] for k in ('verdict', 'mode')} | {'errors': len(r['errors']), 'warnings': len(r['warnings'])}))
     return 0 if r['verdict'] in ('DRY_RUN_OK', 'COMMIT_OK') else 1
 

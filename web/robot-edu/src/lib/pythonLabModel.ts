@@ -4,6 +4,7 @@ export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
   plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string } | null;
   result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number> } | null } | null;
+  submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
 }
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
@@ -55,6 +56,8 @@ export function describeFailure(job: Pick<PythonJob, 'state' | 'diagnostic'>): s
   return `Runtime error${where}: ${d.message ?? d.type ?? 'the program stopped'}`;
 }
 
+export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null }
+export const canSubmit = (job: Pick<PythonJob, 'state' | 'submission'> | null) => Boolean(job && job.state === 'COMPLETED' && !job.submission?.submissionId);
 export const newIdempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/-/g, '').slice(0, 40).padEnd(8, '0');
 export function pickOrganizationId(memberships: Array<{ organizationId: string; status: string; roleCode: string }>): string | null {
   return memberships.find((m) => m.status === 'active' && m.roleCode === 'student')?.organizationId ?? null;

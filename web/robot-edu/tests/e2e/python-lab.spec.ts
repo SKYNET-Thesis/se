@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { loadFixture, signIn } from './helpers/academic';
+import { call, loadFixture, signIn } from './helpers/academic';
 
 /**
  * REAL browser -> real Education API -> real PostgreSQL -> a real Edge Agent PROCESS (started by the runner, bubblewrap sandbox, MOCK simulation engine).
@@ -67,4 +67,43 @@ test('Python Lab is not reachable by an instructor as a student page (role gate)
   await signIn(page, fixture, 'instructor');
   await page.goto('/python-lab');
   await expect(page.getByRole('button', { name: /Run simulation/ })).toHaveCount(0);
+});
+
+test('Python assignment end to end in the browser: student submits a completed run, instructor reviews the Python source', async ({ page }) => {
+  test.setTimeout(240_000);
+  const fixture = await loadFixture();
+  const classroomId = fixture.classroomId as string, lessonId = fixture.lessonId as string;
+  await page.goto('/');
+  const teacher = await signIn(page, fixture, 'instructor');
+  const title = `Python pick-and-place ${Date.now().toString(36)}`;
+  const created = await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments`, { lessonId, title, instructions: 'Move the arm.', language: 'python' });
+  expect(created.status).toBe(201);
+  const assignmentId = created.body.assignment_id as string;
+  expect((await call(page, teacher, 'PUT', `/classrooms/${classroomId}/assignments/${assignmentId}/rubric`, { criteria: [{ title: 'Sequence', description: 'Order of moves', maxPoints: 6 }, { title: 'Safety', description: 'Within limits', maxPoints: 4 }] })).status).toBeLessThan(300);
+  expect((await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments/${assignmentId}/publish`)).status).toBeLessThan(300);
+
+  await signIn(page, fixture, 'student');
+  await page.goto('/python-lab');
+  await setCode(page, "print('graded run')\nrobot.home()\nrobot.move_joint('shoulder_pan', 20, 2)\n");
+  await run(page);
+  await expect(page.getByText('COMPLETED', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  const panel = page.getByTestId('submit-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByLabel('Assignment').selectOption({ label: new RegExp(title) as unknown as string }).catch(async () => {
+    const value = await panel.locator('option', { hasText: title }).getAttribute('value');
+    await panel.getByLabel('Assignment').selectOption(value!);
+  });
+  await panel.getByRole('button', { name: 'Submit to assignment' }).click();
+  await expect(page.getByTestId('submitted-note')).toContainText('Nothing is graded automatically', { timeout: 30_000 });
+
+  // instructor: the EXISTING classroom submissions API lists it; the review screen shows the Python source (not a Blockly canvas)
+  const list = await call(page, teacher, 'GET', `/classrooms/${classroomId}/submissions`);
+  const items = (Array.isArray(list.body) ? list.body : list.body.items) as Array<{ id: string; assignment_title?: string; title?: string }>;
+  const mine = items.find((i) => JSON.stringify(i).includes(title));
+  expect(mine, 'submission appears in the existing list').toBeTruthy();
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, fixture, 'instructor');
+  await page.goto(`/teacher/classes/${classroomId}/submissions/${mine!.id}`);
+  await expect(page.getByTestId('python-source')).toContainText('graded run');
+  await expect(page.getByText('simulation only').first()).toBeVisible();
 });

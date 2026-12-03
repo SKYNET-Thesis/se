@@ -28,7 +28,7 @@ export function project(row: JobRow) {
   return {
     id: row.id, organizationId: row.organization_id, classroomId: row.classroom_id, lessonRef: row.lesson_ref, mode: row.mode, state: row.state,
     sourceSha256: row.source_sha256, source: row.source_code, plan: row.plan ?? null, stdout: row.stdout ?? "", diagnostic: row.diagnostic ?? null, result: row.result ?? null,
-    attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
+    submission: (row.result as { submission?: unknown } | null)?.submission ?? null, attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
   };
 }
 
