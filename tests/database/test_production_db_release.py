@@ -592,7 +592,7 @@ class ReleaseFlowTests(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text())
         # Later, separately reviewed scopes (K-L) are never part of the D-I/J scenarios either.
         _scopes = json.loads((ROOT / "database/release-scopes.json").read_text())["scopes"]
-        later = set(_scopes.get("K-L", {}).get("versions", [])) | set(_scopes.get("N", {}).get("versions", []))  | set(_scopes.get("O-Q", {}).get("versions", [])) | set(_scopes.get("S", {}).get("versions", [])) | set(_scopes.get("T-U", {}).get("versions", [])) | set(_scopes.get("R-V", {}).get("versions", []))  # K-L, N, O-Q, S, T-U and R-V are separately reviewed later scopes
+        later = set(_scopes.get("K-L", {}).get("versions", [])) | set(_scopes.get("N", {}).get("versions", []))  | set(_scopes.get("O-Q", {}).get("versions", [])) | set(_scopes.get("S", {}).get("versions", [])) | set(_scopes.get("T-U", {}).get("versions", [])) | set(_scopes.get("R-V", {}).get("versions", [])) | set(_scopes.get("W", {}).get("versions", []))  # K-L, N, O-Q, S, T-U, R-V and W are separately reviewed later scopes
         manifest["migrations"] = [e for e in manifest["migrations"] if e["version"] != J_VERSION and e["version"] not in later]  # D-I scenarios never see Stage J
         (repo / "database/migrations" / f"{J_VERSION}.sql").unlink(missing_ok=True)
         for version in later:
