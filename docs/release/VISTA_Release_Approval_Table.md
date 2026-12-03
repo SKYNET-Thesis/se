@@ -23,3 +23,15 @@
 
 ## Chưa nằm trong release này
 Thực thi vật lý; import câu hỏi/rubric/PDF (`PENDING_ACADEMIC_DECISION`); nghiệm thu guard Desktop trên robot; refresh Operator với Supabase thật.
+
+
+## Scope W (mới, 04/12/2026) — hỗ trợ kỹ thuật thiết bị + "Hỏi giảng viên"
+**Độc lập với R-V; chưa được duyệt; chưa có gì chạy trên Production.** Chi tiết: `docs/operations/PRODUCTION_DB_RELEASE_W.md`. Nếu owner **không** duyệt W, vẫn có thể phát hành R-V: API đã gộp module `support` sẽ báo lỗi chỉ ở các route mới (`/support/*`, `/me/questions*`…) vì bảng chưa có, route cũ không ảnh hưởng — **do đó nếu W chưa duyệt, hãy ẩn/không quảng bá 4 màn hình mới (menu Ask instructor, Student questions, Device support, Support inbox) hoặc chờ W áp dụng trước khi deploy API.**
+
+| # | Step | Action | Preconditions | Evidence | Risk | Owner Approval |
+|---|---|---|---|---|---|---|
+| W1 | Backup đã xác minh (sau R-V) | như bước 3 | R-V đã áp dụng + verify xanh | Chưa — owner/workflow | Thấp | ☐ **[Owner]** |
+| W2 | Áp dụng W | Actions → "Production Database Release": `scope=W`, `backup_mode`, `expected_main_sha`; reviewer `production-database-apply` | W1 xong | Diễn tập 69/69 trên DB dùng một lần; test DB 7/7 (xem tài liệu W) | Thấp: +5 bảng rỗng, không đổi dữ liệu cũ, không quyền/biến môi trường mới | ☐ **[Owner]** |
+| W3 | Xác minh | `verify_production_release_w.py --verify` (69 kiểm tra) | W2 xong | — | — | ☐ **[Owner/CI]** |
+| W4 | Deploy API/Web chứa module `support` | như bước 7 (sau W3) | W3 xanh | Build/jest/vitest/E2E local xanh | Thấp | ☐ **[Owner]** |
+| W5 | Chính sách bảo hành | Owner điền và duyệt `docs/policies/WARRANTY_AND_MAINTENANCE_POLICY_DRAFT.md` | — | DRAFT, mọi điều khoản `PENDING_OWNER_POLICY_APPROVAL` | — | ☐ **[Owner/Pháp lý]** |

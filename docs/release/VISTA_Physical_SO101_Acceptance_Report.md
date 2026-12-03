@@ -1,0 +1,34 @@
+# Physical SO-101 acceptance report — 2026-12-03
+
+**Verdict: `PREFLIGHT_COMPLETE (read-only)` — `PHYSICAL_ACCEPTANCE: NOT STARTED / BLOCKED on owner gates`.** Detecting the USB devices is **not** physical acceptance. No torque was enabled, no calibration was run, no motor command was sent, and no serial port was opened by this work.
+
+## What the owner authorised
+Connect/power the Leader and Follower; **detection and read-only inspection only**. Motor movement needs (1) the owner's physical-safety confirmation and (2) a **separate explicit approval**. Neither has been given.
+
+## Read-only evidence (executed today; no port opened)
+| Check | Result |
+|---|---|
+| `/dev/serial/by-id` | two adapters, QinHeng `1a86:55d3` "USB Single Serial": **`…5B8E116773-if00`** and **`…5B79016810-if00`** |
+| Identity (udev `ID_SERIAL_SHORT`, USB path) | `5B8E116773` on hub port `1.4`; `5B79016810` on hub port `1.2.2` (distinct physical ports) |
+| Role mapping (from existing calibration file names, **to be confirmed by the owner by looking at the arms**) | Leader = `5B8E116773`; Follower = `5B79016810`. **Never use `ttyACM0/1`**: today `ttyACM0` is the Leader and `ttyACM1` the Follower, but that order is not stable; always address by `/dev/serial/by-id` |
+| Port ownership | no process holds `ttyACM0/1` (`fuser` empty; no lelab/lerobot/electron process); user is in `dialout` |
+| LeRobot | `lerobot 0.6.2` (pip, Python 3.14); the Desktop service uses its own pinned environment — its exact version is **not** checked here |
+| Calibration (existing, nothing rewritten) | Leader `teleoperators/so_leader/vista_so101_leader_5B8E116773.json` sha256 `87039e07…` (modified 2026-12-02 14:15); Follower `robots/so_follower/vista_so101_follower_5B79016810.json` sha256 `ba9ceb3d…` (2026-12-02 14:16). Both define 6 joints with ranges inside 0–4095 |
+| Anomaly to review | `robots/so_follower/vista_so101_leader_5B8E116773.json` exists and is **byte-identical to the Follower file** (`ba9ceb3d…`). It is a stale artefact of an earlier id mix-up; it does not affect the by-id Follower file but **must not be used** for the Leader. Recommend the owner approve its removal (not done here) |
+| Guard integration | `lelab-guard/vista_action_guard.py` is injected by PYTHONPATH `sitecustomize` and is **mandatory at service start (fail closed)** (Desktop PR leduc121/vista_lab#16, stacked on #15) |
+
+## Guard acceptance with a FAKE bus (no hardware)
+`lelab-guard/tests/test_action_guard.py`: **18/18 pass today**, covering NaN/Infinity/bad types, 500° (out of range) never reaching the packet writer, excessive step between writes and excessive velocity refused (not clamped), first command far from the present position refused, gripper range and unknown joint, missing calibration fails closed, unreadable present state fails closed, raw writes checked against the calibrated range, stop/torque paths untouched, installed exactly once, refusals recorded in the status file, a fresh interpreter gets the guard via PYTHONPATH, guard failure is reported not hidden. "Unauthorized" is enforced one layer up by the Operator session (harness 11/11 earlier). Thresholds (max step 25, first step 60, max velocity 900/s, 20 ms floor) are **conservative defaults, not validated on the arm**.
+
+## Acceptance steps that remain (each needs the owner)
+| # | Step | Gate |
+|---|---|---|
+| 1 | Owner confirms by eye which arm is Leader / Follower and that the workspace is clear, E-stop/power switch within reach, one person supervising | **OWNER PHYSICAL-SAFETY CONFIRMATION** |
+| 2 | Owner explicitly approves "enable torque / move the Follower through the guard" | **SEPARATE EXPLICIT APPROVAL** |
+| 3 | Re-verify calibration hashes above immediately before the session | automatic |
+| 4 | Smallest motion: hold present position → ≤ one guard step → return; stop on any refusal | after 1+2 |
+| 5 | Leader→Follower teleop with the guard active; record refusals, temperature, any grind | after 4 |
+| 6 | Repeat acceptance with the guard disabled is **not** done and not requested | — |
+
+## Status words
+Detected: yes. Calibration present: yes (hash recorded). Guard unit-tested on fake bus: yes. Physical motion: **never executed in this sprint**. **Physical Accepted: NO.**

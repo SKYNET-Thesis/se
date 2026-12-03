@@ -1,0 +1,14 @@
+# Report 6 evidence package — 2026-12-03
+
+**Report 6 (`~/Code/vista/Report6/`, 84 pages, 30/11) was NOT edited.** This file only collects evidence the owner/author can use if they decide to update it. Nothing below is Production evidence.
+
+| Candidate section | New evidence | Status |
+|---|---|---|
+| Ask instructor (student + instructor) | `evidence_20261203/20-ask-instructor-student.png`, `21-ask-instructor-teacher.png`; `docs/guides/STUDENT_LEARNING_SUPPORT_GUIDE.md` | local only; not deployed |
+| Device support (School Admin + operator) | `22-device-support-school.png`, `23-support-inbox-operator.png`; `docs/guides/TECHNICAL_SUPPORT_GUIDE.md` | local only; not deployed |
+| Warranty / maintenance | `docs/policies/WARRANTY_AND_MAINTENANCE_POLICY_DRAFT.md` | **DRAFT, `PENDING_OWNER_POLICY_APPROVAL`** — do not describe as a warranty |
+| Python Lab / Edge | existing guides `SCHOOL_ADMIN_EDGE_DEVICE_GUIDE.md`, `UBUNTU_EDGE_DEVICE_INSTALLATION.md`; E2E 38/0/1/1 | local |
+| Physical SO-101 | `VISTA_Physical_SO101_Acceptance_Report.md` | preflight only; **not accepted** |
+| Release status | `VISTA_Final_Acceptance_Matrix_20261203.md` | not released |
+
+Pending items already in `Report6/PENDING_CONTENT_CHECKLIST.md` are unchanged by this work.

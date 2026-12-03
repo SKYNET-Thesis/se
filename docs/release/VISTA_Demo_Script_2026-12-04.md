@@ -21,6 +21,8 @@ Script tự: dựng PostgreSQL + API nếu chưa có, IdP giả lập, venv Edge
 | Education API | `http://127.0.0.1:3001/api/v1` (health: `/health`) |
 | IdP giả lập (không phải Supabase thật) | `http://127.0.0.1:54323` |
 
+**URL Production:** không được ghi trong repo nên báo cáo này không đoán; owner điền khi demo. Production **chưa có** scope R-V và W và chưa deploy API/web mới, nên các mục 3, 3A, 3B, 3C chỉ chạy được trên **local**; không mô tả chúng là đã chạy trên Production. Phương án dự phòng khi Production lỗi/chưa duyệt: chạy toàn bộ trên local bằng `scripts/demo/start_local_demo.sh`. Mục vật lý (SO-101) **không** nằm trong demo trừ khi owner đã duyệt nghiệm thu vật lý (xem `VISTA_Physical_SO101_Acceptance_Report.md`).
+
 ## 2. Tài khoản demo (mật khẩu KHÔNG nằm trong báo cáo)
 Email và vai trò: `/tmp/vista-demo/setup.json`. Mật khẩu sinh ngẫu nhiên mỗi lần chạy, chỉ ở `/tmp/vista-demo/accounts.json` (quyền 600): `cat /tmp/vista-demo/accounts.json`.
 | Vai trò | Email | Dùng cho |
@@ -32,6 +34,18 @@ Email và vai trò: `/tmp/vista-demo/setup.json`. Mật khẩu sinh ngẫu nhiê
 
 ## 3A. School Admin thêm thiết bị (≈2 phút, tùy chọn)
 Đăng nhập **School Admin** → **Edge devices** (`/school/devices`): chỉ vào cột **Connection = Online** và **Last heartbeat** của thiết bị Edge đang chạy, nhãn **Physical robot: never**. Gõ tên → **Generate enrollment code** → khung mã hiện **một lần** kèm lệnh `vista-edge enroll …` (nói: mã dùng một lần, hết hạn 24 giờ; School Admin không cần AWS/SQL). Bấm **Revoke** trên thiết bị vừa tạo để cho thấy "Not allowed to run jobs". **Đừng revoke thiết bị Edge đang dùng cho demo.** Hướng dẫn đầy đủ: `docs/guides/SCHOOL_ADMIN_EDGE_DEVICE_GUIDE.md`.
+
+## 3B. Hỗ trợ học tập — "Hỏi giảng viên" (≈2 phút, tùy chọn; **chỉ local**, chưa deploy Production)
+1. **Student** → menu **Ask instructor** → chọn lớp, nhập tiêu đề + câu hỏi → **Send to instructor** (trạng thái *Waiting for instructor*). Nội dung `<b>…</b>` hiện dạng chữ thường (không bị diễn giải HTML).
+2. **Instructor** → **Student questions** → mở câu hỏi → **Send reply** (trạng thái *Answered*).
+3. **Student** → trang hiện "1 new answer" → đọc → **Follow-up** hoặc **Mark as resolved**.
+4. Nói rõ: học sinh khác, giảng viên lớp khác, trường khác đều nhận "not found"; thông báo là bộ đếm trong ứng dụng, không gửi e-mail; không có chat thời gian thực/diễn đàn.
+
+## 3C. Hỗ trợ kỹ thuật thiết bị (≈2 phút, tùy chọn; **chỉ local**, chưa deploy Production)
+1. **School Admin** → **Device support** → chọn thiết bị (hiển thị *Warranty: Unknown — no verified warranty record*) → danh mục + tóm tắt + mô tả → **Send to VISTA support** (*Open*).
+2. **System Admin** → **Support inbox** → mở yêu cầu → **Assign to me** → **Start / reopen work** → nhắn tin → **Ask school for information**; ghi **Warranty record** (ACTIVE + nhà cung cấp + hạn) — chỉ khi đã kiểm tra giấy tờ.
+3. **School Admin** thấy phản hồi và *Active (verified)*, trả lời, bấm **Start / reopen work**; operator **Mark resolved**; School Admin **Close**.
+4. Nói rõ: đây là **yêu cầu hỗ trợ, không phải yêu cầu bảo hành**; chính sách bảo hành là **DRAFT chưa duyệt** (`docs/policies/WARRANTY_AND_MAINTENANCE_POLICY_DRAFT.md`); không hứa miễn phí sửa/thay, thời gian phản hồi hay thời hạn bảo hành; trường khác/học sinh nhận "not found".
 
 ## 3. Demo B — Python → Edge → MuJoCo → LMS (≈6 phút) — **MÔ PHỎNG**
 Thứ tự màn hình và nút bấm:
