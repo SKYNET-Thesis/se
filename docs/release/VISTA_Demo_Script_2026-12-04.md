@@ -1,5 +1,10 @@
 # VISTA — Kịch bản demo 04/12/2026 (chỉ dùng trạng thái đã kiểm chứng)
 
+## Lộ trình thời gian
+**Bản đầy đủ 12–15 phút:** (1) 1′ mở đầu + nhãn SIMULATION → (2) **School Admin thêm thiết bị Edge** 2′ (mục 3A) → (3) Student Python Lab 4′ (mục 3) → (4) lỗi có chủ đích 1′ → (5) nộp bài + Instructor xem/chấm 3′ → (6) Edge/heartbeat/MuJoCo chứng minh 2′ → (7) 1′ kết, giới hạn.
+**Bản rút gọn 5 phút:** đăng nhập Student → **Run simulation** → COMPLETED + nhãn `mujoco` → **Submit to assignment** → Instructor mở **Submissions** → chỉ `vista-edge status`.
+
+
 Mọi thứ chạy **local, loopback, dùng một lần**. Đã chạy lại từ đầu bằng `scripts/demo/start_local_demo.sh` và duyệt bằng trình duyệt thật (`web/robot-edu/scripts/demo-walkthrough.mjs`: 6/6 bước, đăng nhập bằng form thật qua IdP giả lập local). **Không có robot, không serial, không Production.**
 
 ## 0. Khởi động (một lệnh, ~1–3 phút; chạy lại sau mỗi lần khởi động máy)
@@ -24,6 +29,9 @@ Email và vai trò: `/tmp/vista-demo/setup.json`. Mật khẩu sinh ngẫu nhiê
 | Instructor | `phase243-instructor@vista.test` | Demo A, B (xem/chấm bài) |
 | School Admin | `phase243-school-admin@vista.test` | cấp mã ghi danh Edge (đã làm sẵn) |
 | System Admin | `phase243-admin@vista.test` | quản trị |
+
+## 3A. School Admin thêm thiết bị (≈2 phút, tùy chọn)
+Đăng nhập **School Admin** → **Edge devices** (`/school/devices`): chỉ vào cột **Connection = Online** và **Last heartbeat** của thiết bị Edge đang chạy, nhãn **Physical robot: never**. Gõ tên → **Generate enrollment code** → khung mã hiện **một lần** kèm lệnh `vista-edge enroll …` (nói: mã dùng một lần, hết hạn 24 giờ; School Admin không cần AWS/SQL). Bấm **Revoke** trên thiết bị vừa tạo để cho thấy "Not allowed to run jobs". **Đừng revoke thiết bị Edge đang dùng cho demo.** Hướng dẫn đầy đủ: `docs/guides/SCHOOL_ADMIN_EDGE_DEVICE_GUIDE.md`.
 
 ## 3. Demo B — Python → Edge → MuJoCo → LMS (≈6 phút) — **MÔ PHỎNG**
 Thứ tự màn hình và nút bấm:
