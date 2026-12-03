@@ -1,0 +1,849 @@
+{
+ "mode": "commit",
+ "package": {
+  "sha256": "a42e9ad5d1b7e2c515abc6966db80dc030461a8d6f333660e2b74ac38c192f4e",
+  "totals": {
+   "courses": 2,
+   "modules": 11,
+   "lessons": 49,
+   "questions": 812,
+   "files": 201,
+   "student_files": 124,
+   "teacher_restricted_files": 77
+  }
+ },
+ "errors": [],
+ "warnings": [],
+ "courses": [
+  {
+   "code": "VISTA-BASIC",
+   "title": "Robotics & Python — Basic",
+   "action": "exists",
+   "modules": [
+    {
+     "code": "B1",
+     "action": "exists",
+     "lessons": [
+      {
+       "code": "B1-L1",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L2",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L3",
+       "action": "exists"
+      },
+      {
+       "code": "B1-L4",
+       "action": "exists"
+      }
+     ],
+     "objectives": 0,
+     "mid": "f55a220f-93eb-428f-80e7-e85146b1d17b"
+    },
+    {
+     "code": "B2",
+     "action": "exists",
+     "lessons": [
+      {
+       "code": "B2-L1",
+       "action": "exists"
+      },
+      {
+       "code": "B2-L2",
+       "action": "exists"
+      },
+      {
+       "code": "B2-L3",
+       "action": "exists"
+      },
+      {
+       "code": "B2-L4",
+       "action": "exists"
+      }
+     ],
+     "objectives": 0,
+     "mid": "cbdc0083-d864-49b8-8a64-1f81cbf3c84d"
+    },
+    {
+     "code": "B3",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "B3-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B3-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B3-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B3-L4",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B3-L5",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B3-L6",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 6,
+     "mid": "3b0a763d-f4c1-4f26-aca4-1c477dc7fbf8"
+    },
+    {
+     "code": "B4",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "B4-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B4-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B4-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B4-L4",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 4,
+     "mid": "8970fdb9-3fee-4d91-bad8-5d71b241ae60"
+    },
+    {
+     "code": "B5",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "B5-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B5-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "B5-L3",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 3,
+     "mid": "1d6f8db2-f7c7-46f0-a78b-3dc270dfa4fb"
+    }
+   ]
+  },
+  {
+   "code": "VISTA-ADV",
+   "title": "Robotics & Python — Advanced",
+   "action": "created",
+   "modules": [
+    {
+     "code": "A1",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A1-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A1-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A1-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A1-L4",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A1-L5",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 5,
+     "mid": "6e009194-f373-4f7a-8004-ff087d6536c5"
+    },
+    {
+     "code": "A2",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A2-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A2-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A2-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A2-L4",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A2-L5",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A2-L6",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 6,
+     "mid": "576c5a00-003d-4b02-8ebb-72b5bef38f1c"
+    },
+    {
+     "code": "A3",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A3-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A3-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A3-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A3-L4",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A3-L5",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 5,
+     "mid": "e72458fb-6565-4f5f-a09d-f80cff093e52"
+    },
+    {
+     "code": "A4",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A4-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A4-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A4-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A4-L4",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A4-L5",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 5,
+     "mid": "b812f1e8-eb38-4251-bfc1-cb54aebb7a74"
+    },
+    {
+     "code": "A5",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A5-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A5-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A5-L3",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A5-L4",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 4,
+     "mid": "e00924a5-f366-49de-8f57-9a27b96cc551"
+    },
+    {
+     "code": "A6",
+     "action": "created",
+     "lessons": [
+      {
+       "code": "A6-L1",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A6-L2",
+       "action": "created (draft)"
+      },
+      {
+       "code": "A6-L3",
+       "action": "created (draft)"
+      }
+     ],
+     "objectives": 3,
+     "mid": "4193a472-c24d-4b0e-902e-94f6eca17f04"
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "module": "B1",
+   "bank": "practice",
+   "rows": 40,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "9991d96f87b406dead4ed03e717a33c0c63a89b8fd39580e54592f019dbbac07",
+    "total": 40,
+    "valid": 40,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B1",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "73f5e2d7657c64aa3371039015b8aabb4d22f8d879e7e4fb76203ead3a254510",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B1",
+   "bank": "reserve",
+   "rows": 8,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "408c3d1a90021c8aa9063ba6771d416763f26a50db122d6ff64c5bd0cc6c7145",
+    "total": 8,
+    "valid": 8,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B2",
+   "bank": "practice",
+   "rows": 40,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "936a14b1a894fb03ae06ce9a8239ab03287f4a92d26ad0b1e29aeb3e0cf073d7",
+    "total": 40,
+    "valid": 40,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B2",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "4f77c0f4f7a0e06f3e5c3662340f70ce02a6acef5cda5d4a093f23c0262893b5",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B2",
+   "bank": "reserve",
+   "rows": 8,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "c9b7d54ff1b67443473c292497627b0e386c022ee2b9e528c485cc5ae0a4c95c",
+    "total": 8,
+    "valid": 8,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B3",
+   "bank": "practice",
+   "rows": 60,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "e107d88d4a8a289969be5c4edd0a2e3e14d13707445fef6a8f11b92bb62fb650",
+    "total": 60,
+    "valid": 60,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B3",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "aa9153bd6e7560c0f163891fc1986fecb2568cd523c9620de1b2aceb4ea7fd6f",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B3",
+   "bank": "reserve",
+   "rows": 12,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "ddf7690c07b372cd60571a9e84e818b06e36ffa60844d3e4e47c1e8f474f5aa6",
+    "total": 12,
+    "valid": 12,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B4",
+   "bank": "practice",
+   "rows": 40,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "ebf388410745bbb77f8af9fc8ad282e6b8f1002c8f02c65bee6bece07637c746",
+    "total": 40,
+    "valid": 40,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B4",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "c3c13c38cd3a8f2b26cf1c6e4038da99712beb99bbbfe078298bd94e573620f4",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B4",
+   "bank": "reserve",
+   "rows": 8,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "645590626bf214870b6ea8a5994918d9a968ef92e895e236bf4e804f0694042f",
+    "total": 8,
+    "valid": 8,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B5",
+   "bank": "practice",
+   "rows": 30,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "476a730df4ee52d269b25ba4f5dfe13228bff4266ff91413b622bca7d79c1781",
+    "total": 30,
+    "valid": 30,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B5",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "819e01117b0af8df68df5c59544a5a03d5fea5f2f1356bb87360c72c9c1f7861",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "B5",
+   "bank": "reserve",
+   "rows": 6,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "41655b57badc068ecd28113e520bf0e086e5bf1d3e1dafea22a1890a5eb26e7b",
+    "total": 6,
+    "valid": 6,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A1",
+   "bank": "practice",
+   "rows": 50,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "eab7a5a6e71344f8c41aa8ac8a03f786978996ca83c740b0f2ee3da60cca410b",
+    "total": 50,
+    "valid": 50,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A1",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "8b543e95b8f2d4fb916f7a9e40453a57faa37b772e32ace25c9988462da232d2",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A1",
+   "bank": "reserve",
+   "rows": 10,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "88772d7d6f86e999013437a87f7ca868e0695b3ea52476abc206cb8b0ea51d31",
+    "total": 10,
+    "valid": 10,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A2",
+   "bank": "practice",
+   "rows": 60,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "eb4c415eb765ce30cd6dd0004b1afb3d1f3e126a8a9ceea376f7804496e87293",
+    "total": 60,
+    "valid": 60,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A2",
+   "bank": "module_quiz",
+   "rows": 24,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "1c149ed93ac62c2f868ba377bd7bc9163bab65d445242280d9925bbcc1d9a467",
+    "total": 24,
+    "valid": 24,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A2",
+   "bank": "reserve",
+   "rows": 12,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "fdbbfdbda854ac8c65c6514f712366168775356c1217c6ffaf1da9bd82613853",
+    "total": 12,
+    "valid": 12,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A3",
+   "bank": "practice",
+   "rows": 50,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "d6012e4a6625cfcbdd40b1edfe953997784b8b8f3c53bf508b0531ada0b30415",
+    "total": 50,
+    "valid": 50,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A3",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "f1729ca4ab7d482372302071a77a326b663fd7baac5324a8256681188c3eae1a",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A3",
+   "bank": "reserve",
+   "rows": 10,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "8cb2d6ef69d276298b3e0d9f2c6c2bc72038257e6189b0b793a375c6f0facc42",
+    "total": 10,
+    "valid": 10,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A4",
+   "bank": "practice",
+   "rows": 50,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "5397ba62d8a67e83b234636a2e8830784bfc993644e03d7ebc052cf366c454fd",
+    "total": 50,
+    "valid": 50,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A4",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "b95e2c264181cc8d4892c63c4f978a1829b4932741d8084936a892237d0afe79",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A4",
+   "bank": "reserve",
+   "rows": 10,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "4c0186f7ca5a0e70d2938967d503fa56e0e5854221e86ac0e7abbfdfe01f522a",
+    "total": 10,
+    "valid": 10,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A5",
+   "bank": "practice",
+   "rows": 40,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "424d091abb9011a1fd077250a0a205b31b0540aa97291edecfa3a2c6fbaf0690",
+    "total": 40,
+    "valid": 40,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A5",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "d95899b30effdf30bab4fa57bb604005f601a83e6b736862200b5928e0a6b0a4",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A5",
+   "bank": "reserve",
+   "rows": 8,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "dc432691bc3c799f3ac3827abd03fff5adbb0f259fa5e65786a3302c348d24c4",
+    "total": 8,
+    "valid": 8,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A6",
+   "bank": "practice",
+   "rows": 30,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "eb91671a0cbd981adbaee864abd6184d25f62022a81a84be33df6e8000b3a8f8",
+    "total": 30,
+    "valid": 30,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A6",
+   "bank": "module_quiz",
+   "rows": 20,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "5a0c611b8e8dd6245a9a87e3742cc81c98fe402dfff34c3a5fde9ff6f44f2ed9",
+    "total": 20,
+    "valid": 20,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  },
+  {
+   "module": "A6",
+   "bank": "reserve",
+   "rows": 6,
+   "status": "IMPORT_PENDING_VALIDATION",
+   "result": {
+    "route": "import/preview",
+    "fileSha256": "15944ec939e35e499b0e15701dc48b8b8bd61321f7f412877dc40fa00facec02",
+    "total": 6,
+    "valid": 6,
+    "invalid": 0,
+    "duplicates": 0,
+    "rowErrors": 0
+   },
+   "http": 201
+  }
+ ],
+ "published": 0,
+ "verdict": "COMMIT_OK"
+}
