@@ -20,7 +20,7 @@ Phạm vi: phần mềm không cần robot. Mọi kiểm thử chạy trên Post
 | **Tích hợp Assignment** | `e2e/run_assignment_e2e.py`: **19 PASS, 0 FAIL** (giảng viên tạo bài Python qua API tạo bài hiện có, học sinh nộp run COMPLETED, bài nộp nằm trong `learning_submissions`/attempt hiện có, **không có điểm tự động**, nộp hai lần idempotent, run FAILED/bài Blockly/người khác bị từ chối, chấm rubric 5/6+4/4, release, học sinh chỉ thấy điểm sau release, membership hết hạn bị từ chối) |
 | Trình duyệt thật | Playwright `python-lab.spec.ts` 3/3 (có luồng nộp bài và xem nguồn Python); `lms-assignment-grading.spec.ts` (Blockly) vẫn đạt; walkthrough demo 6/6 với **form đăng nhập thật** |
 | API / DB / Web | jest 1554; DB thật 282; vitest 922; `tsc` sạch; Python importer 11; Edge 34 (MuJoCo 9) |
-| Release R-V | verifier `rv`: diễn tập **76/76**; 9 test Postgres; manifest validator và các test scope đạt |
+| Release R-V | verifier `rv`: diễn tập **76/76**; 9 test Postgres; manifest validator và các test scope đạt; **CI #316 xanh ở commit `84883b2` gồm `database-safety`, `fresh-bootstrap`, `validate-inventory`** (CI đã bắt 4 lỗi ghép nối mà bộ test cục bộ rút gọn không thấy: thứ tự phiên bản, danh sách sequence của K-L, catalog của verifier S/T-U, các test giả định R-V chưa tồn tại; đã sửa, không nới lỏng kiểm tra) |
 | Membership | M9/M9b: auth guard + 41 truy vấn; spec DB thật; E2E (hết hạn/chưa bắt đầu/thu hồi); SQL tác động chỉ đọc |
 | Importer | 2 course, 11 module, 49 lesson, 49 objective (draft); 812/812 câu hỏi xem trước hợp lệ; `module_quiz` B1 commit local 20 câu **draft**, 0 publish; chạy lại → `exists` (sửa lỗi phân trang gây trùng course) |
 | Session refresh | harness thật 11/11 (API thật + IdP giả lập); **chưa** Supabase thật, **chưa** UI Electron |
@@ -42,7 +42,6 @@ Phạm vi: phần mềm không cần robot. Mọi kiểm thử chạy trên Post
 | Nghiệm thu refresh với Supabase thật + UI Electron | Claude + Owner | mới kiểm bằng IdP giả lập |
 | Quyết định học thuật: Learning Outcome cho câu hỏi, bank practice/reserve, quiz settings, assignment/rubric/lab, PDF | Owner / Claude 02 | importer không tự sáng tác quy tắc học thuật |
 | Chấm điểm theo rubric đã duyệt cho bài Python | Giảng viên | rubric demo chỉ để diễn tập; không tự công bố |
-| CI của commit cuối (#316) | Claude | đang chạy; commit trước đó xanh |
 
 ## Pull request (không merge, không deploy)
 SKYNET-Thesis/se#316 (draft, base develop) · leduc121/vista_lab#15 · leduc121/vista_lab#16 (draft, xếp chồng #15).

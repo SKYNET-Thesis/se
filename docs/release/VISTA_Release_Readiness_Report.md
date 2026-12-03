@@ -12,7 +12,7 @@
 | Tương thích ngược | Chỉ thêm 4 bảng, không đổi bảng/cột/policy/trigger/function cũ, không ghi lại dòng nào; catalog 92/50/49/22/15 → 96/54/53/22/15 (đo thật) |
 | Kiểm thử | `tests/database/test_rv_verifier_postgres.py` 9 test; **diễn tập develop → snapshot → áp R,V → verify: 76/76**; manifest validator, `check_database_workflow_safety`, `test_migration_manifest`, `test_production_db_release`, `test_bootstrap_dev_database`, `test_km_migration_contract` đạt; `dev-schema-expectation.json` tái tạo |
 | Backup/rollback | `docs/operations/PRODUCTION_DB_RELEASE_RV.md` (backup xác minh trước; DROP 4 bảng nếu chưa có dữ liệu; sau đó dùng backup hoặc `DEVICE_PROVISIONING_ENABLED=false`) |
-| Release gates còn lại | **reviewer production-database-apply duyệt**, backup xác minh, owner đã xem tác động membership (§2); các job CI của workflow release chạy khi chọn scope |
+| Release gates còn lại | **reviewer production-database-apply duyệt**, backup xác minh, owner đã xem tác động membership (§2); CI của PR #316 đã chạy toàn bộ `database-safety`/`fresh-bootstrap`/`validate-inventory` và xanh; workflow release chỉ chạy khi chọn scope |
 
 ## 2. Tác động dữ liệu Production (membership M9/M9b) — owner chạy SQL chỉ đọc
 `docs/operations/membership_window_impact.readonly.sql` (chỉ `BEGIN READ ONLY`, chỉ đếm, không PII; đã kiểm cú pháp và kết quả trên DB local) trả: A. active hợp lệ · B. active nhưng **hết hạn** · C. active nhưng **chưa bắt đầu** · D. không active (đã bị từ chối) · E. org không active · theo vai trò và số tổ chức · **staff/operator bị ảnh hưởng (có `robot.control`)** · học sinh còn lớp đang hoạt động bị ảnh hưởng · lệch tổ chức (classroom_members ↔ memberships) · sắp hết hạn trong 7 ngày. `verify_production_release_rv.py --preview` in cùng số liệu (nhóm B/C/theo vai trò) vào kế hoạch release.
@@ -21,7 +21,7 @@ Quy tắc xử lý trước deploy API: nhóm B/C ≠ 0 → báo trước và gi
 ## 3. Trạng thái các hạng mục
 | Hạng mục | Ready | Approved | Deployed | Prod accepted |
 |---|---|---|---|---|
-| Python Lab + Edge + MuJoCo + tích hợp Assignment (PR #316) | ✔ CI xanh ở commit trước đó, commit cuối đang chạy | ✘ | ✘ | ✘ |
+| Python Lab + Edge + MuJoCo + tích hợp Assignment (PR #316) | ✔ CI xanh ở commit `84883b2` | ✘ | ✘ | ✘ |
 | M9/M9b (cửa sổ hiệu lực membership) | ✔ | ✘ | ✘ | ✘ |
 | Scope R-V | ✔ chuẩn bị | ✘ | ✘ | ✘ |
 | Importer Curriculum | ✔ công cụ (draft, mapping PENDING) | ✘ | ✘ | ✘ |
