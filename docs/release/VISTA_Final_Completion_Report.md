@@ -6,14 +6,14 @@ Phạm vi: phần mềm không cần robot. **Phần cứng không kết nối; 
 
 | Component | Implemented | Tests | CI | Local E2E | Production | Accepted |
 |---|---|---|---|---|---|---|
-| Python Lab (editor + trang học sinh + view giảng viên) | ✔ | vitest 921; Playwright 2/2 (trình duyệt + API + DB + Edge thật, engine mujoco) | #316: đang chạy lại cho commit mới nhất (commit trước đó xanh) | ✔ | ✘ | ✘ (chờ owner) |
-| Backend Jobs | ✔ (module `python-lab`, migration V *staged*) | jest 1553; DB thật 282 | như trên | 39/39 | ✘ | ✘ |
-| Edge Agent | ✔ | 34 unit | như trên | ✔ gồm SIGKILL, API outage, 2 agent song song | ✘ | ✘ |
-| Sandbox | ✔ bubblewrap | 14 test cách ly | như trên | ✔ | ✘ | ✘ |
-| MuJoCo | ✔ engine thật (URDF SO-101, servo, va chạm tự thân, chuỗi hash trạng thái) | 9 test mô hình thật | như trên | 39/39 với `engine=mujoco` | ✘ | ✘ |
-| Safety Guard (Edge) | ✔ | fake driver (500°, NaN, Inf, bước, dt, trạng thái hỏng) | như trên | — | ✘ | ✘ |
-| Desktop Safety (LeLab guard) | ✔ PR leduc121/vista_lab#16 | 18 test trên lớp bus LeRobot thật + fake packet writer; Desktop 71/71 | đang chạy | — | ✘ | **✘ — chưa kiểm trên robot thật** |
-| Membership Security (M9/M9b) | ✔ auth guard + 41 truy vấn | spec DB thật + jest | như trên | ✔ (hết hạn / chưa bắt đầu / thu hồi) | ✘ | ✘ |
+| Python Lab (editor + trang học sinh + view giảng viên) | ✔ | vitest 921; Playwright 2/2 (trình duyệt + API + DB + Edge thật, engine mujoco) | #316 xanh ở commit cuối (api, web, database-safety, fresh-bootstrap, runtime, docker, syntax) | ✔ | ✘ | ✘ (chờ owner) |
+| Backend Jobs | ✔ (module `python-lab`, migration V *staged*) | jest 1553; DB thật 282 | #316 xanh | 39/39 | ✘ | ✘ |
+| Edge Agent | ✔ | 34 unit | #316 xanh | ✔ gồm SIGKILL, API outage, 2 agent song song | ✘ | ✘ |
+| Sandbox | ✔ bubblewrap | 14 test cách ly | #316 xanh | ✔ | ✘ | ✘ |
+| MuJoCo | ✔ engine thật (URDF SO-101, servo, va chạm tự thân, chuỗi hash trạng thái) | 9 test mô hình thật | #316 xanh | 39/39 với `engine=mujoco` | ✘ | ✘ |
+| Safety Guard (Edge) | ✔ | fake driver (500°, NaN, Inf, bước, dt, trạng thái hỏng) | #316 xanh | — | ✘ | ✘ |
+| Desktop Safety (LeLab guard) | ✔ PR leduc121/vista_lab#16 | 18 test trên lớp bus LeRobot thật + fake packet writer; Desktop 71/71 | #16 xanh trên ubuntu, windows, macOS | — | ✘ | **✘ — chưa kiểm trên robot thật** |
+| Membership Security (M9/M9b) | ✔ auth guard + 41 truy vấn | spec DB thật + jest | #316 xanh | ✔ (hết hạn / chưa bắt đầu / thu hồi) | ✘ | ✘ |
 | Curriculum Importer | ✔ (qua API công khai, dry-run, idempotent, chỉ draft) | 7 unit | — | local: 2 course, 11 module, 49 lesson, 49 objective; 812/812 câu hỏi xem trước hợp lệ | ✘ | ✘ |
 | Session Refresh | ✔ (`0751df2`) | 69 unit; harness thật 11/11 | #15 xanh tại `0751df2` | harness: API thật + IdP giả; **chưa Supabase thật, chưa UI Electron** | ✘ | ✘ |
 | UI Polish | một phần: Python Lab + chip guard/operator ở Robot Station | vitest/Desktop tests | — | Playwright (Python Lab) | ✘ | ✘ |

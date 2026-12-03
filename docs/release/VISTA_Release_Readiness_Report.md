@@ -54,7 +54,7 @@ Kết quả khác rỗng = có người sẽ bị từ chối ngay sau deploy (�
 | P0 | Duyệt + tạo release scope R-V và áp migration (hoặc quyết định không phát hành Python Lab lên Production) | Owner |
 | P0 | Duyệt thay đổi hành vi M9/M9b sau khi xem kết quả SQL §3 | Owner |
 | P0 (Desktop) | Nghiệm thu lại teleop với guard trên robot thật | Owner |
-| P1 | CI #316 / #16 xanh ở commit cuối (đang chạy) | Claude |
+| ✔ | CI #316 và #16 xanh ở commit cuối (macOS/Windows/Ubuntu cho #16) | — |
 | P1 | Nghiệm thu refresh với Supabase thật + UI Electron | Claude + Owner |
 | P1 | Quyết định học thuật trước khi import câu hỏi; duyệt học thuật nội dung | Owner / Claude 02 |
 | P2 | Nối Python Lab với Assignment/Submission nếu cần chấm điểm | Claude |
