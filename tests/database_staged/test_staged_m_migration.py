@@ -41,7 +41,7 @@ class StagedMigrationMTests(unittest.TestCase):
             run(undo)
 
     def test_released_device_tables_are_verified_with_their_exact_grants_not_waved_through(self):
-        # R (device provisioning) is part of the release inventory (scope R-V): the bootstrapped database already has it, nothing to apply here.
+        # R (device provisioning) is part of the release inventory (scope R-W): the bootstrapped database already has it, nothing to apply here.
         self.assertEqual(km.staged_extension_privileges(ROOT, km.RELEASED_EXTENSION_FILES)["robot_devices"], {"SELECT", "INSERT", "UPDATE"})
         # an extra privilege on a device table must fail the exact-grant check
         failed = self._with_statement("GRANT DELETE ON public.robot_devices TO vista_app_runtime", "REVOKE DELETE ON public.robot_devices FROM vista_app_runtime")

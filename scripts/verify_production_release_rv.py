@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only preview and pre/post-flight checks for release scope R-V (device provisioning + Student Python Lab jobs).
+"""LIBRARY of the combined release scope R-W (see verify_production_release_rw.py, the registered verifier). Read-only preview/snapshot and the structural checks for R-V (device provisioning + Student Python Lab jobs).
 
 Migration R: robot_devices, device_enrollment_challenges (+ RLS, one backend policy, runtime SELECT/INSERT/UPDATE) and permission education.devices.manage for school_admin.
 Migration V: python_lab_jobs (runtime SELECT/INSERT/UPDATE), python_lab_job_events (runtime SELECT/INSERT only: append-only audit) with RLS and one backend policy each.
@@ -17,18 +17,13 @@ The connection comes from DATABASE_URL (never printed). A loopback vista_test_* 
 
 from __future__ import annotations
 
-import argparse
 import json
-import os
-import sys
 from pathlib import Path
 
 try:
     from scripts import verify_production_release_d_i as base
-    from scripts.verify_production_release_n import CATALOG_SQL, expected_catalog
 except ModuleNotFoundError:  # executed as a script from the repository root
     import verify_production_release_d_i as base  # type: ignore
-    from verify_production_release_n import CATALOG_SQL, expected_catalog  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs"]
@@ -74,30 +69,8 @@ def snapshot(url: str) -> dict:
     return {"counts": counts, "ledger": ledger, "digests": digests, "preview": preview(url)}
 
 
-def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, bool, str]]:
-    root = Path(root) if root else ROOT
-    manifest = json.loads((root / "database/migrations/manifest.json").read_text())
-    scope = json.loads((root / "database/release-scopes.json").read_text())["scopes"]["R-V"]
-    pinned = {e["version"]: e["sha256"] for e in manifest["migrations"]}
-    results: list[tuple[str, bool, str]] = []
-
-    def check(name: str, ok: bool, detail: str = "") -> None:
-        results.append((name, bool(ok), detail))
-
-    ledger = base.query(url, "SELECT COALESCE(json_agg(json_build_object('v',version,'sum',checksum,'prov',provenance,'src',source_commit) ORDER BY version),'[]'::json)::text FROM public.vista_schema_migrations")
-    by_version = {r["v"]: r for r in ledger}
-    for version in VERSIONS:
-        row = by_version.get(version)
-        check(f"ledger {version}", bool(row) and row["sum"] == pinned.get(version) == scope["sha256"][version] and row["prov"] == "executed" and row["src"] == manifest["sourceCommit"],
-              "present with the manifest and scope checksum, provenance executed and the pinned sourceCommit" if row else "missing")
-    for version in scope["requiresApplied"]:
-        r = by_version.get(version)
-        check(f"ledger keeps {version}", bool(r) and r["sum"] == pinned.get(version) and r["prov"] == "executed")
-    check("ledger kept every earlier version and gained only R and V", set(pre["ledger"]) | set(VERSIONS) == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
-
-    cat = base.query(url, CATALOG_SQL)
-    check("catalog counts equal the pinned expectation (+4 tables, +4 RLS, +4 policies; no trigger or function; later released scopes that are already applied are accounted for)", cat == expected_catalog(root, "R-V", by_version), f"found {json.dumps(cat, sort_keys=True)}")
-
+def structure(url: str, check) -> None:
+    """Structural checks (tables, RLS, grants, policies, constraints) shared by this scope verifier and the combined R-W verifier."""
     tables = {r["t"]: r for r in base.query(url, """SELECT COALESCE(json_agg(json_build_object('t',c.relname,'rls',c.relrowsecurity,'rows',(xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', c.relname), false, true, '')))[1]::text::int)),'[]'::json)::text
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN ('robot_devices','device_enrollment_challenges','python_lab_jobs','python_lab_job_events')""")}
     check("exactly the four pinned tables exist", set(tables) == set(TABLES), f"found {sorted(tables)}")
@@ -129,43 +102,3 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
       'school_admin_grant',(SELECT count(*) FROM public.role_permissions rp JOIN public.roles r ON r.id=rp.role_id JOIN public.permissions p ON p.id=rp.permission_id WHERE r.code='school_admin' AND r.scope='organization' AND p.code='{PERMISSION}'),
       'other_grants',(SELECT count(*) FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE p.code='{PERMISSION}') - (SELECT count(*) FROM public.role_permissions rp JOIN public.roles r ON r.id=rp.role_id JOIN public.permissions p ON p.id=rp.permission_id WHERE r.code='school_admin' AND r.scope='organization' AND p.code='{PERMISSION}'))::text""")
     check(f"permission {PERMISSION} exists and is granted to school_admin only", perm["permission"] == 1 and perm["school_admin_grant"] == 1 and perm["other_grants"] == 0, json.dumps(perm))
-
-    digests = base.query(url, "SELECT json_build_object(" + ",".join(f"'{k}',({sql})" for k, sql in DIGEST_SQL.items()) + ")::text")
-    for key in DIGEST_SQL:
-        check(f"content of every pre-existing row unchanged: {key}", digests[key] == pre["digests"][key])
-    parts = ",".join(f"'{t}',(SELECT count(*) FROM public.{t})" for t in base.COUNT_TABLES)
-    now = base.query(url, f"SELECT json_build_object({parts})::text")
-    for table in base.COUNT_TABLES:
-        extra = 1 if table == "permissions" and pre["counts"].get("permissions") is not None and now[table] == pre["counts"][table] + 1 else 0
-        check(f"row count unchanged: {table}" + (" (+1: education.devices.manage)" if extra else ""), now[table] == pre["counts"][table] or extra == 1, f"{pre['counts'][table]} -> {now[table]}")
-    return results
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--preview", action="store_true")
-    group.add_argument("--snapshot", type=Path)
-    group.add_argument("--verify", type=Path)
-    args = parser.parse_args()
-    url = os.environ.get("DATABASE_URL", "")
-    if not url:
-        raise SystemExit("DATABASE_URL is required")
-    base._identity(url, "apply" if args.verify else "read")
-    if args.preview:
-        print(json.dumps(preview(url), indent=2, sort_keys=True))
-        return 0
-    if args.snapshot:
-        args.snapshot.write_text(json.dumps(snapshot(url), indent=2))
-        print("snapshot written")
-        return 0
-    results = verify(url, json.loads(args.verify.read_text()))
-    failed = [r for r in results if not r[1]]
-    for name, ok, detail in results:
-        print(("PASS  " if ok else "FAIL  ") + name + (f"  [{detail}]" if detail else ""))
-    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -310,9 +310,9 @@
       },
       "verifier": "tu"
     },
-    "R-V": {
-      "description": "Migration R (device provisioning: robot_devices, device_enrollment_challenges with RLS, one backend policy and runtime SELECT/INSERT/UPDATE; permission education.devices.manage for school_admin) and migration V (Student Python Lab: python_lab_jobs with runtime SELECT/INSERT/UPDATE and a CHECK that only 'simulation' jobs can be stored; python_lab_job_events append-only with runtime SELECT/INSERT). Additive only: 4 new tables, no existing table/column/policy/trigger/function changes, no row rewritten. Requires D-L, N, O-Q, S and T-U applied.",
-      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Order: apply the migrations FIRST, then deploy the API that contains the python-lab module and DEVICE_PROVISIONING_ENABLED=true with DEVICE_TOKEN_SECRET (>=48 characters). An API without these tables ignores them; the new API's job and device routes fail until they exist. The same API release also changes authorization: memberships count only inside [starts_at, ends_at); run `verify_production_release_rv.py --preview` and review membership_impact_of_the_api_change BEFORE deploying the API.",
+    "R-W": {
+      "description": "COMBINED scope R-W: migration R (device provisioning: robot_devices, device_enrollment_challenges; permission education.devices.manage for school_admin), V (Student Python Lab: python_lab_jobs, python_lab_job_events; simulation-only CHECK) and W (device technical support: device_support_requests, device_support_events, device_warranty_records; Student 'Ask instructor': learning_help_questions, learning_help_messages). Nine new tables, RLS + one backend policy each, one new permission. Applied in the order R, V, W in ONE release because the release planner requires the pending ledger set to equal the scope exactly. No existing table, column, policy, trigger, function or row is changed.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Order: apply the migrations FIRST, then deploy the API/Web that contain the python-lab and support modules with DEVICE_PROVISIONING_ENABLED=true and a DEVICE_TOKEN_SECRET (>= 32 chars) in the Production secret. Nothing is applied to Production yet.",
       "requiresApplied": [
         "20261110_d_activity_content",
         "20261110_e_learning_media",
@@ -333,11 +333,13 @@
       ],
       "versions": [
         "20261203_r_device_provisioning",
-        "20261203_v_python_lab_jobs"
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions"
       ],
       "sha256": {
         "20261203_r_device_provisioning": "8f776afb34200e120261058530957518f4a431132fc4e52afc8d1487f7f7aff2",
-        "20261203_v_python_lab_jobs": "15a3a9efe7b68a44af290828813fe08a3984941f2515d217c1b4ac1e0669361c"
+        "20261203_v_python_lab_jobs": "15a3a9efe7b68a44af290828813fe08a3984941f2515d217c1b4ac1e0669361c",
+        "20261204_w_support_and_learning_questions": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54"
       },
       "excludedVersions": [
         "20261116_m_revoke_public_temp_privilege"
@@ -350,61 +352,13 @@
         "functions": 15
       },
       "expectedCatalogAfter": {
-        "tables": 96,
-        "rls_enabled": 54,
-        "policies": 53,
-        "triggers": 22,
-        "functions": 15
-      },
-      "verifier": "rv"
-    },
-    "W": {
-      "description": "Migration W: technical support for devices (device_support_requests, append-only device_support_events, device_warranty_records; warranty is UNKNOWN unless an operator records a verified row) and Student 'Ask instructor' (learning_help_questions, append-only learning_help_messages). Five new tables, RLS + one backend policy each, runtime SELECT/INSERT/UPDATE (events/messages SELECT/INSERT only). No existing object is changed.",
-      "productionStatus": "PROPOSED, NOT APPROVED: independent of R-V (needs R and V applied first). Needs its own production-database-apply reviewer approval and a verified backup. Order: apply W FIRST, then deploy the API that contains the support module. No new permission and no new environment variable.",
-      "requiresApplied": [
-        "20261110_d_activity_content",
-        "20261110_e_learning_media",
-        "20261111_f_global_question_scope",
-        "20261111_g_activity_progress_scope_guard",
-        "20261112_h_learning_media_audio_mpeg",
-        "20261113_i_attempt_submission_foundation",
-        "20261114_j_one_submission_per_attempt",
-        "20261116_k_course_authoring_capabilities",
-        "20261116_l_runtime_role",
-        "20261118_n_student_password_change_required",
-        "20261119_o_wf01_robot_allocation_permission",
-        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
-        "20261120_q_media_archive",
-        "20261127_s_classroom_lab_sessions",
-        "20261128_t_rubric_level_descriptors",
-        "20261128_u_staff_password_change_required",
-        "20261203_r_device_provisioning",
-        "20261203_v_python_lab_jobs"
-      ],
-      "versions": [
-        "20261204_w_support_and_learning_questions"
-      ],
-      "sha256": {
-        "20261204_w_support_and_learning_questions": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54"
-      },
-      "excludedVersions": [
-        "20261116_m_revoke_public_temp_privilege"
-      ],
-      "expectedCatalogBefore": {
-        "tables": 96,
-        "rls_enabled": 54,
-        "policies": 53,
-        "triggers": 22,
-        "functions": 15
-      },
-      "expectedCatalogAfter": {
         "tables": 101,
         "rls_enabled": 59,
         "policies": 58,
         "triggers": 22,
         "functions": 15
       },
-      "verifier": "w"
+      "verifier": "rw"
     }
   }
 }
