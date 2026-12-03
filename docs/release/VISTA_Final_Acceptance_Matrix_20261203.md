@@ -19,10 +19,10 @@ Legend: ✔ yes · ✘ no · ◐ partial · n/a. **Accepted = only with Producti
 | Session refresh | ✔ (PR #15) | ✔ harness 11/11 (prior) | ◐ | ✘ | ✘ | ✘ | **BLOCKED**: owner interactive login on real Electron/Supabase |
 | Curriculum importer | ✔ | ✔ 11 tests OK today | ✔ | ✘ | ✘ | ✘ | content PENDING_ACADEMIC_DECISION |
 | Warranty policy | **DRAFT only** | n/a | n/a | n/a | n/a | ✘ | every term `PENDING_OWNER_POLICY_APPROVAL` |
-| Technical support | ✔ (new) | ✔ DB spec 5/5 (+3 device cases), `support.spec` 2/2, model vitest 5/5 | ✘ not yet pushed | ✘ | ✘ | ✘ | scope W approval |
-| Student learning support | ✔ (new) | ✔ DB spec (2 ask cases), `support.spec` | ✘ not yet pushed | ✘ | ✘ | ✘ | scope W approval |
+| Technical support | ✔ (new) | ✔ DB spec 5/5 (+3 device cases), `support.spec` 2/2, model vitest 5/5 | ✔ #316 green at 5155b5a | ✘ | ✘ | ✘ | scope W approval |
+| Student learning support | ✔ (new) | ✔ DB spec (2 ask cases), `support.spec` | ✔ #316 green at 5155b5a | ✘ | ✘ | ✘ | scope W approval |
 | Migration R/V | ✔ | ✔ verifier 76/76 rehearsal; tests | ✔ | ✘ | ✘ | ✘ | owner approval |
-| Migration W | ✔ (new) | ✔ rehearsal 69/69; `test_w_verifier_postgres` 7/7 on a pristine DB | ✘ not yet pushed | ✘ | ✘ | ✘ | owner approval |
+| Migration W | ✔ (new) | ✔ rehearsal 69/69; `test_w_verifier_postgres` 7/7 on a pristine DB | ✔ #316 green at 5155b5a | ✘ | ✘ | ✘ | owner approval |
 | Production E2E | n/a | n/a | n/a | n/a | **NOT RUN** (blocked) | ✘ | all Production gates |
 | Report 6 | ✔ existing (84 pp, 30/11) | n/a | n/a | n/a | n/a | n/a | source **not modified** here; evidence index in `VISTA_Report6_Evidence_Package_20261203.md` |
 
