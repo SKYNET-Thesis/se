@@ -30,6 +30,7 @@ test('Ask instructor: student asks, instructor replies, student follows up and r
   await signIn(page, fixture, 'instructor');
   await page.goto('/teacher/questions');
   await expect(page.getByRole('heading', { name: 'Student questions' })).toBeVisible();
+  await page.getByLabel('Classroom').selectOption(fixture.classroomId as string);   // explicit: other specs add classrooms the instructor teaches, so "the first one" is not stable
   await page.getByTestId(`queue-${title}`).click();
   await page.getByLabel('Your reply').fill('Check the loop exit condition.');
   await page.getByRole('button', { name: 'Send reply' }).click();
