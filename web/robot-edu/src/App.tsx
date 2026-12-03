@@ -14,6 +14,8 @@ import { CourseDetail } from './pages/CourseDetail';
 import { LessonViewer } from './pages/LessonViewer';
 import { CourseInfo } from './pages/CourseInfo';
 import { ActivityReader } from './pages/ActivityReader';
+const PythonLab = lazy(() => import('./pages/PythonLab').then((module) => ({ default: module.PythonLab })));
+const PythonJobs = lazy(() => import('./pages/teacher/PythonJobs').then((module) => ({ default: module.PythonJobs })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
 const Practice = lazy(() => import('./pages/Practice').then((module) => ({ default: module.Practice })));
 import { SimulationResult } from './pages/SimulationResult';
@@ -95,6 +97,8 @@ export function App() {
                   <Route path="my-learning/:classroomAssignmentId" element={<RequireRole roles={['student']}><StudentAssignmentDetail /></RequireRole>} />
                   <Route path="learning-loop" element={<LearningLoop />} />
                   <Route path="assignments/:assignmentId" element={<Navigate to="/my-learning" replace />} />
+                  <Route path="python-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><PythonLab /></Suspense></RequireRole>} />
+                  <Route path="teacher/python-jobs" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><PythonJobs /></Suspense></RequireRole>} />
                   <Route path="studio" element={<Suspense fallback={<RouteFallback />}><Studio /></Suspense>} />
                   <Route path="studio/:programId" element={<Suspense fallback={<RouteFallback />}><Studio /></Suspense>} />
                   <Route path="practice/:attemptId" element={<Suspense fallback={<RouteFallback />}><Practice mode="physical-enabled" /></Suspense>} />

@@ -48,6 +48,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     title: 'Build',
     items: [
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
+    { to: '/python-lab', label: 'Python Lab', icon: PuzzleIcon },
     { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]
 
@@ -70,6 +71,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     title: 'Build',
     items: [
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
+    { to: '/teacher/python-jobs', label: 'Python Lab runs', icon: InboxIcon },
     { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon },
     { to: '/courses', label: 'Student catalogue', icon: BookOpenIcon }]
