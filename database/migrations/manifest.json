@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "54d18042b80e06b34143ea4bf1b66584be7ac359",
+  "sourceCommit": "0304cd3c53c62b795abd6ea9afaeb760b89b292c",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -116,6 +116,12 @@
       "path": "database/migrations/20261204_w_support_and_learning_questions.sql",
       "sha256": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54",
       "order": 19
+    },
+    {
+      "version": "20261204_x_revoke_exposed_privileges",
+      "path": "database/migrations/20261204_x_revoke_exposed_privileges.sql",
+      "sha256": "d8cf2fe5d3b7e089852a6e4fe293d93c1cc460cf3552246febd86d662488f867",
+      "order": 20
     }
   ]
 }

@@ -42,7 +42,7 @@ class StaticTests(unittest.TestCase):
         for name in ("20261128_t_rubric_level_descriptors.sql", "20261128_u_staff_password_change_required.sql"):
             self.assertFalse((ROOT / "database/staged-migrations" / name).exists())                            # promoted, not duplicated
         registered = [e["version"] for e in manifest["migrations"]]
-        self.assertEqual(registered[-5:-3], t["versions"])  # scope R-W (R, V, W) follows T-U
+        self.assertEqual(registered[-6:-4], t["versions"])  # scope R-W (R, V, W) follows T-U
 
     def test_the_sql_is_additive_idempotent_and_transaction_free(self):
         for path in (T_SQL, U_SQL):
