@@ -733,6 +733,7 @@ export const catalogApi = {
   courseCatalog: (token: string, filters: { level?: string; tag?: string; q?: string } = {}) => apiGet<{ items: ApiCatalogCourse[] }>(`/me/course-catalog?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as string[][]).toString()}`, token),
   enrollInCourse: (classroomId: string, token: string) => apiRequest<{ status: 'enrolled'; courseId: string; title: string }>(`/me/course-catalog/${classroomId}/enroll`, token, 'POST', {}),
   courseTags: (token: string) => apiGet<{ used: Array<{ tag: string; courses: number }>; suggested: string[]; levels: Array<{ code: string; label: string }> }>('/course-tags', token),
+  coursePrerequisiteOptions: (token: string, courseId?: string) => apiGet<Array<{ id: string; title: string; version_number: number }>>(`/admin/course-prerequisite-options${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ''}`, token),
   learningPath: (token: string) => apiGet<ApiLearningPath>('/me/learning-path', token),
   course: (courseId: string, token: string) => apiGet<ApiCourse>(`/courses/${courseId}`, token),
   lessons: (courseId: string, token: string) => apiGet<ApiRecord[]>(`/courses/${courseId}/lessons`, token),

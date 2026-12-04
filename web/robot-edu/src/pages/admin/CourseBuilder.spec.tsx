@@ -15,6 +15,7 @@ vi.mock('../../components/authoring/QuizAuthoringPanel', () => ({ QuizAuthoringP
 
 const api = vi.hoisted(() => ({
   course: vi.fn(),
+  coursePrerequisiteOptions: vi.fn(),
   createGlobalCourse: vi.fn(),
   updateGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>();
   return {
     ...actual,
-    catalogApi: { ...actual.catalogApi, course: api.course, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
+    catalogApi: { ...actual.catalogApi, course: api.course, coursePrerequisiteOptions: api.coursePrerequisiteOptions, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
     curriculumApi: { ...actual.curriculumApi, sections: api.sections },
     learningMediaApi: { ...actual.learningMediaApi, list: api.mediaList },
   };
@@ -59,6 +60,7 @@ describe('CourseBuilder', () => {
     root = createRoot(container);
     Object.values(api).forEach((mock) => mock.mockReset());
     api.course.mockResolvedValue(existing);
+    api.coursePrerequisiteOptions.mockResolvedValue([]);
     api.lessons.mockResolvedValue(lessons);
     api.sections.mockResolvedValue(sections);
     api.mediaList.mockResolvedValue([]);
@@ -99,6 +101,20 @@ describe('CourseBuilder', () => {
   const tabButton = (name: string) => [...container.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name) as HTMLButtonElement;
   const selectedTab = () => container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
   const panel = (label: string) => container.querySelector(`[role="tabpanel"][aria-label="${label}"]`) as HTMLElement | null;
+
+  it('uses the options for this course and lets the author replace an unavailable prerequisite', async () => {
+    api.course.mockResolvedValue({ ...existing, prerequisiteCourseIds: ['retired'] });
+    api.coursePrerequisiteOptions.mockResolvedValue([{ id: 'eligible', title: 'Robotics Basics', version_number: 2 }]);
+    api.updateGlobalCourse.mockResolvedValue({ ...existing, prerequisiteCourseIds: ['eligible'] });
+    await render('/admin/courses/course-1?tab=details');
+    await waitFor(() => expect(button('Remove unavailable prerequisites (1)')).toBeDefined());
+    expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', 'course-1');
+    await act(async () => { button('Remove unavailable prerequisites (1)')!.click(); });
+    const option = [...container.querySelectorAll('label')].find((label) => label.textContent === 'Robotics Basics (v2)');
+    await act(async () => { option!.querySelector('input')!.click(); });
+    await act(async () => { button('Save Changes')!.click(); });
+    expect(api.updateGlobalCourse).toHaveBeenCalledWith('course-1', 'admin-token', expect.objectContaining({ prerequisiteCourseIds: ['eligible'] }));
+  });
 
   describe('NEW COURSE mode', () => {
     it('renders the full-page workspace on Course Details, with no modal and the header controls', async () => {

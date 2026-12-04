@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { createDb, createClassroom, createStudent, createWorld, describeDb, joinClassroom, type Db } from './db-test-support';
+import { createDb, createClassroom, createStudent, createSystemAdmin, createWorld, describeDb, joinClassroom, type Db } from './db-test-support';
 import { prerequisiteProblems, publishedDependents } from './course-prerequisites';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
 import { LearningScopeService } from './learning-scope.service';
+import { LearningService } from './learning.service';
 import { ProgressionService } from './progression.service';
 
 /**
@@ -113,6 +114,33 @@ describeDb('course prerequisite enforcement (PostgreSQL)', () => {
   });
 
   describe('authoring validation (impossible prerequisite configurations)', () => {
+    it('shows the prerequisite courses that the author can save for the target course', async () => {
+      const world = await createWorld(db);
+      const globalAdmin = await createSystemAdmin(db);
+      const author: typeof globalAdmin = { ...globalAdmin, systemRoleCodes: [], systemPermissions: [], memberships: [{
+        id: randomUUID(), organizationId: world.org.id, roleCode: 'instructor', status: 'active', permissions: ['learning.course.author'],
+      }] };
+      const learning = new LearningService(db as never, new LearningScopeService(db as never));
+      const schoolCourse = await db.learning_courses.create({ data: { title: 'School prerequisite', organization_id: world.org.id, status: 'published' } });
+      const schoolTarget = await db.learning_courses.create({ data: { title: 'School target', organization_id: world.org.id, status: 'published' } });
+      const emptyGlobal = await db.learning_courses.create({ data: { title: 'Global course without lessons', status: 'published' } });
+      await db.learning_lessons.create({ data: { course_id: schoolCourse.id, title: 'Lesson', ordinal: 1 } });
+
+      const globalOptions = (await learning.coursePrerequisiteOptions(globalAdmin, world.course.id)).map((option) => option.id);
+      expect(globalOptions).not.toContain(schoolCourse.id);
+      expect(globalOptions).not.toContain(emptyGlobal.id);
+      expect(globalOptions).not.toContain(world.course.id);
+      await expect(learning.updateGlobalCourse(globalAdmin, world.course.id, { prerequisiteCourseIds: [schoolCourse.id] }))
+        .rejects.toThrow(/belongs to another school/);
+
+      const schoolOptions = (await learning.coursePrerequisiteOptions(author, schoolTarget.id)).map((option) => option.id);
+      expect(schoolOptions).toEqual(expect.arrayContaining([world.course.id, schoolCourse.id]));
+      expect(schoolOptions).not.toContain(schoolTarget.id);
+      expect(schoolOptions).not.toContain(emptyGlobal.id);
+      await expect(learning.updateGlobalCourse(author, schoolTarget.id, { prerequisiteCourseIds: [world.course.id, schoolCourse.id] }))
+        .resolves.toMatchObject({ prerequisite_course_ids: [world.course.id, schoolCourse.id] });
+    });
+
     it('reports missing, archived, cross-school, draft and lesson-less prerequisites; published ones pass', async () => {
       const x = await createWorld(db, { deliverable: false });
       const other = await db.organizations.create({ data: { name: `other ${x.suffix}`, type: 'institution', segment: 'education' } });

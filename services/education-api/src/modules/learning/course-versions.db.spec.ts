@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { EducationAdminService } from '../education-admin/education-admin.service';
 import { SchoolAdminQueryService } from '../education-admin/school-admin-query.service';
-import { createDb, createStudent, createSystemAdmin, createWorld, describeDb } from './db-test-support';
+import { createDb, createStudent, createSystemAdmin, createWorld, describeDb, joinClassroom } from './db-test-support';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
 import { LearningScopeService } from './learning-scope.service';
 import { LearningService } from './learning.service';
@@ -16,6 +16,34 @@ describeDb('Course version delivery', () => {
   const school = new SchoolAdminQueryService(db as never, scope);
 
   afterAll(() => db.$disconnect());
+
+  it('does not recommend a newer version as a new course after completing a previous version', async () => {
+    const admin = await createSystemAdmin(db);
+    const world = await createWorld(db);
+    const student = await createStudent(db, world);
+    const learner = { vistaUserId: student.user.id } as never;
+    await joinClassroom(db, student, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    await db.learning_lesson_progress.updateMany({
+      where: { learner_user_id: student.user.id, lesson_id: world.lesson.id },
+      data: { status: 'completed', progress_percent: 100 },
+    });
+    const revised = await learning.createCourseVersion(admin, world.course.id);
+    await learning.publishCourse(admin, revised.id);
+    const offering = await education.createCourseOffering(admin, world.org.id, { courseId: revised.id, code: 'REVISED' });
+    await education.activateCourseOffering(admin, world.org.id, offering.id);
+    await education.changeClassroomOffering(admin, world.org.id, world.room.id, offering.id);
+
+    const path = await learning.learningPath(learner);
+    expect(path.courses).toEqual([expect.objectContaining({ id: revised.id, state: 'available', progressPercent: 0 })]);
+    expect(path.recommendedNext).toBeNull();
+
+    const newStudent = await createStudent(db, world);
+    await joinClassroom(db, newStudent, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    expect((await learning.learningPath({ vistaUserId: newStudent.user.id } as never)).recommendedNext)
+      .toMatchObject({ id: revised.id, reason: 'Next course on your path.' });
+  });
 
   it('copies canonical materials once, preserves old progress, and offers only the latest release', async () => {
     const admin = await createSystemAdmin(db);

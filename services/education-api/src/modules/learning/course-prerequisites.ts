@@ -43,6 +43,37 @@ export function prerequisitePolicyFromEnv(env: Record<string, string | undefined
   return policy;
 }
 
+function completedPrerequisiteSql(rootId: Prisma.Sql, dependentCourseId: Prisma.Sql, learnerId: string): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM public.learning_courses completed
+    WHERE COALESCE(completed.version_root_id, completed.id) = ${rootId}
+      AND completed.id <> ${dependentCourseId}
+      AND (completed.status = 'published' OR (completed.status = 'archived' AND completed.curriculum_locked))
+      AND EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id = completed.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.learning_lessons l WHERE l.course_id = completed.id AND NOT EXISTS (
+          SELECT 1 FROM public.learning_lesson_progress p
+          WHERE p.lesson_id = l.id AND p.learner_user_id = ${learnerId}::uuid AND p.status = 'completed'
+        )
+      )
+  )`;
+}
+
+/** Reports completion from lesson history for each saved prerequisite, independently of current enrollment. */
+export async function prerequisiteCompletions(db: Db, dependentCourseIds: string[], learnerId: string) {
+  if (!dependentCourseIds.length) return [];
+  return (await db.$queryRaw(Prisma.sql`
+    SELECT owner_course.id AS "courseId", req.id, COALESCE(pre.title, 'Another course') AS title,
+      COALESCE(pre.version_root_id, req.id) AS "versionRootId",
+      ${completedPrerequisiteSql(Prisma.sql`COALESCE(pre.version_root_id, pre.id)`, Prisma.sql`owner_course.id`, learnerId)} AS completed
+    FROM public.learning_courses owner_course
+    CROSS JOIN LATERAL unnest(owner_course.prerequisite_course_ids) WITH ORDINALITY AS req(id, position)
+    LEFT JOIN public.learning_courses pre ON pre.id = req.id
+    WHERE owner_course.id = ANY(${dependentCourseIds}::uuid[])
+    ORDER BY owner_course.id, req.position
+  `)) as Array<{ courseId: string; id: string; title: string; versionRootId: string; completed: boolean }>;
+}
+
 /**
  * SQL scalar sub-select: the course-level prerequisites of `courseId` that `learnerId` has not satisfied, as a jsonb array of {id,title}
  * in the instructor's order, under `policy`. Embed it as a column of an existing query. '[]' means "nothing locks this learner".
@@ -50,7 +81,7 @@ export function prerequisitePolicyFromEnv(env: Record<string, string | undefined
  * A prerequisite is EFFECTIVE only if the learner can actually satisfy it; an unreachable one is ignored (fail open) so that no
  * configuration can lock a learner out forever: it must be published, have at least one lesson, and be reachable by the learner, that
  * is the learner is already enrolled in it, or the learner's school (through the classroom that enrols them in `courseId`) has an active
- * offering of it. Delivery and completion can come from any published version of the prerequisite.
+ * offering of it. Delivery can come from any published version, and completion can come from any released version.
  *
  * `lessonId` (optional) exempts work the learner already started: when the learner completed that lesson, is working on it, or has
  * any attempt on its assignments, the course lock does not apply to it (completed lessons, media, retakes and in-flight attempts).
@@ -78,19 +109,7 @@ export function unmetCoursePrerequisitesSql(courseId: Prisma.Sql, learnerId: str
             )
           )
       )
-      AND NOT EXISTS (
-        SELECT 1 FROM public.learning_courses completed
-        WHERE COALESCE(completed.version_root_id, completed.id) = COALESCE(pre.version_root_id, pre.id)
-          AND completed.status = 'published' AND completed.id <> owner_course.id
-          AND EXISTS (SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = completed.id)
-          AND NOT EXISTS (
-            SELECT 1 FROM public.learning_lessons pl
-            WHERE pl.course_id = completed.id AND NOT EXISTS (
-              SELECT 1 FROM public.learning_lesson_progress pp
-              WHERE pp.lesson_id = pl.id AND pp.learner_user_id = ${learnerId}::uuid AND pp.status = 'completed'
-            )
-          )
-      )
+      AND NOT ${completedPrerequisiteSql(Prisma.sql`COALESCE(pre.version_root_id, pre.id)`, Prisma.sql`owner_course.id`, learnerId)}
   ), '[]'::jsonb)`;
   const exemptions: Prisma.Sql[] = [];
   if (policy.mode === "from") {
@@ -137,8 +156,8 @@ export async function prerequisiteProblems(db: Db, ids: string[], organizationId
   for (const id of ids) {
     const row = byId.get(id);
     if (!row) { problems.push("A prerequisite course no longer exists."); continue; }
-    if (row.status === "archived") problems.push(`"${row.title}" is archived and cannot be a prerequisite.`);
-    else if (row.organization_id !== null && row.organization_id !== organizationId) problems.push(`"${row.title}" belongs to another school and cannot be a prerequisite.`);
+    if (row.organization_id !== null && row.organization_id !== organizationId) problems.push("A prerequisite belongs to another school. Select a global course or a course owned by the same school.");
+    else if (row.status === "archived") problems.push(`"${row.title}" is archived and cannot be a prerequisite.`);
     else if (requirePublished && row.status !== "published") problems.push(`Publish the prerequisite "${row.title}" first.`);
     else if (requirePublished && !row.has_lessons) problems.push(`The prerequisite "${row.title}" has no lessons.`);
   }

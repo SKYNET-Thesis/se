@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { assertLevel, LEVEL_LABEL_BY_CODE } from "./course-academic";
+import { prerequisiteCompletions } from "./course-prerequisites";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { offeringEnrollmentBlocks, offeringSeatsLeft } from "./offering-enrollment-policy";
 
@@ -48,32 +49,24 @@ export class CourseDiscoveryService {
       ORDER BY COALESCE(lv.ordinal,99), c.title, cl.name`;
   }
 
-  /** Course ids (of the candidates' prerequisites) the student has fully completed: every lesson of the course completed. */
-  private async completedCourses(db: PrismaService | Tx, user: AuthenticatedUser, ids: string[]) {
-    if (!ids.length) return new Set<string>();
-    const rows = await db.$queryRaw<{ id: string }[]>`
-      SELECT c.id FROM public.learning_courses c
-      WHERE c.id = ANY(${ids}::uuid[]) AND EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id=c.id)
-        AND NOT EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id=c.id AND NOT EXISTS (
-          SELECT 1 FROM public.learning_lesson_progress p WHERE p.lesson_id=l.id AND p.learner_user_id=${user.vistaUserId}::uuid AND p.status='completed'))`;
-    return new Set(rows.map((row) => row.id));
-  }
-
   private async decorate(db: PrismaService | Tx, user: AuthenticatedUser, rows: CatalogRow[]) {
+    const dependentIds = [...new Set(rows.filter((row) => row.prerequisite_course_ids.length > 0).map((row) => row.course_id))];
     const prereqIds = [...new Set(rows.flatMap((row) => row.prerequisite_course_ids))];
-    const done = await this.completedCourses(db, user, prereqIds);
-    const titles = prereqIds.length ? await db.$queryRaw<{ id: string; title: string }[]>`SELECT id,title FROM public.learning_courses WHERE id=ANY(${prereqIds}::uuid[])` : [];
-    const titleOf = new Map(titles.map((row) => [row.id, row.title]));
-    // A prerequisite the learner could never satisfy (unpublished, no lessons, not offered by the school and not already enrolled) is ignored so it cannot block enrolment forever.
-    const reachable = prereqIds.length ? await db.$queryRaw<{ id: string; school_id: string | null; enrolled: boolean }[]>`
-      SELECT pre.id, o.organization_id AS school_id,
-        EXISTS (SELECT 1 FROM public.learning_enrollments pe WHERE pe.course_id=pre.id AND pe.learner_user_id=${user.vistaUserId}::uuid) AS enrolled
+    const completions = await prerequisiteCompletions(db, dependentIds, user.vistaUserId);
+    // Delivery can use any published version with lessons, including when the school has stopped offering the referenced version.
+    const reachable = prereqIds.length ? await db.$queryRaw<{ id: string; version_id: string; school_id: string | null; enrolled: boolean }[]>`
+      SELECT pre.id, delivered.id AS version_id, o.organization_id AS school_id,
+        EXISTS (SELECT 1 FROM public.learning_enrollments pe WHERE pe.course_id=delivered.id AND pe.learner_user_id=${user.vistaUserId}::uuid) AS enrolled
       FROM public.learning_courses pre
-      LEFT JOIN public.learning_course_offerings o ON o.course_id=pre.id AND o.status='active'
-      WHERE pre.id=ANY(${prereqIds}::uuid[]) AND pre.status='published' AND EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id=pre.id)` : [];
-    const isEffective = (id: string, schoolId: string) => (reachable ?? []).some((entry) => entry.id === id && (entry.enrolled || entry.school_id === schoolId));
+      JOIN public.learning_courses delivered ON COALESCE(delivered.version_root_id, delivered.id) = COALESCE(pre.version_root_id, pre.id)
+      LEFT JOIN public.learning_course_offerings o ON o.course_id=delivered.id AND o.status='active'
+      WHERE pre.id=ANY(${prereqIds}::uuid[]) AND pre.status='published' AND delivered.status='published'
+        AND EXISTS (SELECT 1 FROM public.learning_lessons l WHERE l.course_id=delivered.id)` : [];
     return rows.map((row) => {
-      const unmet = row.prerequisite_course_ids.filter((id) => !done.has(id) && isEffective(id, row.organization_id)).map((id) => ({ id, title: titleOf.get(id) ?? "Another course" }));
+      const prerequisites = completions.filter((item) => item.courseId === row.course_id)
+        .map(({ id, title, completed }) => ({ id, title, completed }));
+      const unmet = prerequisites.filter((item) => !item.completed && reachable.some((entry) =>
+        entry.id === item.id && entry.version_id !== row.course_id && (entry.enrolled || entry.school_id === row.organization_id)));
       const full = row.capacity !== null && Number(row.students) >= row.capacity;
       const reasons: string[] = []; const reasonCodes: string[] = [];
       const block = (code: string, message: string) => { reasons.push(message); reasonCodes.push(code); };
@@ -84,7 +77,7 @@ export class CourseDiscoveryService {
       for (const item of offeringEnrollmentBlocks({ enrollmentOpenAt: row.enrollment_open_at, enrollmentCloseAt: row.enrollment_close_at, maxStudents: row.offering_max_students, enrolledStudents: offeringStudents, now: row.db_now })) block(item.code, item.message);
       if (unmet.length) block("PREREQUISITE_NOT_MET", `Complete ${unmet.map((item) => item.title).join(" and ")} first.`);
       return { classroomId: row.classroom_id, classroomName: row.classroom_name, schoolId: row.organization_id, schoolName: row.school_name, courseId: row.course_id, title: row.title, description: row.description,
-        level: row.level, levelLabel: row.level ? LEVEL_LABEL_BY_CODE[row.level] ?? row.level : null, tags: row.tags, prerequisites: row.prerequisite_course_ids.map((id) => ({ id, title: titleOf.get(id) ?? "Another course", completed: done.has(id) })),
+        level: row.level, levelLabel: row.level ? LEVEL_LABEL_BY_CODE[row.level] ?? row.level : null, tags: row.tags, prerequisites,
         capacity: row.capacity, seatsLeft: row.capacity === null ? null : Math.max(0, row.capacity - Number(row.students)),
         enrollmentOpensAt: row.enrollment_open_at?.toISOString() ?? null, enrollmentClosesAt: row.enrollment_close_at?.toISOString() ?? null, offeringSeatsLeft: offeringSeatsLeft(row.offering_max_students, offeringStudents),
         eligible: reasons.length === 0, reasons, reasonCodes };

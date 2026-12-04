@@ -23,7 +23,7 @@ import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
-import { assertCourseVersionWritable } from "../learning/course-lifecycle";
+import { assertCourseVersionWritable, courseContentProblem } from "../learning/course-lifecycle";
 
 @Injectable()
 export class EducationAdminService {
@@ -198,6 +198,11 @@ export class EducationAdminService {
         if (!course) throw new ConflictException({
           code: 'COURSE_VERSION_SUPERSEDED',
           message: 'A newer course version has been released. Choose the latest release.',
+        });
+        const contentProblem = await courseContentProblem(tx, course.id);
+        if (contentProblem) throw new ConflictException({
+          code: 'COURSE_CONTENT_INCOMPLETE',
+          message: `An offering cannot be created for this course yet. ${contentProblem}`,
         });
         if (!version.curriculum_locked) {
           await tx.learning_courses.update({ where: { id: course.id }, data: { curriculum_locked: true } });

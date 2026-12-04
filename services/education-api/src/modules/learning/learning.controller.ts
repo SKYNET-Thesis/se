@@ -15,6 +15,7 @@ import { CourseListQueryDto, CreateCourseDto, CreateLessonDto, LessonPrerequisit
 export class LearningController {
  constructor(private readonly learning: LearningService) {}
  @Post('admin/courses') createGlobalCourse(@CurrentUser() u:AuthenticatedUser,@Body() dto:CreateCourseDto){return this.learning.createGlobalCourse(u,dto)}
+ @Get('admin/course-prerequisite-options') coursePrerequisiteOptions(@CurrentUser() u:AuthenticatedUser,@Query('courseId',new ParseUUIDPipe({ optional: true })) courseId?:string){return this.learning.coursePrerequisiteOptions(u,courseId)}
  @Patch('admin/courses/:courseId') updateGlobalCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string,@Body() dto:UpdateCourseDto){return this.learning.updateGlobalCourse(u,id,dto)}
  @Post('admin/courses/:courseId/publish') publishCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.publishCourse(u,id)}
  @Post('admin/courses/:courseId/versions') createCourseVersion(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.createCourseVersion(u,id)}
