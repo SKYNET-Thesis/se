@@ -49,6 +49,10 @@ export interface LessonSummaryOrDetail {
   lockReason?: LessonLockReason | null;
   learningItems?: string[];
   estimatedMinutes?: number | null;
+  /** Where the server said this lesson's activities come from (`/lessons/:id/sections`). `legacy` is the built-in Course 1. */
+  sectionSource?: 'database' | 'legacy';
+  /** For a summary that was not loaded itself: true when its course is already known to be the built-in Course 1. */
+  builtInContent?: boolean;
   databaseSections?: Array<{
     id: string; title: string; ordinal: number;
     activities: Array<{ id: string; title: string; type: string; ordinal: number; required: boolean; content_ref?: { kind: string; id?: string }; content?: Record<string, unknown> }>;
@@ -167,6 +171,14 @@ function physicalExecutionSection(lesson: LessonSummaryOrDetail): LessonActivity
   };
 }
 
+/**
+ * Only the built-in Course 1 has application-generated activities: the server marks it `legacy` and accepts completion for exactly
+ * those ids (activityIdsForLesson in activity-progress.service). Every other course shows what its author published, or nothing.
+ */
+export function hasBuiltInContent(lesson: Pick<LessonSummaryOrDetail, 'sectionSource' | 'builtInContent'>): boolean {
+  return lesson.builtInContent ?? lesson.sectionSource === 'legacy';
+}
+
 export function buildLessonActivitySections(lesson: LessonSummaryOrDetail): LessonActivitySection[] {
   if (lesson.databaseSections?.length) {
     const authored: LessonActivitySection[] = lesson.databaseSections.map((section) => ({
@@ -203,6 +215,8 @@ export function buildLessonActivitySections(lesson: LessonSummaryOrDetail): Less
     // Module 5 authored in the Course Builder: once the learner is qualified (or not yet), the physical-lab steps are shown after the authored sections.
     return lesson.ordinal === 5 && lesson.qualification ? [...authored, physicalExecutionSection(lesson)] : authored;
   }
+  // Not loaded, nothing published, or the request failed: never invent activities for an authored course.
+  if (!hasBuiltInContent(lesson)) return lesson.ordinal === 5 && lesson.qualification ? [physicalExecutionSection(lesson)] : [];
   const sections = lesson.content?.conceptSections ?? [];
   const summary = lesson.content?.summary ?? lesson.content?.taskPreview ?? '';
 

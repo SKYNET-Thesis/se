@@ -17,7 +17,7 @@ export function ClassroomDirectory({ classrooms, search, status, page, pageCount
 }) {
   return <>
     <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto]">
-      <label className="flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm"><SearchIcon aria-hidden="true" className="h-4 w-4 text-ink-muted" /><span className="sr-only">Search classrooms</span><input aria-label="Search classrooms" value={search} onChange={event => onSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" placeholder="Search name, code or offering" /></label>
+      <label className="flex h-10 items-center gap-2 rounded-md border border-line-input bg-surface px-3 text-sm"><SearchIcon aria-hidden="true" className="h-4 w-4 text-ink-muted" /><span className="sr-only">Search classrooms</span><input aria-label="Search classrooms" value={search} onChange={event => onSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent outline-none" placeholder="Search name, code or offering" /></label>
       <label className="flex items-center gap-2 text-sm text-ink-muted">Status<select aria-label="Classroom status" value={status} onChange={event => onStatus(event.target.value as 'all' | 'active' | 'archived')} className="h-10 rounded-md border border-line-strong bg-surface px-3 text-ink"><option value="all">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
     </div>
     {total === 0 ? <p className="mt-6 rounded-lg border border-dashed border-line-strong p-6 text-center text-sm text-ink-muted">No classrooms match these filters.</p> : <>

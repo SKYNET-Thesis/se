@@ -20,7 +20,7 @@ const LAST = LESSON_ONE_PROGRAM.length - 1;
 function AvailabilityMark({ availability, where }: { availability: Availability; where: string }) {
   return (
     <p className="mt-4 inline-flex items-start gap-2 text-[14px] font-semibold">
-      <span aria-hidden className={cn('mt-[0.3em] h-2.5 w-2.5 shrink-0 rounded-[2px]', availability === 'practice' ? 'bg-[var(--v2-teal)]' : 'border-2 border-[#aeb9c7]')} />{where}
+      <span aria-hidden className={cn('mt-[0.3em] h-2.5 w-2.5 shrink-0 rounded-[2px]', availability === 'practice' ? 'bg-[var(--v2-teal)]' : 'border-2 border-[var(--v2-soft)]')} />{where}
     </p>
   );
 }
@@ -132,7 +132,7 @@ const KINDS: Record<InteractionKind, {
         <HandPad state={s} dispatch={d} />
         <div className="flex flex-wrap items-start gap-2 xl:max-w-[200px] xl:flex-col">
           <button type="button" onClick={() => d({ type: s.status === 'recording' ? 'stop' : 'record' })} aria-pressed={s.status === 'recording'} disabled={s.status === 'replaying'}
-            className="inline-flex h-11 items-center gap-2 rounded-full bg-[#e0b25a] px-5 text-[14px] font-semibold text-[var(--v2-void)] transition-[background-color,transform] duration-150 hover:bg-[var(--v2-text)] active:scale-[0.98] disabled:opacity-40">
+            className="inline-flex h-11 items-center gap-2 rounded-full bg-[rgb(var(--warn-soft))] px-5 text-[14px] font-semibold text-[var(--v2-void)] transition-[background-color,transform] duration-150 hover:bg-[var(--v2-text)] active:scale-[0.98] disabled:opacity-40">
             {s.status === 'recording' ? <SquareIcon className="h-4 w-4" aria-hidden /> : <CircleIcon className="h-4 w-4 fill-current" aria-hidden />}{s.status === 'recording' ? 'Stop recording' : 'Record an episode'}
           </button>
           <button type="button" onClick={() => d({ type: 'replay' })} disabled={s.status !== 'idle' || s.samples.length < 2} className={secondary}><PlayIcon className="h-4 w-4" aria-hidden />Replay</button>

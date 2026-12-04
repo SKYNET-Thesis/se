@@ -29,9 +29,9 @@ export const JOURNEY: JourneyStage[] = [
 export interface Role { id: 'student' | 'teacher' | 'school'; word: string; name: string; lead: string; points: [string, string]; asset: HomeAssetId; accent: string }
 
 export const ROLES: Role[] = [
-  { id: 'student', word: 'Students', name: 'Students', lead: 'Practise one lesson at a time and watch every step before you submit.', points: ['My Learning lists the lessons assigned through your classrooms.', 'Rule checks mark each rule passed or failed. They are not a grade.'], asset: 'home.roles.student', accent: '#7fd8c8' },
-  { id: 'teacher', word: 'Teachers', name: 'Teachers', lead: 'See your own classes and answer the work your students submit.', points: ['My Classes lists only the classrooms where you teach.', 'Send written feedback, and assess against the rubric when an assignment has one.'], asset: 'home.roles.teacher', accent: '#c9aedb' },
-  { id: 'school', word: 'Schools', name: 'School administrators', lead: 'Set up your school’s people and classrooms in one place.', points: ['Create classrooms, then assign teachers and enrol students.', 'Preview CSV rows locally, then confirm import to provision eligible accounts and school memberships.'], asset: 'home.roles.school', accent: '#aeb9c7' },
+  { id: 'student', word: 'Students', name: 'Students', lead: 'Practise one lesson at a time and watch every step before you submit.', points: ['My Learning lists the lessons assigned through your classrooms.', 'Rule checks mark each rule passed or failed. They are not a grade.'], asset: 'home.roles.student', accent: 'rgb(var(--ocean))' },
+  { id: 'teacher', word: 'Teachers', name: 'Teachers', lead: 'See your own classes and answer the work your students submit.', points: ['My Classes lists only the classrooms where you teach.', 'Send written feedback, and assess against the rubric when an assignment has one.'], asset: 'home.roles.teacher', accent: 'rgb(var(--highlight-soft))' },
+  { id: 'school', word: 'Schools', name: 'School administrators', lead: 'Set up your school’s people and classrooms in one place.', points: ['Create classrooms, then assign teachers and enrol students.', 'Preview CSV rows locally, then confirm import to provision eligible accounts and school memberships.'], asset: 'home.roles.school', accent: 'rgb(var(--line-strong))' },
 ];
 
 export type ModeAvailability = 'practice' | 'session';
@@ -68,7 +68,7 @@ export const SCHOOL_FLOW: Array<{ title: string; text: string; actor: Actor }> =
   { title: 'Review and feedback', text: 'Teachers review submissions from their own classes and send feedback.', actor: 'Teacher' },
 ];
 
-export const ACTOR_ACCENT: Record<Actor, string> = { 'School administrator': '#aeb9c7', Student: '#7fd8c8', Teacher: '#c9aedb' };
+export const ACTOR_ACCENT: Record<Actor, string> = { 'School administrator': 'rgb(var(--line-strong))', Student: 'rgb(var(--ocean))', Teacher: 'rgb(var(--highlight-soft))' };
 
 /** Required attribution. Approved third-party media credits are appended from the manifest. */
 export const CREDITS = [

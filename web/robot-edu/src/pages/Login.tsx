@@ -176,26 +176,26 @@ export function Login() {
   const isNewPassword = loginType === 'student' && (studentMode === 'setup' || studentMode === 'recovery');
 
   return (
-    <main className="min-h-[100dvh] bg-[#e7e8e4] p-3 sm:p-5 lg:p-7">
-      <section className="grid min-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-2xl bg-[#fbfbf8] shadow-sm lg:min-h-[calc(100dvh-3.5rem)] lg:grid-cols-[minmax(0,1.06fr)_minmax(420px,.94fr)]">
+    <main className="min-h-[100dvh] bg-sunken p-3 sm:p-5 lg:p-7">
+      <section className="grid min-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-2xl bg-canvas shadow-sm lg:min-h-[calc(100dvh-3.5rem)] lg:grid-cols-[minmax(0,1.06fr)_minmax(420px,.94fr)]">
         {/* Left Visual Brand Panel */}
-        <aside className="relative hidden min-h-[680px] overflow-hidden bg-[#15251f] p-8 text-[#f4f6ef] lg:flex lg:flex-col xl:p-11">
+        <aside className="on-dark relative hidden min-h-[680px] overflow-hidden bg-ink p-8 text-white lg:flex lg:flex-col xl:p-11">
           <div className="relative z-10 flex items-center justify-between">
             <VistaMark onDark />
-            <span className="text-sm font-medium tracking-wide text-[#c9d5ca]">Learning workspace</span>
+            <span className="text-sm font-medium tracking-wide text-line-strong">Learning workspace</span>
           </div>
 
           <div className="relative z-10 mt-auto max-w-[13ch] pb-12">
             <p className="text-[clamp(3.3rem,6.2vw,6.6rem)] font-semibold leading-[0.86] tracking-[-0.07em] text-white">
               Make next move.
             </p>
-            <p className="mt-7 max-w-[30ch] text-base leading-relaxed text-[#eef3ec]">
+            <p className="mt-7 max-w-[30ch] text-base leading-relaxed text-accent-soft">
               Write programs, test them safely, and turn every attempt into evidence of learning.
             </p>
           </div>
 
           <div
-            className="absolute bottom-[-19vw] left-[-15vw] h-[54vw] w-[54vw] min-h-[600px] min-w-[600px] rounded-full bg-[#1b6c61]"
+            className="absolute bottom-[-19vw] left-[-15vw] h-[54vw] w-[54vw] min-h-[600px] min-w-[600px] rounded-full bg-accent"
             aria-hidden
           />
           <div className="absolute bottom-0 right-0 h-[80%] w-[72%] overflow-hidden [clip-path:circle(74%_at_76%_64%)]">
@@ -205,14 +205,14 @@ export function Login() {
               className="h-full w-full object-cover object-[52%_52%] mix-blend-screen opacity-90"
             />
           </div>
-          <p className="relative z-10 mt-auto max-w-[30ch] self-start rounded-lg bg-[#17352e]/90 px-4 py-3 text-sm leading-relaxed text-[#e8efe8] shadow-sm">
+          <p className="relative z-10 mt-auto max-w-[30ch] self-start rounded-lg bg-highlight px-4 py-3 text-sm leading-relaxed text-ink shadow-sm">
             A focused environment for programming, schematic experiments, and robot practice.
           </p>
         </aside>
 
         {/* Right Form Panel */}
         <div className="relative flex min-h-[100dvh] items-center px-6 py-10 sm:px-12 lg:min-h-0 lg:px-[clamp(3rem,6vw,6.5rem)]">
-          <div className="absolute left-0 top-0 h-2 w-full bg-[#1b6c61] lg:hidden" aria-hidden />
+          <div className="absolute left-0 top-0 h-2 w-full bg-highlight lg:hidden" aria-hidden />
 
           <div className="w-full max-w-[380px] mx-auto lg:mx-0">
             {/* Mobile Header */}

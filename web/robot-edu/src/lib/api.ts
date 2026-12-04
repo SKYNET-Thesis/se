@@ -253,6 +253,7 @@ export interface LessonDetailResponse {
   activeAttempt: LessonAttemptSummary | null;
   priorAttempt: LessonAttemptSummary | null;
   created_at: string;
+  sectionSource?: 'database' | 'legacy';
   databaseSections?: Array<{
     id: string;
     title: string;
@@ -740,11 +741,12 @@ export const catalogApi = {
     const detail = await apiGet<LessonDetailResponse>(`/lessons/${lessonId}`, token);
     try {
       const secRes = await apiGet<{ lessonId: string; source: string; sections: LessonDetailResponse['databaseSections'] }>(`/lessons/${lessonId}/sections`, token);
+      if (secRes?.source === 'database' || secRes?.source === 'legacy') detail.sectionSource = secRes.source;
       if (secRes && secRes.source === 'database' && Array.isArray(secRes.sections) && secRes.sections.length > 0) {
         detail.databaseSections = secRes.sections;
       }
     } catch {
-      // Fallback cleanly to legacy structure if /sections is unavailable
+      // Without /sections the source is unknown: sectionSource stays unset and the UI says the activities could not be loaded.
     }
     return detail;
   },

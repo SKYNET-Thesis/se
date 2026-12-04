@@ -19,6 +19,7 @@ export default {
         line: {
           DEFAULT: token('line'),
           strong: token('line-strong'),
+          input: token('line-input'),
         },
         accent: {
           DEFAULT: token('accent'),
@@ -29,6 +30,8 @@ export default {
         ok: { DEFAULT: token('ok'), soft: token('ok-soft') },
         warn: { DEFAULT: token('warn'), soft: token('warn-soft') },
         danger: { DEFAULT: token('danger'), soft: token('danger-soft') },
+        highlight: { DEFAULT: token('highlight'), ink: token('highlight-ink'), soft: token('highlight-soft') },
+        ocean: token('ocean'),
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
@@ -42,8 +45,8 @@ export default {
         xl: '12px',
       },
       boxShadow: {
-        pop: '0 1px 2px rgb(23 25 28 / 0.06), 0 12px 32px -12px rgb(23 25 28 / 0.22)',
-        hairline: '0 1px 0 rgb(23 25 28 / 0.04)',
+        pop: '0 1px 2px rgb(25 36 78 / 0.06), 0 12px 32px -12px rgb(25 36 78 / 0.22)',
+        hairline: '0 1px 0 rgb(25 36 78 / 0.04)',
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0.23, 1, 0.32, 1)',

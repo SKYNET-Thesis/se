@@ -12,9 +12,9 @@ export function LessonActivitySections({ lesson }: { lesson: LessonDetailRespons
   const completedActivityIds = activityProgressQuery.data?.activities
     .filter((item) => item.status === 'completed')
     .map((item) => item.activityId);
-  const [expanded, setExpanded] = useState<string[]>(sections.map((section) => section.title));
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const toggle = (title: string) =>
-    setExpanded((current) =>
+    setCollapsed((current) =>
       current.includes(title) ? current.filter((item) => item !== title) : [...current, title],
     );
 
@@ -43,8 +43,14 @@ export function LessonActivitySections({ lesson }: { lesson: LessonDetailRespons
         </p>
       )}
 
+      {sections.length === 0 && (
+        <p className="py-6 text-sm text-ink-muted">
+          {lesson.sectionSource ? 'No activities have been published in this module yet.' : 'Activities could not be loaded. Reload the page to try again.'}
+        </p>
+      )}
+
       {sections.map((section) => {
-        const open = expanded.includes(section.title);
+        const open = !collapsed.includes(section.title);
         const id = `section-${section.title.replace(/\W+/g, '-').toLowerCase()}`;
         return (
           <section key={section.title} className="border-b border-line py-2">

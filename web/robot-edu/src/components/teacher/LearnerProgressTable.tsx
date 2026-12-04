@@ -34,7 +34,7 @@ export function LearnerProgressTable({ classroomId, token }: { classroomId: stri
       <tbody className="divide-y divide-line">{progress.data.map((p) => <Fragment key={p.learnerUserId}>
         <tr>
           <td className="py-2 pr-3 font-medium text-ink">{p.fullName ?? 'Student'}</td>
-          <td className="py-2 pr-3"><div className="flex items-center gap-2"><div className="h-2 w-24 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuenow={p.progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${p.fullName ?? 'Student'} course progress`}><div className="h-full bg-[#176255]" style={{ width: `${p.progressPercent}%` }} /></div><span>{p.progressPercent}%</span></div></td>
+          <td className="py-2 pr-3"><div className="flex items-center gap-2"><div className="h-2 w-24 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuenow={p.progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${p.fullName ?? 'Student'} course progress`}><div className="h-full bg-accent" style={{ width: `${p.progressPercent}%` }} /></div><span>{p.progressPercent}%</span></div></td>
           <td className="py-2 pr-3">{p.lessonsCompleted} / {p.lessonCount}</td>
           <td className="py-2 pr-3">{p.attemptsSubmitted}</td>
           <td className="py-2 pr-3">{p.bestScore === null ? '—' : `${Math.round(p.bestScore * 100) / 100}%`}</td>

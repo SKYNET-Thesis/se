@@ -30,7 +30,7 @@ export function LearningPath() {
     {path && path.courses.length > 0 && <>
       <ol aria-label="Level progress" className="mt-6 grid gap-3 sm:grid-cols-3">{path.levels.map((level) => <li key={level.code} className="rounded-xl border border-line bg-surface p-4">
         <LevelBadge level={level.code} /><p className="mt-2 text-sm text-ink-muted">{level.completed} of {level.total} course{level.total === 1 ? '' : 's'} completed</p></li>)}</ol>
-      {path.recommendedNext && <section aria-label="Recommended next course" className="mt-6 rounded-xl border border-[#b8d9d3] bg-[#effaf7] p-4">
+      {path.recommendedNext && <section aria-label="Recommended next course" className="mt-6 rounded-xl border border-line-strong bg-accent-soft p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-accent-ink">Recommended next</p>
         <p className="mt-1 text-lg font-semibold text-ink">{path.recommendedNext.title}</p>
         <p className="text-sm text-ink-muted">{path.recommendedNext.reason}</p>

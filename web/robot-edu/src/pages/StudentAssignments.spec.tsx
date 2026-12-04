@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SidebarNav } from '../components/layout/SidebarNav';
 import type { ApiMyLearning } from '../lib/api';
@@ -112,6 +112,11 @@ const mockAssignments: ApiMyLearning[] = [
   },
 ];
 
+function PracticeRoute() {
+  const state = useLocation().state as { kind?: string } | null;
+  return <div data-testid="practice-page" data-kind={state?.kind ?? ''}>Practice Page</div>;
+}
+
 describe('Student Assignments Workspace (/assignments)', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -132,7 +137,7 @@ describe('Student Assignments Workspace (/assignments)', () => {
                 />
                 <Route
                   path="/practice/:attemptId"
-                  element={<div data-testid="practice-page">Practice Page</div>}
+                  element={<PracticeRoute />}
                 />
               </Routes>
             </div>
@@ -293,6 +298,14 @@ describe('Student Assignments Workspace (/assignments)', () => {
 
     expect(container.textContent).toContain('Teacher Feedback');
     expect(container.textContent).toContain('Outstanding trajectory timing and block alignment!');
+  });
+
+  it('continues an in-progress quiz as a quiz, not as a programming workspace', async () => {
+    mocks.myLearning.mockResolvedValue([{ ...mockAssignments[0], learning_status: 'in_progress', status: 'in_progress', attempt_id: 'quiz-attempt', constraints: { kind: 'knowledge_check' } }]);
+    await renderRoute('/assignments');
+    const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Continue Assignment'));
+    await act(async () => { button?.click(); });
+    expect(container.querySelector('[data-testid="practice-page"]')?.getAttribute('data-kind')).toBe('quiz');
   });
 
   // 18. assignment CTA matches lifecycle state

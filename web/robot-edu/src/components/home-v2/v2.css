@@ -2,17 +2,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap'); /* taste-skill-ignore: mono is for literal code only */
 
 .vista-v2 {
-  --v2-void: #08090a;
-  --v2-graphite: #0d1012;
-  --v2-graphite-2: #14181b;
-  --v2-graphite-3: #1c2125;
-  --v2-line: rgba(232, 238, 236, 0.09);
-  --v2-line-strong: rgba(232, 238, 236, 0.2);
-  --v2-text: #eef2f0;
-  --v2-soft: #c6cfcc;
-  --v2-muted: #929d9a;
-  --v2-teal: #3fd1bc;
-  --v2-teal-dim: rgba(63, 209, 188, 0.14);
+  --v2-void: color-mix(in srgb, rgb(var(--ink)) 45%, black);
+  --v2-graphite: color-mix(in srgb, rgb(var(--ink)) 55%, black);
+  --v2-graphite-2: color-mix(in srgb, rgb(var(--ink)) 70%, black);
+  --v2-graphite-3: color-mix(in srgb, rgb(var(--ink)) 85%, black);
+  --v2-line: rgb(var(--accent-soft) / 0.1);
+  --v2-line-strong: rgb(var(--accent-soft) / 0.22);
+  --v2-text: rgb(var(--sunken));
+  --v2-soft: rgb(var(--line-strong));
+  --v2-muted: rgb(var(--line-strong) / 0.74);
+  --v2-teal: rgb(var(--ocean));
+  --v2-teal-dim: rgb(var(--ocean) / 0.15);
   --v2-margin: clamp(20px, 3.4vw, 64px);
   /* H6.8 viewport discipline: spacing and display sizes answer the screen's height as well as its
      width, so a short laptop screen is not given a tall screen's gaps. One heading size for every
@@ -33,18 +33,18 @@
   --v2-t-media: 820ms;
   --v2-t-reveal: 1000ms;
   /* Screen tokens for the designed fallbacks: they stand in for light VISTA app screens. */
-  --vh-ground: #f7f6f3;
-  --vh-paper-2: #efeee9;
-  --vh-surface: #ffffff;
-  --vh-ink: #17191c;
-  --vh-muted: #5f646b;
-  --vh-deep: #15251f;
-  --vh-deep-2: #1e3a31;
-  --vh-teal: #0d7369;
-  --vh-teal-on-deep: #a8ddd0;
-  --vh-on-deep-soft: #dce5e0;
-  --vh-line: rgba(21, 37, 31, 0.1);
-  --vh-line-strong: rgba(21, 37, 31, 0.2);
+  --vh-ground: rgb(var(--canvas));
+  --vh-paper-2: rgb(var(--sunken));
+  --vh-surface: rgb(var(--surface));
+  --vh-ink: rgb(var(--ink));
+  --vh-muted: rgb(var(--ink-muted));
+  --vh-deep: rgb(var(--ink));
+  --vh-deep-2: rgb(var(--accent-hover));
+  --vh-teal: rgb(var(--accent));
+  --vh-teal-on-deep: rgb(var(--ocean));
+  --vh-on-deep-soft: rgb(var(--accent-soft));
+  --vh-line: rgb(var(--ink) / 0.1);
+  --vh-line-strong: rgb(var(--ink) / 0.2);
   --vh-tab-h: 24px;
   min-height: 100dvh;
   background: var(--v2-void);
@@ -392,7 +392,7 @@ html:has(.vista-v2) {
 @keyframes v2-unmask { from { transform: translateY(108%); } to { transform: none; } }
 @keyframes v2-rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 @keyframes v2-modes-layer-in { from { clip-path: inset(18% 0 0 0); transform: translateY(14px); } to { clip-path: inset(0 0 0 0); transform: none; } }
-@keyframes v2-rule { 0%, 100% { background-color: rgba(63, 209, 188, 0); } 30% { background-color: rgba(63, 209, 188, 0.2); } }
+@keyframes v2-rule { 0%, 100% { background-color: rgb(var(--ocean) / 0); } 30% { background-color: rgb(var(--ocean) / 0.2); } }
 @keyframes v2-pop { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes v2-fill { from { transform: scaleX(0); } to { transform: none; } }
 @keyframes v2-light { from { background-color: var(--v2-graphite-3); color: var(--v2-soft); } to { background-color: var(--v2-teal); color: var(--v2-void); } }

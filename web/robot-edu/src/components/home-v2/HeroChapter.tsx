@@ -63,7 +63,7 @@ export function HeroChapter() {
             VISTA is a robotics classroom built around the SO-ARM101 arm. Students program it, watch every step in a 3D preview, and see how a robot moves before any hardware does. The physical robot stays locked in this release.
           </p>
           <div className="v2-rise flex flex-wrap items-center gap-x-6 gap-y-3" style={{ ['--d' as string]: 760 }}>
-            <Link to={cta.to} className="inline-flex h-12 items-center rounded-[4px] bg-[var(--v2-teal)] px-6 text-[15px] font-semibold text-[var(--v2-void)] transition-[background-color,transform] duration-150 hover:bg-[var(--v2-text)] active:scale-[0.98]">{cta.label}</Link>
+            <Link to={cta.to} className="inline-flex h-12 items-center rounded-[4px] bg-highlight px-6 text-[15px] font-semibold text-ink transition-[background-color,transform] duration-150 hover:bg-[var(--v2-text)] active:scale-[0.98]">{cta.label}</Link>
             <a href="#v2-lesson" className="inline-flex h-12 items-center text-[15px] font-semibold underline decoration-[var(--v2-line-strong)] decoration-2 underline-offset-[7px] transition-colors hover:decoration-[var(--v2-teal)]">Try lesson one</a>
           </div>
         </div>

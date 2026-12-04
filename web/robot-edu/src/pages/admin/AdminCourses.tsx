@@ -247,7 +247,7 @@ export function AdminCourses() {
       {/* Search and Filters */}
       <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-3">
-          <label className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+          <label className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-line-input bg-surface px-3 text-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
             <SearchIcon className="h-4 w-4 text-ink-subtle shrink-0" aria-hidden />
             <input
               value={search}

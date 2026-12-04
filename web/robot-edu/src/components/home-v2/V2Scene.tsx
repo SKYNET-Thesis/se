@@ -363,10 +363,10 @@ export function V2SceneProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       <div aria-hidden={mode === 'poster' ? true : undefined} data-active-chapter={active ?? ''} className={cn('pointer-events-none fixed inset-0 z-0 transition-opacity duration-500', visible ? 'opacity-100' : 'opacity-0')}>
         {mode === '3d' && RobotCanvas ? (
-          <Suspense fallback={<div className="absolute inset-0 bg-[#0b0d0f]" data-stage-status="loading" />}>
+          <Suspense fallback={<div className="absolute inset-0 bg-[var(--v2-graphite)]" data-stage-status="loading" />}>
           <RobotCanvas
             rig={frameRig(RIG.hero, null)}
-            background={0x0b0d0f}
+            background={0x0b1023}
             stage
             stageFade
             worker
@@ -382,7 +382,7 @@ export function V2SceneProvider({ children }: { children: ReactNode }) {
             ref={scene} />
           </Suspense>
         ) : (
-          <div className="absolute inset-0 bg-[#0b0d0f]" data-stage-status="poster">
+          <div className="absolute inset-0 bg-[var(--v2-graphite)]" data-stage-status="poster">
             <AssetMedia id="home.v2.robot.poster" />
             <div className="absolute inset-0 bg-black/45" />
           </div>

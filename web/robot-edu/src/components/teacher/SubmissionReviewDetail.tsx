@@ -67,6 +67,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
   const [dirty, setDirty] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   useUnsavedChangesWarning(dirty);
@@ -95,7 +96,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
     onSuccess: async () => { setNotice('Grade and feedback released to the student.'); await refresh(); },
   });
   const openFile = async (fileId: string) => {
-    try { window.open((await instructorApi.attemptFileUrl(attemptId!, fileId, token)).url, '_blank', 'noopener'); } catch (error) { setNotice(error instanceof Error ? error.message : 'The file could not be opened.'); }
+    setFileError(null); try { window.open((await instructorApi.attemptFileUrl(attemptId!, fileId, token)).url, '_blank', 'noopener'); } catch (error) { setFileError(error instanceof Error ? error.message : 'The file could not be opened.'); }
   };
 
   if (detail.isLoading) return <div role="status" aria-busy="true" className="space-y-3"><div className="h-24 animate-pulse rounded-lg bg-sunken" /><div className="h-64 animate-pulse rounded-lg bg-sunken" /><span className="sr-only">Loading submission…</span></div>;
@@ -233,6 +234,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           {criteria.length === 0 && <div className="mt-4"><Button variant="primary" disabled={!canRelease} onClick={() => setConfirmRelease(true)}>Release Grade</Button></div>}
           {item.assessment && <p className="mt-3 text-xs text-ink-subtle">Assessment last saved {formatDateTime(item.assessment.reviewedAt)}.</p>}
           {notice && <p role="status" className="mt-3 rounded-md bg-ok-soft p-3 text-sm text-ok">{notice}</p>}
+          {fileError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{fileError}</p>}
           {mutationError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{mutationError instanceof Error ? mutationError.message : 'The change could not be saved.'}</p>}
         </div>
       </aside>
