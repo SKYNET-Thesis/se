@@ -713,7 +713,7 @@ export const robotRegistryApi = {
   revokeEntitlement: (robotId:string,entitlementId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/robots/${robotId}/entitlements/${entitlementId}`,token,'DELETE'),
 };
 export const catalogApi = {
-  createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
+  createGlobalCourse: (token:string, body:{title:string;description?:string;organizationId?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
   publishGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/publish`,token,'POST'),
   createCourseVersion: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/versions`,token,'POST'),
@@ -736,7 +736,12 @@ export const catalogApi = {
   courseCatalog: (token: string, filters: { level?: string; tag?: string; q?: string } = {}) => apiGet<{ items: ApiCatalogCourse[] }>(`/me/course-catalog?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as string[][]).toString()}`, token),
   enrollInCourse: (classroomId: string, token: string) => apiRequest<{ status: 'enrolled'; courseId: string; title: string }>(`/me/course-catalog/${classroomId}/enroll`, token, 'POST', {}),
   courseTags: (token: string) => apiGet<{ used: Array<{ tag: string; courses: number }>; suggested: string[]; levels: Array<{ code: string; label: string }> }>('/course-tags', token),
-  coursePrerequisiteOptions: (token: string, courseId?: string) => apiGet<Array<{ id: string; title: string; version_number: number }>>(`/admin/course-prerequisite-options${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ''}`, token),
+  coursePrerequisiteOptions: (token: string, courseId?: string, organizationId?: string) => {
+    const query = new URLSearchParams();
+    if (courseId) query.set('courseId', courseId);
+    if (organizationId) query.set('organizationId', organizationId);
+    return apiGet<Array<{ id: string; title: string; version_number: number }>>(`/admin/course-prerequisite-options${query.size ? `?${query}` : ''}`, token);
+  },
   learningPath: (token: string) => apiGet<ApiLearningPath>('/me/learning-path', token),
   course: (courseId: string, token: string) => apiGet<ApiCourse>(`/courses/${courseId}`, token),
   lessons: (courseId: string, token: string) => apiGet<ApiRecord[]>(`/courses/${courseId}/lessons`, token),

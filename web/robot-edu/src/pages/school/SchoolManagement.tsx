@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { CopyIcon, FileUpIcon, GraduationCapIcon, KeyRoundIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Button } from '../../components/ui/Button';
+import { Button, buttonClasses } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
 import { useConfirmAction } from '../../hooks/useConfirmAction';
@@ -102,7 +102,13 @@ export function SchoolManagement({ initialTab = 'overview' }: { initialTab?: str
   const queryError = overview.error ?? people.error ?? classrooms.error ?? roster.error ?? offerings.error ?? candidates.error;
   const visibleError = error ?? (queryError instanceof Error ? queryError.message : null);
 
-  return <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10"><PageHeader title="School Administration" description="Organization-scoped users, classrooms, and delivery readiness." />{visibleError && !createOpen && <p role="alert" className="mt-5 rounded-md bg-danger-soft p-3 text-sm text-danger">{visibleError}</p>}<Tabs className="mt-8" label="School administration" value={tab} onChange={selectTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'users', label: 'Users' }, { id: 'classrooms', label: 'Classrooms' }, { id: 'import', label: 'Import users' }]} />
+  return <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10">
+    <PageHeader title="School Administration" description="Organization-scoped users, classrooms, and delivery readiness."
+      actions={organizationId && (tab === 'overview' || (tab === 'classrooms' && !classroomId)) &&
+        <Link to="/school/courses" className={buttonClasses('secondary')}>Manage courses</Link>}
+    />
+    {visibleError && !createOpen && <p role="alert" className="mt-5 rounded-md bg-danger-soft p-3 text-sm text-danger">{visibleError}</p>}
+    <Tabs className="mt-8" label="School administration" value={tab} onChange={selectTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'users', label: 'Users' }, { id: 'classrooms', label: 'Classrooms' }, { id: 'import', label: 'Import users' }]} />
     {tab === 'overview' && (overview.isPending ? <OverviewSkeleton /> : overview.data && <OverviewPanel data={overview.data} onClassrooms={() => setTab('classrooms')} onImport={() => navigate('/school/import')} refreshing={overview.isFetching} />)}
     {tab === 'users' && <section className="mt-8">
       <div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-semibold tracking-[-.04em] text-ink">People in your school</h2><p className="mt-1 text-sm text-ink-muted">Organization membership is separate from classroom enrollment.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setAddTeacherOpen(true)}><PlusIcon className="mr-2 h-4 w-4" />Add instructor</Button>{directAccounts ? <Button variant="secondary" onClick={() => setCreateInstructorOpen(true)}><PlusIcon className="mr-2 h-4 w-4" />Create instructor account</Button> : null}<Button variant="secondary" onClick={() => setAddStudentOpen(true)}><PlusIcon className="mr-2 h-4 w-4" />Add student</Button><Button onClick={() => navigate('/school/import')}><FileUpIcon className="mr-2 h-4 w-4" />Import users</Button></div></div>

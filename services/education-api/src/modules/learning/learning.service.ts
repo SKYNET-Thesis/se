@@ -365,9 +365,9 @@ export class LearningService {
     return course;
   }
 
-  async coursePrerequisiteOptions(user: AuthenticatedUser, courseId?: string) {
+  async coursePrerequisiteOptions(user: AuthenticatedUser, courseId?: string, requestedOrganizationId?: string) {
     const course = courseId ? await this.authorCourse(user, courseId) : undefined;
-    const organizationId = course ? course.organization_id : this.resolveAuthoringOrganization(user);
+    const organizationId = course ? course.organization_id : this.resolveAuthoringOrganization(user, requestedOrganizationId);
     const requirePublished = course?.status === 'published';
     const canAuthorGlobal = this.scope.canAuthorOrganization(user, null);
     return this.prisma.$queryRaw<Array<{ id: string; title: string; version_number: number }>>`

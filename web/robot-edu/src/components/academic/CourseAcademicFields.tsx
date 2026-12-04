@@ -9,7 +9,7 @@ export const sameAcademic = (a: AcademicValue, b: AcademicValue) => a.level === 
 const MAX_TAGS = 10; const MAX_PREREQ = 5;
 
 /** Level, tags (chosen from existing/suggested or typed, de-duplicated case-insensitively) and prerequisites for a course. */
-export function CourseAcademicFields({ value, onChange, courseId, disabled }: { value: AcademicValue; onChange: (next: AcademicValue) => void; courseId?: string; disabled?: boolean }) {
+export function CourseAcademicFields({ value, onChange, courseId, organizationId, disabled }: { value: AcademicValue; onChange: (next: AcademicValue) => void; courseId?: string; organizationId?: string; disabled?: boolean }) {
   const { session } = useSupabaseSession();
   const [vocab, setVocab] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
@@ -17,8 +17,8 @@ export function CourseAcademicFields({ value, onChange, courseId, disabled }: { 
   const [problem, setProblem] = useState<string | null>(null);
   const token = session?.access_token;
   const prerequisites = useQuery({
-    queryKey: ['admin', 'courses', 'prerequisite-options', courseId, session?.user.id],
-    queryFn: () => catalogApi.coursePrerequisiteOptions(token ?? '', courseId),
+    queryKey: ['admin', 'courses', 'prerequisite-options', courseId, organizationId, session?.user.id],
+    queryFn: () => catalogApi.coursePrerequisiteOptions(token ?? '', courseId, organizationId),
     enabled: Boolean(token),
   });
   const courses = prerequisites.data ?? [];

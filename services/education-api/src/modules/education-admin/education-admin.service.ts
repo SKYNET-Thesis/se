@@ -167,11 +167,11 @@ export class EducationAdminService {
 
   async courses(user: AuthenticatedUser, organizationId: string) {
     await this.assertOrganizationCourseAuthor(user, organizationId);
-    return this.prisma.learning_courses.findMany({
-      where: { organization_id: organizationId },
-      select: { id: true, title: true, description: true, status: true, created_at: true, updated_at: true },
-      orderBy: { updated_at: "desc" },
-    });
+    return this.prisma.$queryRaw`
+      SELECT c.id,c.title,c.description,c.status,c.version_number,c.created_at,c.updated_at
+      FROM public.learning_courses c
+      WHERE c.organization_id = ${organizationId}::uuid AND ${noNewerCourseRelease}
+      ORDER BY c.updated_at DESC, c.id`;
   }
 
   async createCourseOffering(user: AuthenticatedUser, organizationId: string, dto: {

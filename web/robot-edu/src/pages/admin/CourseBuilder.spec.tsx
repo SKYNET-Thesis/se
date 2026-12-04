@@ -40,7 +40,8 @@ vi.mock('../../lib/api', async (importOriginal) => {
 vi.mock('../../contexts/SupabaseSessionContext', () => ({
   useSupabaseSession: () => ({ session: { access_token: 'admin-token', user: { email: 'admin@vista.io' } } }),
 }));
-vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ role: 'admin', loading: false, error: null }), useOptionalRole: () => ({ role: 'admin', loading: false, error: null, memberships: [] }) }));
+const roleContext = vi.hoisted(() => ({ role: 'admin', loading: false, error: null, memberships: [] }));
+vi.mock('../../contexts/RoleContext', () => ({ useRole: () => roleContext, useOptionalRole: () => roleContext }));
 
 const existing = { id: 'course-1', title: 'Dual-Arm Robotics Manipulation', description: 'Learn bimanual control.', status: 'draft' };
 const lessons = [{ id: 'l1', title: 'Introduction', ordinal: 1 }];
@@ -59,6 +60,7 @@ describe('CourseBuilder', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    roleContext.role = 'admin';
     Object.values(api).forEach((mock) => mock.mockReset());
     api.course.mockResolvedValue(existing);
     api.coursePrerequisiteOptions.mockResolvedValue([]);
@@ -80,6 +82,7 @@ describe('CourseBuilder', () => {
           <MemoryRouter initialEntries={[entry]}>
             <Routes>
               <Route path="/admin/courses" element={<div data-testid="course-management">Course Management</div>} />
+              <Route path="/school/courses" element={<div>School courses</div>} />
               <Route path="/admin/courses/:courseId" element={<CourseBuilder />} />
             </Routes>
             <LocationProbe />
@@ -110,7 +113,7 @@ describe('CourseBuilder', () => {
     api.updateGlobalCourse.mockResolvedValue({ ...existing, prerequisiteCourseIds: ['eligible'] });
     await render('/admin/courses/course-1?tab=details');
     await waitFor(() => expect(button('Remove unavailable prerequisites (1)')).toBeDefined());
-    expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', 'course-1');
+    expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', 'course-1', undefined);
     await act(async () => { button('Remove unavailable prerequisites (1)')!.click(); });
     const option = [...container.querySelectorAll('label')].find((label) => label.textContent === 'Robotics Basics (v2)');
     await act(async () => { option!.querySelector('input')!.click(); });
@@ -119,6 +122,22 @@ describe('CourseBuilder', () => {
   });
 
   describe('NEW COURSE mode', () => {
+    it('uses the dashboard school for draft creation and prerequisite choices, then returns to school courses', async () => {
+      roleContext.role = 'school_admin';
+      const schoolId = '14000000-0000-4000-8000-000000000001';
+      const created = { ...existing, id: 'school-course', title: 'School Robotics', organizationId: schoolId };
+      api.createGlobalCourse.mockResolvedValue(created);
+      api.course.mockResolvedValue(created);
+      await render(`/admin/courses/new?organizationId=${schoolId}`);
+      expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', undefined, schoolId);
+      await type(titleInput(), created.title);
+      await act(async () => { button('Create Draft')!.click(); });
+      expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', expect.objectContaining({ organizationId: schoolId }));
+      await waitFor(() => expect(location()).toBe(`/admin/courses/school-course?tab=curriculum&organizationId=${schoolId}`));
+      const back = container.querySelector<HTMLAnchorElement>('a[href="/school/courses"]');
+      expect(back).not.toBeNull();
+    });
+
     it('searches prerequisite titles and versions without clearing selected courses', async () => {
       api.coursePrerequisiteOptions.mockResolvedValue([
         { id: 'robotics', title: 'Robotics Basics', version_number: 2 },
