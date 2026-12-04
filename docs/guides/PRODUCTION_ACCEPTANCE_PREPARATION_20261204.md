@@ -2,6 +2,17 @@
 
 **Nothing here touches real users. Never put passwords in chat, in Git, in logs or in screenshots.** The harness (`scripts/production_acceptance/run_production_e2e.py`) was rehearsed end to end against the real local stack (19 PASS, 0 FAIL, secret-free report; the SHA row is BLOCKED locally by design) and has unit tests for its guards. It has **not** been run against Production.
 
+## 0. Exactly SIX accounts (derived from the harness: `ROLES` in `run_production_e2e.py`) — these keys are mandatory in the file
+| File key | Account | School |
+|---|---|---|
+| `student` | Student (active, enrolled in the test classroom, password already changed once) | test school |
+| `instructor` | Instructor (teaches that classroom) | test school |
+| `schoolAdmin` | School Administrator | test school |
+| `systemAdmin` | System Administrator | platform |
+| `otherSchoolAdmin` | School Administrator | **another** school |
+| `otherSchoolStudent` | Student | **another** school |
+Plus `testOrganizationId` (UUID of the test school) and, optionally, `edgeNameContains`. Reuse existing demo/test accounts and schools where they already exist and you authorise them; create nothing that already exists. The Python assignment (published in the test classroom) is needed only for flow E2; without it E2 is reported BLOCKED, not FAIL.
+
 ## 1. The approved test data (you create it once, in Production, with the normal screens)
 | What | How (Production web `https://skynex.best`) |
 |---|---|

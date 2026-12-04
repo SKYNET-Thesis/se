@@ -50,3 +50,12 @@ Until these are supplied the matrix keeps `Physical Accepted: NO (owner-reported
 * **Safety Guard:** fake-bus acceptance 18/18 and Desktop suite 80/80 (see earlier sections); Desktop PR #16 CI is green on Ubuntu, Windows and macOS (`ade9ae9`). Thresholds are conservative defaults, **not validated on the arm**.
 * **Desktop state:** PRs #14, #15, #16 (`leduc121/vista_lab`) are **open and unmerged**; the only published Desktop build is `v0.1.0` (pre-release), which has **none** of the guard, session refresh or onboarding work. So a new user on a fresh computer **cannot yet obtain** these features. Minimal resolution: you merge the stack (#13 → #14 → #15 → #16, in order), publish a release, then install it on a clean computer and run the onboarding steps in `docs/guides/DESKTOP_FRESH_MACHINE_ONBOARDING.md`.
 * **Desktop Session Refresh (real Electron + real Supabase): BLOCKED** until you sign in interactively on the Desktop app (type the password yourself); the local harness result (11/11) is not a substitute.
+
+## Next physical session — checklist (SO-101 is currently NOT connected; nothing was opened, calibrated, torqued or commanded in this closeout)
+Prerequisites: Desktop v0.1.1 installed (guard active), your explicit approval for the session, one supervisor at the Follower's power switch, workspace clear.
+1. Before: note date/time; plug Leader and Follower; in *Thiết lập SO-101* confirm which serial is which (unplug test), keep the calibration files and record their SHA-256 (`sha256sum`).
+2. Station status must show: Operator verified, **Action guard: ĐANG BẬT**, Quyền robot NONE, no other process holding the ports.
+3. Smallest motion only: arm once → hold present position → one guard-sized step → return; stop on any refusal; then Leader→Follower teleop at slow speed. Never relax a threshold; never send an invalid command to a real motor.
+4. Verify **Stop** (idle/torque off) works and the refusal counter/last refusal are shown.
+5. Capture: screenshot of the Robot Station chips (guard installed, refusals, owner), `<userData>/logs/robot-control-station.jsonl`, the guard status file contents, calibration hashes before/after (must be identical unless you recalibrated — say so), any recording; write down what moved, any grinding/heat.
+6. Send me the **results**: date/time, which arm moved, guard state, refusals, calibration hashes before/after, stop result, file list. Then and only then can `Physical Accepted` be considered.

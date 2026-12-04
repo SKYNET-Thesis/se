@@ -42,3 +42,9 @@ Top of the stack vs `main` (`0c7c9df1`): **28 commits ahead, 0 behind, 136 files
 
 ## 5. Statuses
 Desktop **Software Complete: YES** · Desktop **Released: NO** (draft workflow fix + clean-computer test + publish pending) · Fresh-Machine Onboarding Accepted: **NO** · Session Refresh Accepted: **NO** · Physical Accepted: **NO**.
+
+## Update (closeout)
+* **Done (no merge):** `desktop-release-draft.yml` now takes a validated `version` input (must equal `package.json` at `source_sha`; tag, asset names and notes file derive from it; the stale default `source_sha` is removed) — commit `908fdb3` on the #16 branch (YAML parses, every shell block passes `bash -n`). Not exercised end-to-end yet (it runs only from `main` after the merge).
+* **Done (no merge):** PR #16 is **retargeted to `main`** (aggregate: 136 files, +21,218/−303) and its 3-OS CI was re-triggered on the aggregate; merge only after it is green and you approve.
+* `RELEASE_NOTES_0.1.1.md` still says "candidate not approved, no public URL": **edit it before publishing**.
+* Windows/macOS packages are produced by CI but are unsigned/untested and the web page says "Coming Soon"; the release workflow publishes the **Ubuntu amd64 DEB only** (as v0.1.0 did).
