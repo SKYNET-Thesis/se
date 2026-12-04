@@ -226,3 +226,11 @@ $$;
 
 CREATE TRIGGER guard_course_version_metadata BEFORE UPDATE ON public.learning_courses
   FOR EACH ROW EXECUTE FUNCTION public.guard_course_version_metadata();
+
+-- Function privileges (reviewed): nothing in this migration is callable by PUBLIC, anon, authenticated or service_role.
+-- The API's restricted runtime role may execute exactly the copy function and the pure JSON helper it calls (copy_course_curriculum is SECURITY INVOKER,
+-- so it runs with the caller's own table privileges and the helper reads no table). The two trigger functions need no caller privilege at all.
+REVOKE EXECUTE ON FUNCTION public.remap_course_content(jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.remap_course_content(jsonb, jsonb) TO vista_app_runtime;
+REVOKE EXECUTE ON FUNCTION public.guard_course_curriculum() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION public.guard_course_version_metadata() FROM PUBLIC, anon, authenticated, service_role;
