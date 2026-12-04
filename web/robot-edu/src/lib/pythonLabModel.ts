@@ -65,7 +65,8 @@ export function pickOrganizationId(memberships: Array<{ organizationId: string; 
 
 /** A lesson hands the lab a short, human-readable reference (course / lesson). It is only a label stored on the job: it grants nothing and changes no progress. */
 export const LESSON_REF_MAX = 120;
-export const isAdvancedCourse = (courseTitle?: string | null) => /advanced/i.test(courseTitle ?? '');
+/** The course's structured academic level (existing `courses.level`, e.g. ADVANCED), not its title: renaming a course cannot move the link. */
+export const isAdvancedLevel = (level?: string | null) => (level ?? '').trim().toUpperCase() === 'ADVANCED';
 export const pythonLabLessonPath = (courseTitle: string | null | undefined, lessonTitle: string) =>
   `/python-lab?lessonRef=${encodeURIComponent([courseTitle, lessonTitle].filter(Boolean).join(' / ').slice(0, LESSON_REF_MAX))}`;
 export const lessonRefFromSearch = (search: string): string | undefined => {
