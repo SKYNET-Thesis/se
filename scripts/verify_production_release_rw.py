@@ -72,7 +72,7 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
         r = by_version.get(version)
         check(f"ledger keeps {version}", bool(r) and r["sum"] == pinned.get(version) and r["prov"] == "executed")
     check("ledger kept every earlier version and gained only R, V and W", set(pre["ledger"]) | set(VERSIONS) == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
-    check("the scope applies exactly R, V, W in that order", scope["versions"] == VERSIONS and [e["version"] for e in manifest["migrations"]][-4:-1] == VERSIONS)  # X (privilege correction) follows W
+    check("the scope applies exactly R, V, W in that order", scope["versions"] == VERSIONS and (lambda v: VERSIONS[0] in v and v[v.index(VERSIONS[0]):v.index(VERSIONS[0]) + len(VERSIONS)] == VERSIONS)([e["version"] for e in manifest["migrations"]]))  # X (privilege correction) follows W
 
     cat = base.query(url, CATALOG_SQL)
     check("catalog counts equal the pinned expectation (+9 tables, +9 RLS, +9 policies; no trigger or function; later released scopes that are already applied are accounted for)",
