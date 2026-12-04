@@ -135,9 +135,7 @@ jobs:
         shell: bash
         run: |
           python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261203_course_versions.sql
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261204_course_description_edits.sql
-      # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (exact-signature allowlist in the verifier).
+      # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (now released by scope Y) (exact-signature allowlist in the verifier).
       - name: Staged migration M tests (isolated path; none skipped)
         env:
           VISTA_STAGED_M_DATABASE_URL: ${{ env.MAIN_DB_URL }}
