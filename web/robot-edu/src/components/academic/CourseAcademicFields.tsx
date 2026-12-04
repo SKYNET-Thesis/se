@@ -13,6 +13,7 @@ export function CourseAcademicFields({ value, onChange, courseId, disabled }: { 
   const { session } = useSupabaseSession();
   const [vocab, setVocab] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
+  const [prerequisiteSearch, setPrerequisiteSearch] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const token = session?.access_token;
   const prerequisites = useQuery({
@@ -21,6 +22,11 @@ export function CourseAcademicFields({ value, onChange, courseId, disabled }: { 
     enabled: Boolean(token),
   });
   const courses = prerequisites.data ?? [];
+  const searchTerms = prerequisiteSearch.trim().toLowerCase().split(/\s+/);
+  const matchingCourses = courses.filter((course) => {
+    const searchable = `${course.title.toLowerCase()} v${course.version_number} version ${course.version_number}`;
+    return searchTerms.every((term) => searchable.includes(term));
+  });
   const unavailable = prerequisites.isSuccess
     ? value.prerequisiteCourseIds.filter((id) => !courses.some((course) => course.id === id))
     : [];
@@ -72,7 +78,17 @@ export function CourseAcademicFields({ value, onChange, courseId, disabled }: { 
       {prerequisites.isLoading && <p className="mt-1 text-xs text-ink-subtle">Loading prerequisite courses…</p>}
       {prerequisites.isError && <p role="alert" className="mt-1 text-xs text-danger">{prerequisites.error.message}</p>}
       {prerequisites.isSuccess && courses.length === 0 && <p className="mt-1 text-xs text-ink-subtle">No other courses are available to select.</p>}
-      {courses.length > 0 && <ul className="mt-1 max-h-40 space-y-1 overflow-auto">{courses.map((course) => <li key={course.id}><label className="flex items-center gap-2"><input type="checkbox" checked={value.prerequisiteCourseIds.includes(course.id)} onChange={() => togglePrerequisite(course.id)} />{course.title} (v{course.version_number})</label></li>)}</ul>}
+      {courses.length > 0 && <input
+        type="search"
+        aria-label="Search prerequisite courses"
+        placeholder="Search by course title or version"
+        value={prerequisiteSearch}
+        onChange={(event) => setPrerequisiteSearch(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
+        className="mt-2 block w-full max-w-xs rounded-lg border border-line bg-surface px-3 py-2"
+      />}
+      {courses.length > 0 && matchingCourses.length === 0 && <p role="status" className="mt-1 text-xs text-ink-subtle">No prerequisite courses match your search.</p>}
+      {matchingCourses.length > 0 && <ul className="mt-1 max-h-40 space-y-1 overflow-auto">{matchingCourses.map((course) => <li key={course.id}><label className="flex items-center gap-2"><input type="checkbox" checked={value.prerequisiteCourseIds.includes(course.id)} onChange={() => togglePrerequisite(course.id)} />{course.title} (v{course.version_number})</label></li>)}</ul>}
       {unavailable.length > 0 && <button type="button" className="mt-2 text-xs text-danger underline" onClick={() => onChange({ ...value, prerequisiteCourseIds: value.prerequisiteCourseIds.filter((id) => !unavailable.includes(id)) })}>
         Remove unavailable prerequisites ({unavailable.length})
       </button>}

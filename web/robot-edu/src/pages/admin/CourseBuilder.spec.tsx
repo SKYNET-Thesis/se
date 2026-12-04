@@ -119,6 +119,34 @@ describe('CourseBuilder', () => {
   });
 
   describe('NEW COURSE mode', () => {
+    it('searches prerequisite titles and versions without clearing selected courses', async () => {
+      api.coursePrerequisiteOptions.mockResolvedValue([
+        { id: 'robotics', title: 'Robotics Basics', version_number: 2 },
+        { id: 'circuits', title: 'Circuits', version_number: 1 },
+      ]);
+      api.createGlobalCourse.mockResolvedValue({ ...existing, id: 'new-id' });
+      await render('/admin/courses/new');
+      const search = () => container.querySelector<HTMLInputElement>('[aria-label="Search prerequisite courses"]');
+      const prerequisite = (label: string) => [...container.querySelectorAll('label')]
+        .find((item) => item.textContent === label)?.querySelector<HTMLInputElement>('input');
+      await waitFor(() => expect(search()).not.toBeNull());
+
+      await type(search()!, '  ROBOTICS Version 2  ');
+      expect(prerequisite('Circuits (v1)')).toBeUndefined();
+      await act(async () => { prerequisite('Robotics Basics (v2)')!.click(); });
+      await type(search()!, 'no matching course');
+      expect(container.textContent).toContain('No prerequisite courses match your search.');
+      await type(search()!, 'v1');
+      expect(prerequisite('Circuits (v1)')).toBeDefined();
+      expect(prerequisite('Robotics Basics (v2)')).toBeUndefined();
+
+      await type(titleInput(), 'Robotics Applications');
+      await act(async () => { button('Create Draft')!.click(); });
+      await waitFor(() => expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', expect.objectContaining({
+        prerequisiteCourseIds: ['robotics'],
+      })));
+    });
+
     it('renders the full-page workspace on Course Details, with no modal and the header controls', async () => {
       await render('/admin/courses/new');
       expect(builder()).not.toBeNull();
