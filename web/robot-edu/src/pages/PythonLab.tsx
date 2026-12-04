@@ -8,7 +8,8 @@ import { useRole } from '../contexts/RoleContext';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { ApiError } from '../lib/api';
 import { pythonLabApi } from '../lib/pythonLabApi';
-import { STARTER_CODE, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { useLocation } from 'react-router-dom';
+import { STARTER_CODE, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const DRAFT_KEY = 'vista.pythonLab.draft.v1';
@@ -19,6 +20,7 @@ export function PythonLab() {
   const { session } = useSupabaseSession();
   const { memberships } = useRole();
   const token = session?.access_token ?? '';
+  const lessonRef = lessonRefFromSearch(useLocation().search);
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   const [source, setSource] = useState(loadDraft);
   const [jobs, setJobs] = useState<PythonJob[]>([]);
@@ -29,7 +31,7 @@ export function PythonLab() {
   const [assignmentId, setAssignmentId] = useState('');
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const keyRef = useRef<{ source: string; key: string } | null>(null);
+  const keyRef = useRef<{ source: string; lessonRef?: string; key: string } | null>(null);
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -50,8 +52,8 @@ export function PythonLab() {
     if (!organizationId) { setError('Your account has no active student membership, so programs cannot be run.'); return; }
     setBusy(true); setError(null);
     // The same program keeps the same idempotency key, so a double click or a retry after a network error never creates a second job.
-    if (!keyRef.current || keyRef.current.source !== source) keyRef.current = { source, key: newIdempotencyKey() };
-    try { const job = await pythonLabApi.create(token, { organizationId, source, idempotencyKey: keyRef.current.key }); setCurrent(job); await refresh(); }
+    if (!keyRef.current || keyRef.current.source !== source || keyRef.current.lessonRef !== lessonRef) keyRef.current = { source, lessonRef, key: newIdempotencyKey() };
+    try { const job = await pythonLabApi.create(token, { organizationId, source, idempotencyKey: keyRef.current.key, lessonRef }); setCurrent(job); await refresh(); }
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not start the run.'); }
     finally { setBusy(false); }
   };
@@ -70,6 +72,7 @@ export function PythonLab() {
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <PageHeader title="Python Lab" eyebrow={<><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge></>}
         description="Write a Python program for the SO-101 arm. It runs in an isolated sandbox on an Edge device and is checked against the robot's limits. Nothing you run here moves a real robot." />
+      {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       {error && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <section aria-label="Program editor" className="min-w-0 space-y-3">
