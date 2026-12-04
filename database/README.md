@@ -93,17 +93,10 @@ fingerprint comparison, `--verify-only`, all database safety tests (none may be 
 backend build, the PostgreSQL integration suites (none may be skipped) and the full backend suite. It never
 touches Supabase or Production and is not a release gate. To reproduce its result locally, follow the steps above.
 
-## Course versions in local development
+## Course versions
 
-After bootstrapping and verifying a disposable database, apply the staged course
-version migrations before starting the Education API on that database:
+The course-versioning migrations (`20261205_y_course_versions`, `20261205_z_course_description_edits`) are part of the release manifest and ship as scope `Y`; a bootstrap applies them automatically.
 
-```sh
-```
-
-If the disposable database already has course versions, apply only the description edit migration.
-The database CI workflow and local integration stack apply both automatically.
-Both migrations are staged outside the production release manifest.
 
 ## Maintainers: registering a new release migration
 
