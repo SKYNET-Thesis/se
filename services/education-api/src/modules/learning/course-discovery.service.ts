@@ -42,6 +42,17 @@ export class CourseDiscoveryService {
       LEFT JOIN public.learning_levels lv ON lv.id=c.level_id
       WHERE cl.status='active' AND cl.self_enrollment_open
         AND (${classroomId}::uuid IS NULL OR cl.id=${classroomId}::uuid)
+        AND NOT EXISTS (
+          SELECT 1 FROM public.learning_courses newer
+          JOIN public.learning_course_offerings next_offering ON next_offering.course_id=newer.id
+            AND next_offering.organization_id=cl.organization_id AND next_offering.status='active'
+          JOIN public.learning_classrooms next_classroom ON next_classroom.offering_id=next_offering.id
+            AND next_classroom.organization_id=cl.organization_id AND next_classroom.status='active' AND next_classroom.self_enrollment_open
+          WHERE COALESCE(newer.version_root_id, newer.id) = COALESCE(c.version_root_id, c.id)
+            AND newer.version_number > c.version_number AND newer.status='published'
+            AND (next_offering.enrollment_open_at IS NULL OR next_offering.enrollment_open_at <= now())
+            AND (next_offering.enrollment_close_at IS NULL OR next_offering.enrollment_close_at > now())
+        )
         AND NOT EXISTS (SELECT 1 FROM public.learning_classroom_members mm WHERE mm.classroom_id=cl.id AND mm.user_id=${user.vistaUserId}::uuid AND mm.status='active')
         AND (${level}::text IS NULL OR lv.code=${level})
         AND (${tag}::text IS NULL OR EXISTS (SELECT 1 FROM unnest(c.tags) AS t WHERE lower(t)=lower(${tag})))

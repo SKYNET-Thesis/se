@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
@@ -35,6 +36,7 @@ export function AdminCourses() {
   const qc = useQueryClient();
 
   const [selected, setSelected] = useState<ApiCourse | null>(null);
+  const [courseToArchive, setCourseToArchive] = useState<ApiCourse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -76,12 +78,12 @@ export function AdminCourses() {
   const archive = useMutation({
     mutationFn: (id: string) => catalogApi.archiveGlobalCourse(id, token),
     onSuccess: async (updated) => {
+      setCourseToArchive(null);
       await refresh();
       setSelected(updated);
       setError(null);
       setNotice('Course archived successfully.');
     },
-    onError: (e) => setError(message(e)),
   });
 
   const choose = (course: ApiCourse) => {
@@ -382,9 +384,8 @@ export function AdminCourses() {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => archive.mutate(course.id)}
-                            disabled={course.status === 'archived'}
-                            loading={archive.isPending && selected?.id === course.id}
+                            onClick={() => { archive.reset(); setCourseToArchive(course); }}
+                            disabled={course.status === 'archived' || archive.isPending}
                           >
                             Archive
                           </Button>
@@ -398,6 +399,17 @@ export function AdminCourses() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(courseToArchive)}
+        title="Archive this course?"
+        description={<>Archiving {courseToArchive?.title} removes it from the catalog and freezes curriculum changes.</>}
+        confirmLabel="Archive course"
+        loading={archive.isPending}
+        error={archive.error ? message(archive.error) : null}
+        onCancel={() => setCourseToArchive(null)}
+        onConfirm={() => { if (courseToArchive) archive.mutate(courseToArchive.id); }}
+      />
 
       {selected && (
         <MediaAssetLibraryModal

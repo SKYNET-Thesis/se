@@ -34,6 +34,27 @@ describeDb('Offering enrollment window and student cap (PostgreSQL)', () => {
   const refused = async (promise: Promise<unknown>) => { const error = await promise.then(() => null, (e: unknown) => e); expect(error).toBeInstanceOf(ConflictException); return (error as ConflictException).getResponse() as { code: string; message: string; reasonCodes: string[] }; };
   const hours = (h: number) => new Date(Date.now() + h * 3_600_000);
 
+  it('shows the newest version open for self-enrollment at the school and rejects a stale classroom link', async () => {
+    const world = await createWorld(db);
+    const revised = await db.learning_courses.create({ data: {
+      title: world.course.title, status: 'published', version_root_id: world.course.id, version_number: 2,
+    } });
+    const revisedOffering = await db.learning_course_offerings.create({ data: {
+      organization_id: world.org.id, course_id: revised.id, code: 'NEW-VERSION', status: 'active', enrollment_open_at: hours(2),
+    } });
+    const revisedRoom = await createClassroom(db, world.org.id, revisedOffering.id, 'NEW-VERSION');
+    await open(world.room.id);
+    await open(revisedRoom.id);
+    const learner = asUser(await student(world));
+    const courseIds = async () => (await service.catalog(learner, {})).items.map((item) => item.courseId);
+
+    expect(await courseIds()).toContain(world.course.id);
+    await db.learning_course_offerings.update({ where: { id: revisedOffering.id }, data: { enrollment_open_at: hours(-2) } });
+    expect(await courseIds()).toEqual([revised.id]);
+    await expect(service.enroll(learner, world.room.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.enroll(learner, revisedRoom.id)).resolves.toMatchObject({ courseId: revised.id });
+  });
+
   it('requires a reachable prerequisite and counts its newer version even after the learner leaves its classroom', async () => {
     const target = await createWorld(db);
     const original = await db.learning_courses.create({ data: { title: 'Alpha', status: 'published' } });

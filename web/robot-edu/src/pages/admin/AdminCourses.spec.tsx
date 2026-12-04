@@ -153,6 +153,37 @@ describe('AdminCourses', () => {
   const location = () => container.querySelector('[data-testid="location"]')?.textContent;
   const buttonByText = (text: string, index = 0) =>
     Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === text)[index] as HTMLButtonElement;
+  const archiveDialog = () => document.querySelector('[role="dialog"]');
+  const dialogButton = (text: string) => [...(archiveDialog()?.querySelectorAll('button') ?? [])]
+    .find((button) => button.textContent?.trim() === text);
+
+  it('requires confirmation before archiving and lets the admin cancel', async () => {
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    expect(archiveDialog()?.textContent).toContain('Advanced Kinematics');
+    expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+    await act(async () => { dialogButton('Cancel')?.click(); });
+    expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+
+    api.archiveGlobalCourse.mockResolvedValue({ ...mockCourses[1], status: 'archived' });
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    await act(async () => { dialogButton('Archive course')?.click(); });
+    await tick();
+    expect(api.archiveGlobalCourse.mock.calls).toEqual([['course-2', 'test-admin-token']]);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Course archived successfully.');
+  });
+
+  it.each([
+    'This course is a prerequisite of "Robot Vision". Remove it from their prerequisites first.',
+    'This course still has active delivery. Archive classrooms and deactivate offerings before archiving it.',
+  ])('shows the archive rejection in the confirmation dialog: %s', async (reason) => {
+    api.archiveGlobalCourse.mockRejectedValue(new Error(reason));
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+    await act(async () => { dialogButton('Archive course')?.click(); });
+    await tick();
+    expect(archiveDialog()?.querySelector('[role="alert"]')?.textContent).toBe(reason);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 
   it('Create Course navigates to the full-page Course Builder and never opens a modal', async () => {
     await act(async () => { buttonByText('Create Course').click(); });

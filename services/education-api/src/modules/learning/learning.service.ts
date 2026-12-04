@@ -304,6 +304,7 @@ export class LearningService {
       WHERE c.id IS DISTINCT FROM ${courseId ?? null}::uuid AND c.status <> 'archived'
         AND (c.organization_id = ${organizationId}::uuid
           OR (c.organization_id IS NULL AND (c.status='published' OR ${canAuthorGlobal})))
+        AND (${noNewerCourseRelease} OR c.id = ANY(${course?.prerequisite_course_ids ?? []}::uuid[]))
         AND (NOT ${requirePublished} OR (c.status='published' AND EXISTS (
           SELECT 1 FROM public.learning_lessons l WHERE l.course_id=c.id
         )))
@@ -325,7 +326,7 @@ export class LearningService {
       WHERE (${level}::text IS NULL OR lv.code=${level})
         AND (${tag}::text IS NULL OR EXISTS (SELECT 1 FROM unnest(c.tags) AS t WHERE lower(t)=lower(${tag})))
         AND (${search}::text IS NULL OR c.title ILIKE '%'||${search}||'%' OR COALESCE(c.description,'') ILIKE '%'||${search}||'%')
-        AND (${unrestricted} OR c.organization_id = ANY(${authoredOrgs}::uuid[]) OR (c.status='published' AND EXISTS (
+        AND (${unrestricted} OR (c.organization_id = ANY(${authoredOrgs}::uuid[]) AND ${noNewerCourseRelease}) OR (c.status='published' AND EXISTS (
         SELECT 1 FROM public.learning_enrollments e
         JOIN public.learning_course_offerings o ON o.id=e.offering_id AND o.course_id=c.id AND o.status='active'
         JOIN public.learning_classrooms cl ON cl.id=e.classroom_id AND cl.offering_id=o.id AND cl.status='active'

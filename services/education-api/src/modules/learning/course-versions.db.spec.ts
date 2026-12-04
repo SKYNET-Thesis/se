@@ -17,6 +17,37 @@ describeDb('Course version delivery', () => {
 
   afterAll(() => db.$disconnect());
 
+  it('hides superseded authoring entries for a school but preserves active learner delivery and system history', async () => {
+    const world = await createWorld(db);
+    const original = await db.learning_courses.update({ where: { id: world.course.id }, data: { organization_id: world.org.id } });
+    const revised = await db.learning_courses.create({ data: {
+      title: original.title, organization_id: world.org.id, version_root_id: original.id, version_number: 2, status: 'draft',
+    } });
+    const admin = await createSystemAdmin(db);
+    const author: typeof admin = { ...admin, systemRoleCodes: [], systemPermissions: [], memberships: [{
+      id: randomUUID(), organizationId: world.org.id, status: 'active', roleCode: 'school_admin', permissions: ['learning.course.author'],
+    }] };
+    const student = await createStudent(db, world);
+    const learner = { ...author, vistaUserId: student.user.id, memberships: [] };
+    await joinClassroom(db, student, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    const idsFor = async (user: typeof admin) => (await learning.courses(user, { page: 1, pageSize: 100, q: original.title })).items.map(({ id }) => id);
+
+    expect(await idsFor(author)).toEqual(expect.arrayContaining([original.id, revised.id]));
+    await db.learning_courses.update({ where: { id: revised.id }, data: { status: 'published', curriculum_locked: true } });
+    expect(await idsFor(author)).toEqual([revised.id]);
+    expect(await idsFor(admin)).toEqual(expect.arrayContaining([original.id, revised.id]));
+    expect(await idsFor(learner)).toEqual([original.id]);
+
+    const prerequisiteOptions = (courseId?: string) => learning.coursePrerequisiteOptions(author, courseId);
+    expect(await prerequisiteOptions()).toContainEqual(expect.objectContaining({ id: revised.id }));
+    expect(await prerequisiteOptions()).not.toContainEqual(expect.objectContaining({ id: original.id }));
+    const dependent = await db.learning_courses.create({ data: {
+      title: 'Dependent course', organization_id: world.org.id, status: 'draft', prerequisite_course_ids: [original.id],
+    } });
+    expect(await prerequisiteOptions(dependent.id)).toContainEqual(expect.objectContaining({ id: original.id }));
+  });
+
   it('does not recommend a newer version as a new course after completing a previous version', async () => {
     const admin = await createSystemAdmin(db);
     const world = await createWorld(db);
