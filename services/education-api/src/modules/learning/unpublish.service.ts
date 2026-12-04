@@ -3,6 +3,7 @@ import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { publishedDependents } from "./course-prerequisites";
 import { LearningScopeService } from "./learning-scope.service";
+import { courseVersionRequired } from "./course-lifecycle";
 
 /**
  * Withdrawal of published content. Only possible while NO learner evidence depends on it; otherwise the content must be archived/closed,
@@ -15,10 +16,12 @@ export class UnpublishService {
   /** published -> draft, only when the course has no school delivery (offering) and no enrollment. */
   async unpublishCourse(user: AuthenticatedUser, courseId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<Array<{ id: string; status: string; organization_id: string | null }>>`SELECT id, status, organization_id FROM public.learning_courses WHERE id=${courseId}::uuid FOR NO KEY UPDATE`;
+      const rows = await tx.$queryRaw<Array<{ id: string; status: string; organization_id: string | null; curriculum_locked: boolean }>>`
+        SELECT id, status, organization_id, curriculum_locked FROM public.learning_courses WHERE id=${courseId}::uuid FOR NO KEY UPDATE`;
       const course = rows[0];
       if (!course || !this.scope.canPublishOrganization(user, course.organization_id)) throw new NotFoundException("Course was not found.");
       if (course.status !== "published") throw new ConflictException("Only a published course can be unpublished.");
+      if (course.curriculum_locked) throw courseVersionRequired("Changing delivered course publication");
       const [dependents] = await tx.$queryRaw<Array<{ offerings: number; enrollments: number }>>`
         SELECT (SELECT count(*)::int FROM public.learning_course_offerings WHERE course_id=${courseId}::uuid) AS offerings,
                (SELECT count(*)::int FROM public.learning_enrollments WHERE course_id=${courseId}::uuid) AS enrollments`;

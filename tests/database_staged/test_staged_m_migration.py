@@ -56,6 +56,87 @@ class StagedMigrationMTests(unittest.TestCase):
         self.assertIn("staged additive tables have RLS enabled and no PUBLIC/anon/authenticated privilege", failed)
         self.assertEqual(self._failed_checks(), [])
 
+    # -- the narrow function allowlist (course versioning): exactly two reviewed signatures, exact ACL, everything else still forbidden ------------------
+    def test_function_execute_allowlist_is_exact_and_everything_else_stays_forbidden(self):
+        self.assertEqual(self._failed_checks(), [])
+        copy = "public.copy_course_curriculum(uuid, uuid)"
+        remap = "public.remap_course_content(jsonb, jsonb)"
+        # PUBLIC / anon / authenticated EXECUTE on an allowlisted function is rejected
+        failed = self._with_statement(f"GRANT EXECUTE ON FUNCTION {copy} TO PUBLIC", f"REVOKE EXECUTE ON FUNCTION {copy} FROM PUBLIC")
+        self.assertTrue(any("allowlisted runtime functions" in n for n in failed), failed)
+        failed = self._with_statement(f"GRANT EXECUTE ON FUNCTION {remap} TO PUBLIC", f"REVOKE EXECUTE ON FUNCTION {remap} FROM PUBLIC")
+        self.assertTrue(any("allowlisted runtime functions" in n for n in failed), failed)
+        # SECURITY DEFINER or an unpinned search_path is rejected
+        failed = self._with_statement(f"ALTER FUNCTION {copy} SECURITY DEFINER", f"ALTER FUNCTION {copy} SECURITY INVOKER")
+        self.assertTrue(any("allowlisted runtime functions" in n for n in failed), failed)
+        failed = self._with_statement(f"ALTER FUNCTION {copy} RESET search_path", f"ALTER FUNCTION {copy} SET search_path = pg_catalog, public, pg_temp")
+        self.assertTrue(any("allowlisted runtime functions" in n for n in failed), failed)
+        # removing the runtime grant breaks the reviewed ACL too (the API needs it)
+        failed = self._with_statement(f"REVOKE EXECUTE ON FUNCTION {copy} FROM vista_app_runtime", f"GRANT EXECUTE ON FUNCTION {copy} TO vista_app_runtime")
+        self.assertTrue(any("allowlisted runtime functions" in n for n in failed), failed)
+        # any OTHER function granted to the runtime role still fails both generic checks
+        failed = self._with_statement("GRANT EXECUTE ON FUNCTION public.guard_course_curriculum() TO vista_app_runtime", "REVOKE EXECUTE ON FUNCTION public.guard_course_curriculum() FROM vista_app_runtime")
+        self.assertIn("runtime role has no function EXECUTE grants", failed)
+        self.assertIn("runtime role holds no explicit EXECUTE (or other) privilege on any function", failed)
+        self.assertEqual(self._failed_checks(), [])
+
+    def test_no_function_added_by_the_staged_migrations_is_callable_by_public_or_the_postgrest_roles(self):
+        rows = base.query(URL, """SELECT COALESCE(json_agg(p.proname),'[]'::json)::text FROM pg_proc p
+          WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('copy_course_curriculum','remap_course_content','guard_course_curriculum','guard_course_version_metadata')
+          AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee=0 OR a.grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role'))))""")
+        self.assertEqual(rows, [])
+
+    # -- tenant isolation of the allowlisted copy function, executed AS the runtime role inside a transaction that is always rolled back -----------------
+    def _as_runtime(self, body: str) -> str:
+        """Fixtures are created by the owner, then the DO block runs as vista_app_runtime. The whole script is rolled back; the NOTICE lines are the result."""
+        import subprocess
+        sql = f"""BEGIN;
+        INSERT INTO public.organizations(id, name, segment, type) VALUES ('00000000-0000-4000-8000-0000000000a1','ISO org A','education','institution'),('00000000-0000-4000-8000-0000000000b1','ISO org B','education','institution');
+        INSERT INTO public.learning_courses(id, title, status, organization_id, version_number) VALUES
+          ('00000000-0000-4000-8000-0000000000c1','A v1','published','00000000-0000-4000-8000-0000000000a1',1),
+          ('00000000-0000-4000-8000-0000000000c2','B v1','published','00000000-0000-4000-8000-0000000000b1',1);
+        INSERT INTO public.learning_courses(id, title, status, organization_id, version_number, version_root_id) VALUES
+          ('00000000-0000-4000-8000-0000000000d1','A v2 draft','draft','00000000-0000-4000-8000-0000000000a1',2,'00000000-0000-4000-8000-0000000000c1'),
+          ('00000000-0000-4000-8000-0000000000d2','B v2 draft','draft','00000000-0000-4000-8000-0000000000b1',2,'00000000-0000-4000-8000-0000000000c2');
+        INSERT INTO public.learning_lessons(id, course_id, title, ordinal) VALUES ('00000000-0000-4000-8000-0000000000e1','00000000-0000-4000-8000-0000000000c1','A lesson',1);
+        UPDATE public.learning_courses SET curriculum_locked = true WHERE id IN ('00000000-0000-4000-8000-0000000000c1','00000000-0000-4000-8000-0000000000c2');
+        SET LOCAL ROLE vista_app_runtime;
+        {body}
+        ROLLBACK;"""
+        done = subprocess.run(["psql", URL, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql], capture_output=True, text=True)
+        return done.stdout + done.stderr
+
+    def test_copy_function_cannot_cross_organizations_or_version_series_and_leaves_no_rows(self):
+        c1, c2, d1, d2 = ("00000000-0000-4000-8000-0000000000" + x for x in ("c1", "c2", "d1", "d2"))
+        blocked = lambda src, dst: f"""DO $$ BEGIN PERFORM public.copy_course_curriculum('{src}'::uuid, '{dst}'::uuid); RAISE NOTICE 'NOT_BLOCKED';
+          EXCEPTION WHEN SQLSTATE '23514' THEN RAISE NOTICE 'BLOCKED'; END $$;"""
+        # org A's source into org B's draft (and the reverse) is refused
+        self.assertIn("BLOCKED", self._as_runtime(blocked(c1, d2)))
+        self.assertIn("BLOCKED", self._as_runtime(blocked(c2, d1)))
+        # a draft of another course's version series is refused even inside the same organization's data
+        self.assertIn("BLOCKED", self._as_runtime(blocked(c1, c2)))
+        # a source that is not published and locked, or a draft that is not a draft, is refused
+        self.assertIn("BLOCKED", self._as_runtime(blocked(d1, d1)))
+        # a copy never leaks org A's lesson into org B's course
+        leak = self._as_runtime(blocked(c1, d2) + f""" DO $$ BEGIN RAISE NOTICE 'LESSONS_IN_B=%', (SELECT count(*) FROM public.learning_lessons WHERE course_id='{d2}'); END $$;""")
+        self.assertIn("LESSONS_IN_B=0", leak)
+        # the legitimate same-organization copy works for the runtime role and copies exactly the lesson
+        ok = self._as_runtime(f"""SELECT public.copy_course_curriculum('{c1}'::uuid, '{d1}'::uuid);
+          DO $$ BEGIN RAISE NOTICE 'COPIED=%', (SELECT count(*) FROM public.learning_lessons WHERE course_id='{d1}'); END $$;""")
+        self.assertIn("COPIED=1", ok)
+        # nothing persisted (every scenario ran in a rolled-back transaction)
+        self.assertEqual(int(base.query(URL, "SELECT count(*)::text FROM public.organizations WHERE name LIKE 'ISO org %'")), 0)
+
+    def test_anon_authenticated_and_public_cannot_execute_the_copy_function(self):
+        for role in ("anon", "authenticated"):
+            exists = base.query(URL, f"SELECT count(*)::text FROM pg_roles WHERE rolname='{role}'")
+            if not exists:
+                continue
+            denied = base.query(URL, f"SELECT (NOT has_function_privilege('{role}', 'public.copy_course_curriculum(uuid, uuid)', 'EXECUTE'))::text")
+            self.assertIn(denied, (True, "true"))
+        self.assertIn(base.query(URL, "SELECT (NOT has_function_privilege('public', 'public.copy_course_curriculum(uuid, uuid)', 'EXECUTE'))::text"), (True, "true"))
+        self.assertIn(base.query(URL, "SELECT (NOT has_function_privilege('public', 'public.remap_course_content(jsonb, jsonb)', 'EXECUTE'))::text"), (True, "true"))
+
     def test_the_production_path_still_rejects_unknown_tables(self):
         import inspect
         source = inspect.getsource(km.verify)

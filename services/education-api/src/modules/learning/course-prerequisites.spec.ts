@@ -35,7 +35,8 @@ describe("unmetCoursePrerequisitesSql", () => {
   it("ignores prerequisites that cannot be satisfied (unpublished, lesson-less, unreachable)", () => {
     const { text } = render(unmetCoursePrerequisitesSql(course, learner, { mode: "all" }));
     expect(text).toContain("pre.status = 'published'");
-    expect(text).toContain("SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = pre.id");
+    expect(text).toContain("SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = delivered.id");
+    expect(text).toContain("COALESCE(delivered.version_root_id, delivered.id) = COALESCE(pre.version_root_id, pre.id)");
     expect(text).toContain("learning_course_offerings po");
     expect(text).not.toContain("enrolled_at");
   });

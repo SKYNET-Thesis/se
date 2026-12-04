@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, learning_question_versions } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
-import { assertCourseNotArchived } from './course-lifecycle';
+import { assertCourseMaterialWritable } from './course-lifecycle';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
 import { AddAssignmentQuestionDto, CreateQuestionDto, ObjectiveMappingDto, QuestionSearchDto, ReorderAssignmentQuestionsDto, UpdateVersionDto, VersionContentDto } from './dto/question-bank.dto';
 
@@ -34,7 +34,7 @@ export class QuestionBankService {
    * results) but can no longer be created, edited, reviewed, published, archived or reconfigured.
    */
   private async assertCourseWritable(courseId: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
-    await assertCourseNotArchived(db as never, courseId, 'Changing Question Bank content');
+    await assertCourseMaterialWritable(db, courseId, 'Changing Question Bank content');
   }
 
   private async question(user: AuthenticatedUser, id: string) {
@@ -68,7 +68,7 @@ export class QuestionBankService {
         lesson_id: input.lessonId, domain: input.domain?.trim() || null, created_by: user.vistaUserId,
       } });
     } catch (error) {
-      if (this.unique(error)) throw new ConflictException('Question code already exists in this organization.');
+      if (this.unique(error)) throw new ConflictException('Question code already exists in this course.');
       throw error;
     }
   }
@@ -132,7 +132,7 @@ export class QuestionBankService {
       this.prisma.learning_objectives.findMany({ where: { lesson_id: lessonId }, select: { id: true, code: true } }),
     ]);
     const byStem = new Map(existing.map((v) => [normalizeStem(v.stem), v.question.code]));
-    const codes = new Set((await this.prisma.learning_questions.findMany({ where: { organization_id: lesson.learning_courses.organization_id, code: { in: rows.flatMap((r) => (r.code ? [r.code] : [])) } }, select: { code: true } })).map((q) => q.code));
+    const codes = new Set((await this.prisma.learning_questions.findMany({ where: { course_id: lesson.course_id, code: { in: rows.flatMap((r) => (r.code ? [r.code] : [])) } }, select: { code: true } })).map((q) => q.code));
     const sha = createHash('sha256').update(file).digest('hex');
     const same = (a: string | undefined, b: string) => a !== undefined && a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase();
     const sectionTitles = new Set(sections.map((x) => x.title.normalize('NFKC').trim().toLowerCase()));
@@ -150,7 +150,7 @@ export class QuestionBankService {
       const existingCode = r.content ? byStem.get(normalizeStem(r.content.stem)) : undefined;
       // The same code carrying the same question already in this lesson means "already imported" (a duplicate to skip), not an error.
       const alreadyImported = !!r.code && existingCode === r.code;
-      if (r.code) { if (codes.has(r.code) && !alreadyImported) errors.push('code already exists in this organization.'); else if (fileCodes.has(r.code)) errors.push('code is repeated in the file.'); fileCodes.add(r.code); }
+      if (r.code) { if (codes.has(r.code) && !alreadyImported) errors.push('code already exists in this course.'); else if (fileCodes.has(r.code)) errors.push('code is repeated in the file.'); fileCodes.add(r.code); }
       const duplicateOf = r.duplicateOfRow !== undefined ? { row: r.duplicateOfRow } : existingCode !== undefined ? { existingCode } : undefined;
       const status = errors.length ? 'invalid' : duplicateOf ? 'duplicate' : 'valid';
       return { rowNumber: r.rowNumber, status, errors, duplicateOf, points: r.points, pointsSource: r.pointsSource, stem: r.content?.stem, type: r.content?.type, difficulty: r.content?.difficulty, topic: m.topic, learningSection: m.learningSection, learningObjectiveCode: m.learningObjective, objectiveResolved: m.learningObjective ? Boolean(objectiveId) : undefined };
@@ -259,7 +259,7 @@ export class QuestionBankService {
       }
       return { questionId: question.id, versionId: version.id, status: input.publish ? 'published' : 'draft' };
     } catch (error) {
-      if (this.unique(error)) throw new ConflictException('Question code already exists in this organization.');
+      if (this.unique(error)) throw new ConflictException('Question code already exists in this course.');
       throw error;
     }
   }

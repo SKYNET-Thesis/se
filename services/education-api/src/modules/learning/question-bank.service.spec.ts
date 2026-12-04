@@ -215,7 +215,7 @@ describe('QuestionBankService', () => {
     /** Course status lookups answer "archived"; the lesson/assignment ownership reads answer normally. */
     const archiveCourse = () => db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
       const sql = String(strings.join('?'));
-      if (sql.includes('SELECT status FROM public.learning_courses')) return [{ status: 'archived' }];
+      if (sql.includes('SELECT status, curriculum_locked FROM public.learning_courses')) return [{ status: 'archived' }];
       if (sql.includes('AS legacy')) return [{ organization_id: org, legacy: false, course_id: course }];
       if (sql.includes('FROM public.learning_assignments a JOIN public.learning_lessons l')) return [{ course_id: course }];
       return [];
