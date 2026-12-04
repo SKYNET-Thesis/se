@@ -13,11 +13,10 @@ import { offeringStatusLabel } from '../../lib/offeringStatus';
 const field = 'mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm';
 
 /**
- * Offerings of ONE course, inside Course management. A course is shared content; each offering delivers it to one school's classrooms,
- * so a course can have many offerings (several schools, several per school) and nothing is copied. Uses the existing school-scoped
+ * Offerings of one course version. Each offering delivers that version to one school's classrooms. Uses the existing school-scoped
  * offering endpoints; the server decides who may read or create.
  */
-export function CourseOfferingsPanel({ course, token }: { course: Pick<ApiCourse, 'id' | 'title' | 'status' | 'organizationId'>; token: string }) {
+export function CourseOfferingsPanel({ course, token }: { course: Pick<ApiCourse, 'id' | 'title' | 'status' | 'organizationId' | 'latestRelease'>; token: string }) {
   const roleContext = useOptionalRole();
   const scope = offeringScope({ role: roleContext?.role, memberships: roleContext?.memberships ?? [], courseOrganizationId: course.organizationId });
   const [chosenSchool, setChosenSchool] = useState('');
@@ -45,12 +44,12 @@ export function CourseOfferingsPanel({ course, token }: { course: Pick<ApiCourse
 
 function PanelShell({ children }: { children: React.ReactNode }) {
   return <section aria-label="Course offerings" className="max-w-3xl space-y-4 rounded-xl border border-line bg-surface p-5 shadow-hairline sm:p-6">
-    <div><h3 className="text-lg font-bold">Offerings</h3><p className="mt-0.5 text-xs text-ink-muted">An offering delivers this course to one school&apos;s classrooms. The course content is shared, never copied, and a course can have several offerings.</p></div>
+    <div><h3 className="text-lg font-bold">Offerings</h3><p className="mt-0.5 text-xs text-ink-muted">Each offering delivers this course version to one school&apos;s classrooms.</p></div>
     {children}
   </section>;
 }
 
-function Offerings({ course, token, organizationId, canCreate }: { course: Pick<ApiCourse, 'id' | 'title' | 'status'>; token: string; organizationId: string; canCreate: boolean }) {
+function Offerings({ course, token, organizationId, canCreate }: { course: Pick<ApiCourse, 'id' | 'title' | 'status' | 'latestRelease'>; token: string; organizationId: string; canCreate: boolean }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,12 +70,14 @@ function Offerings({ course, token, organizationId, canCreate }: { course: Pick<
     create.mutate({ courseId: course.id, code, title: String(form.get('title') ?? '').trim() || undefined, academicTerm: String(form.get('academicTerm') ?? '').trim() || undefined, academicYear: year ? Number(year) : undefined });
   };
   const publishedOnly = !canCreateOffering(course.status);
+  const superseded = course.latestRelease === false;
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-ink-muted" role="status">{list.isPending ? 'Loading offerings…' : `${rows.length} offering${rows.length === 1 ? '' : 's'} of this course`}</p>
-      {canCreate && <Button size="sm" icon={<PlusIcon className="h-4 w-4" />} disabled={publishedOnly} title={publishedOnly ? 'Publish the course before creating offerings.' : undefined} onClick={() => { setError(null); setOpen(true); }}>New offering</Button>}
+      {canCreate && <Button size="sm" icon={<PlusIcon className="h-4 w-4" />} disabled={publishedOnly || superseded} onClick={() => { setError(null); setOpen(true); }}>New offering</Button>}
     </div>
-    {publishedOnly && canCreate && <p className="text-xs text-ink-muted">Only a published course can be offered. Publish it through Review &amp; Publish first.</p>}
+    {canCreate && superseded && <p className="text-xs text-ink-muted">Create future offerings from the latest release.</p>}
+    {canCreate && !superseded && publishedOnly && <p className="text-xs text-ink-muted">Only a published course can be offered. Publish it through Review &amp; Publish first.</p>}
     {list.error instanceof Error && <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">Offerings could not be loaded. <button type="button" className="font-medium underline" onClick={() => void list.refetch()}>Try again</button></p>}
     {!list.isPending && !list.error && rows.length === 0 && <p className="flex items-center gap-2 rounded-md border border-dashed border-line-strong p-4 text-sm text-ink-muted"><RadioIcon className="h-4 w-4 shrink-0" aria-hidden />No offerings of this course yet in this school.</p>}
     {rows.length > 0 && <ul className="divide-y divide-line rounded-lg border border-line">{rows.map((offering) => <li key={offering.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

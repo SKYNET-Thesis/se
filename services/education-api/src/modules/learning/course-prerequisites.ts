@@ -50,7 +50,7 @@ export function prerequisitePolicyFromEnv(env: Record<string, string | undefined
  * A prerequisite is EFFECTIVE only if the learner can actually satisfy it; an unreachable one is ignored (fail open) so that no
  * configuration can lock a learner out forever: it must be published, have at least one lesson, and be reachable by the learner, that
  * is the learner is already enrolled in it, or the learner's school (through the classroom that enrols them in `courseId`) has an active
- * offering of it. A prerequisite is SATISFIED when the learner completed every lesson of it.
+ * offering of it. Delivery and completion can come from any published version of the prerequisite.
  *
  * `lessonId` (optional) exempts work the learner already started: when the learner completed that lesson, is working on it, or has
  * any attempt on its assignments, the course lock does not apply to it (completed lessons, media, retakes and in-flight attempts).
@@ -63,20 +63,34 @@ export function unmetCoursePrerequisitesSql(courseId: Prisma.Sql, learnerId: str
     CROSS JOIN LATERAL unnest(owner_course.prerequisite_course_ids) WITH ORDINALITY AS req(course_id, position)
     JOIN public.learning_courses pre ON pre.id = req.course_id AND pre.status = 'published'
     WHERE owner_course.id = ${courseId}
-      AND EXISTS (SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = pre.id)
-      AND (
-        EXISTS (SELECT 1 FROM public.learning_enrollments pe WHERE pe.course_id = pre.id AND pe.learner_user_id = ${learnerId}::uuid)
-        OR EXISTS (
-          SELECT 1 FROM public.learning_enrollments ce
-          JOIN public.learning_classrooms ccl ON ccl.id = ce.classroom_id
-          JOIN public.learning_course_offerings po ON po.course_id = pre.id AND po.organization_id = ccl.organization_id AND po.status = 'active'
-          WHERE ce.course_id = owner_course.id AND ce.learner_user_id = ${learnerId}::uuid AND ce.status = 'active')
-      )
       AND EXISTS (
-        SELECT 1 FROM public.learning_lessons pl
-        WHERE pl.course_id = pre.id AND NOT EXISTS (
-          SELECT 1 FROM public.learning_lesson_progress pp
-          WHERE pp.lesson_id = pl.id AND pp.learner_user_id = ${learnerId}::uuid AND pp.status = 'completed'))
+        SELECT 1 FROM public.learning_courses delivered
+        WHERE COALESCE(delivered.version_root_id, delivered.id) = COALESCE(pre.version_root_id, pre.id)
+          AND delivered.status = 'published' AND delivered.id <> owner_course.id
+          AND EXISTS (SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = delivered.id)
+          AND (
+            EXISTS (SELECT 1 FROM public.learning_enrollments pe WHERE pe.course_id = delivered.id AND pe.learner_user_id = ${learnerId}::uuid)
+            OR EXISTS (
+              SELECT 1 FROM public.learning_enrollments ce
+              JOIN public.learning_classrooms ccl ON ccl.id = ce.classroom_id
+              JOIN public.learning_course_offerings po ON po.course_id = delivered.id AND po.organization_id = ccl.organization_id AND po.status = 'active'
+              WHERE ce.course_id = owner_course.id AND ce.learner_user_id = ${learnerId}::uuid AND ce.status = 'active'
+            )
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.learning_courses completed
+        WHERE COALESCE(completed.version_root_id, completed.id) = COALESCE(pre.version_root_id, pre.id)
+          AND completed.status = 'published' AND completed.id <> owner_course.id
+          AND EXISTS (SELECT 1 FROM public.learning_lessons pl WHERE pl.course_id = completed.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM public.learning_lessons pl
+            WHERE pl.course_id = completed.id AND NOT EXISTS (
+              SELECT 1 FROM public.learning_lesson_progress pp
+              WHERE pp.lesson_id = pl.id AND pp.learner_user_id = ${learnerId}::uuid AND pp.status = 'completed'
+            )
+          )
+      )
   ), '[]'::jsonb)`;
   const exemptions: Prisma.Sql[] = [];
   if (policy.mode === "from") {

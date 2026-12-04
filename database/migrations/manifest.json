@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "0304cd3c53c62b795abd6ea9afaeb760b89b292c",
+  "sourceCommit": "7a36c5b7efd71171a3eb9aaf67d7451973e2a833",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -122,6 +122,18 @@
       "path": "database/migrations/20261204_x_revoke_exposed_privileges.sql",
       "sha256": "d8cf2fe5d3b7e089852a6e4fe293d93c1cc460cf3552246febd86d662488f867",
       "order": 20
+    },
+    {
+      "version": "20261205_y_course_versions",
+      "path": "database/migrations/20261205_y_course_versions.sql",
+      "sha256": "d96b074d379781bba8838503b4a4d7b883ae690b247656cac3ef8c6e928d5817",
+      "order": 21
+    },
+    {
+      "version": "20261205_z_course_description_edits",
+      "path": "database/migrations/20261205_z_course_description_edits.sql",
+      "sha256": "a941e365e82ab31223cc44df6781b724761352fbf281ac216106d1ea7f0f0813",
+      "order": 22
     }
   ]
 }

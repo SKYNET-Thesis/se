@@ -32,7 +32,7 @@ export const offeringAssignmentNote = (offering: OfferingState): { text: string;
   if (isOfferingEnded(offering)) return { text: 'Ended: no new classrooms. Existing classrooms and learning records are kept.', blocked: false };
   if (offering.status === 'draft') return { text: 'Activate before assigning a classroom', blocked: false };
   if (offering.status !== 'active') return null;
-  if (offering.courseReady === false) return { text: "Course not ready: new classrooms can't use this offering until every module has a published lesson with an activity. Existing classrooms and learning records are kept.", blocked: false };
+  if (offering.courseReady === false) return { text: "Course not ready: new classrooms can't use this offering because its course version has a module without a published lesson and activity. Offered versions are locked, so publish a complete new version and offer that one. Existing classrooms and learning records are kept.", blocked: false };
   return offering.courseReady === true ? { text: 'Ready for classroom assignment', blocked: false } : null;
 };
 
@@ -51,6 +51,6 @@ export const offeringOptionLabel = (offering: OfferingOption) => {
 export const activationBlocker = (offering: OfferingState): string | null => {
   if (offering.status !== 'draft') return null;
   if (isOfferingEnded(offering)) return 'The end date has passed. Change the end date to activate.';
-  if (offering.courseReady === false) return "The course content isn't ready to deliver. Publish a lesson with an activity in every module (Course Builder) to activate.";
+  if (offering.courseReady === false) return "The course content isn't ready to deliver. Offered course versions are locked, so publish a new version with a lesson and activity in every module (Course Builder) and offer that version.";
   return null;
 };

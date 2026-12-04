@@ -21,6 +21,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    if (exception instanceof Error && exception.message.includes("COURSE_VERSION_LOCKED")) {
+      response.status(409).json({
+        statusCode: 409,
+        code: "COURSE_VERSION_LOCKED",
+        message: "This course version is locked for delivery. Create a new version to make changes.",
+      });
+      return;
+    }
+
     this.logger.error(`Unhandled exception while processing ${request.path}`, exception);
     response.status(500).json({
       statusCode: 500,

@@ -93,6 +93,11 @@ fingerprint comparison, `--verify-only`, all database safety tests (none may be 
 backend build, the PostgreSQL integration suites (none may be skipped) and the full backend suite. It never
 touches Supabase or Production and is not a release gate. To reproduce its result locally, follow the steps above.
 
+## Course versions
+
+The course-versioning migrations (`20261205_y_course_versions`, `20261205_z_course_description_edits`) are part of the release manifest and ship as scope `Y`; a bootstrap applies them automatically.
+
+
 ## Maintainers: registering a new release migration
 
 1. Add the SQL file under `migrations/` (never edit released files) and commit it.

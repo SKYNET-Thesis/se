@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { createClassroom, createDb, describeDb, type Db } from '../learning/db-test-support';
+import { createClassroom, createDb, createStudent, createWorld, describeDb, enrollmentRows, joinClassroom, type Db } from '../learning/db-test-support';
+import { EnrollmentDeliveryService } from '../learning/enrollment-delivery.service';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { EducationAdminService } from './education-admin.service';
 import { SchoolAdminQueryService } from './school-admin-query.service';
@@ -82,5 +83,34 @@ describeDb('course offerings (PostgreSQL)', () => {
     await expect(service.updateCourseOffering(manager(a.id), a.id, ok.id, { endAt: '2026-08-15T00:00:00Z' })).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.updateCourseOffering(manager(a.id), a.id, ok.id, { enrollmentCloseAt: '2026-07-01T00:00:00Z' })).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.updateCourseOffering(manager(a.id), a.id, ok.id, { endAt: '2027-03-01T00:00:00Z' })).resolves.toMatchObject({ id: ok.id });
+  });
+
+  it('pauses one offering and restores its existing enrollments when activated again', async () => {
+    const x = await createWorld(db, { deliverable: false });
+    const student = await createStudent(db, x);
+    const otherOffering = await db.learning_course_offerings.create({
+      data: { organization_id: x.org.id, course_id: x.course.id, code: 'SECOND', status: 'active' },
+    });
+    const otherRoom = await createClassroom(db, x.org.id, otherOffering.id, 'SECOND');
+    const enrollments = new EnrollmentDeliveryService(db as never);
+    const adminService = new EducationAdminService(db as never, new LearningScopeService(db as never), {} as never, {} as never, enrollments);
+    for (const room of [x.room, otherRoom]) {
+      await joinClassroom(db, student, room.id);
+      await enrollments.synchronizeClassroom(room.id);
+    }
+
+    await adminService.deactivateCourseOffering(manager(x.org.id), x.org.id, x.offering.id);
+    const paused = await enrollmentRows(db, x.course.id, student.user.id);
+    const revoked = paused.find(row => row.classroom_id === x.room.id)!;
+    expect(revoked.status).toBe('revoked');
+    expect(paused.find(row => row.classroom_id === otherRoom.id)?.status).toBe('active');
+    expect(await db.learning_classroom_members.count({ where: { classroom_id: x.room.id, status: 'active' } })).toBe(1);
+    await expect(adminService.createClassroom(manager(x.org.id), x.org.id, { offeringId: x.offering.id, name: 'New', code: 'NEW' }))
+      .rejects.toBeInstanceOf(NotFoundException);
+
+    await adminService.activateCourseOffering(manager(x.org.id), x.org.id, x.offering.id);
+    const restored = await enrollmentRows(db, x.course.id, student.user.id);
+    expect(restored).toHaveLength(2);
+    expect(restored.find(row => row.classroom_id === x.room.id)).toMatchObject({ id: revoked.id, status: 'active' });
   });
 });

@@ -820,6 +820,7 @@ model learning_assignment_attempts {
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model learning_assignments {
   id                                    String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  classroom_authored                    Boolean                                 @default(false)
   lesson_id                             String                                  @db.Uuid
   challenge_id                          String?                                 @db.Uuid
   title                                 String
@@ -1075,6 +1076,11 @@ model learning_course_offerings {
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model learning_courses {
   id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_root_id           String?                     @db.Uuid
+  version_number            Int                         @default(1)
+  curriculum_locked         Boolean                     @default(false)
+  version_root              learning_courses?           @relation("course_versions", fields: [version_root_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  versions                  learning_courses[]          @relation("course_versions")
   level_id                  String?                     @db.Uuid
   organization_id           String?                     @db.Uuid
   tags                      String[]                    @default([])
@@ -1095,11 +1101,15 @@ model learning_courses {
   learning_media_assets     learning_media_assets[]
 
   @@index([level_id], map: "idx_learning_courses_level")
+  @@unique([version_root_id, version_number], map: "learning_courses_version_key")
 }
 
 /// This model contains row level security and requires additional setup for migrations.
 model learning_media_assets {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_asset_id  String?          @db.Uuid
+  source_asset     learning_media_assets? @relation("version_media", fields: [source_asset_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  version_entries  learning_media_assets[] @relation("version_media")
   course_id        String           @db.Uuid
   object_key       String           @unique
   original_filename String
@@ -1460,7 +1470,7 @@ model learning_questions {
   versions         learning_question_versions[]
   assignments      learning_assignment_question_versions[]
 
-  @@unique([organization_id, code])
+  @@unique([course_id, code], map: "learning_questions_course_id_code_key")
   @@index([course_id, lesson_id])
   @@index([organization_id, lesson_id])
 }

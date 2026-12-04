@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.sql_migration_runner import (
     MigrationRunner,
@@ -18,6 +19,22 @@ LEDGER = {
     "primary_key": "PRIMARY KEY (version)",
     "rows": [],
 }
+
+
+class WindowsRunnerTests(unittest.TestCase):
+    def test_local_password_is_passed_to_psql_without_a_passfile(self):
+        root = Path.cwd()
+        runner = MigrationRunner(root, root / "database/migrations/manifest.json", env={})
+        result = subprocess.CompletedProcess(["psql"], 0, stdout="1\n", stderr="")
+        with patch.object(os, "name", "nt"), patch.object(subprocess, "run", return_value=result) as run:
+            output = runner._psql(("127.0.0.1", 55497, "vista_test_local", "vista_test", "test-password", {}), "SELECT 1")
+
+        args, = run.call_args.args
+        child_env = run.call_args.kwargs["env"]
+        self.assertEqual(output, "1")
+        self.assertEqual(child_env["PGPASSWORD"], "test-password")
+        self.assertNotIn("PGPASSFILE", child_env)
+        self.assertNotIn("test-password", args)
 
 
 class RunnerFixture(unittest.TestCase):

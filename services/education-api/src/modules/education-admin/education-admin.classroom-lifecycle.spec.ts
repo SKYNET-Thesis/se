@@ -17,13 +17,12 @@ const instructor = actor(ORG_A, ["education.classroom.read"]);
 
 describe("EducationAdminService classroom lifecycle", () => {
   const tx = {
-    $queryRaw: jest.fn(),   // F04 course readiness read
+    $queryRaw: jest.fn(),   // offering lock and F04 course readiness read
     learning_classrooms: { update: jest.fn() },
     learning_classroom_members: { update: jest.fn(), findFirst: jest.fn() },
-    learning_course_offerings: { findFirst: jest.fn() },
   };
   const findMember = tx.learning_classroom_members.findFirst;
-  const findOffering = tx.learning_course_offerings.findFirst;
+  const findOffering = tx.$queryRaw;
   const lockClassroomIn = jest.fn();
   const releaseIn = jest.fn();
   const synchronizeIfDeliverableIn = jest.fn();
@@ -31,11 +30,16 @@ describe("EducationAdminService classroom lifecycle", () => {
   const service = new EducationAdminService({ $transaction: transaction } as never, { isSystemAdministrator: jest.fn().mockReturnValue(false) } as never, {} as never, {} as never, { lockClassroomIn, releaseIn, synchronizeIfDeliverableIn } as never);
   const locked = (status = "active", offeringId = OFFERING, organizationId = ORG_A) => lockClassroomIn.mockResolvedValue({ id: ROOM, organization_id: organizationId, offering_id: offeringId, status });
 
+  const ready = [{ id: "module-1", publishedActivities: 1, legacyCourse: false }];
+  const targetOffering = (row: Record<string, unknown> = { id: OFFERING, end_at: null }, lessons: unknown[] = ready) =>
+    findOffering.mockImplementation(async (sql: TemplateStringsArray) => (sql.join(" ").includes("publishedActivities") ? lessons : [row]));
+
   beforeEach(() => {
     [tx.learning_classrooms.update, tx.learning_classroom_members.update, findMember, findOffering, lockClassroomIn, releaseIn, synchronizeIfDeliverableIn, transaction].forEach((mock) => mock.mockClear());
     [findMember, findOffering, lockClassroomIn].forEach((mock) => mock.mockReset());
     locked();
-    tx.$queryRaw.mockReset().mockResolvedValue([{ id: "module-1", publishedActivities: 1, legacyCourse: false }]);
+    // The offering lock returns the offering row; the F04 readiness read returns the course modules (one deliverable here).
+    targetOffering();
     releaseIn.mockResolvedValue([]);
     synchronizeIfDeliverableIn.mockResolvedValue([]);
   });
@@ -127,11 +131,12 @@ describe("EducationAdminService classroom lifecycle", () => {
 
   describe("change offering", () => {
     it("rejects an offering that is inactive, draft-course based, or whose course belongs to another school (global and the own school's published courses are allowed)", async () => {
-      findOffering.mockResolvedValue(null);
+      findOffering.mockResolvedValue([]);
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).rejects.toBeInstanceOf(NotFoundException);
-      const where = findOffering.mock.calls[0][0].where;
-      expect(where).toMatchObject({ id: NEW_OFFERING, organization_id: ORG_A, status: "active" });
-      expect(where.learning_courses).toEqual({ is: { status: "published", OR: [{ organization_id: null }, { organization_id: ORG_A }] } });
+      const [sql, ...params] = findOffering.mock.calls[0];
+      expect(params).toEqual([NEW_OFFERING, ORG_A]);
+      expect(sql.join(" ")).toContain("o.status='active'");
+      expect(sql.join(" ")).toContain("c.status='published' AND (c.organization_id IS NULL OR c.organization_id=o.organization_id)");
       expect(tx.learning_classrooms.update).not.toHaveBeenCalled();
       expect(releaseIn).not.toHaveBeenCalled();
     });
@@ -139,54 +144,52 @@ describe("EducationAdminService classroom lifecycle", () => {
     it("rejects changing the offering of an archived classroom", async () => {
       locked("archived");
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).rejects.toBeInstanceOf(ConflictException);
-      expect(findOffering).not.toHaveBeenCalled();
+      expect(tx.learning_classrooms.update).not.toHaveBeenCalled();
     });
 
     it("moves the classroom, releases access from the previous offering, then enrolls for the new one in one transaction", async () => {
-      findOffering.mockResolvedValue({ id: NEW_OFFERING });
       const order: string[] = [];
+      findOffering.mockImplementationOnce(async () => { order.push("offering lock"); return [{ id: NEW_OFFERING }]; });
       lockClassroomIn.mockImplementation(async () => { order.push("lock"); return { id: ROOM, organization_id: ORG_A, offering_id: OFFERING, status: "active" }; });
       tx.learning_classrooms.update.mockImplementation(async () => { order.push("update"); });
       releaseIn.mockImplementation(async () => { order.push("release"); return []; });
       synchronizeIfDeliverableIn.mockImplementation(async () => { order.push("sync"); return []; });
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).resolves.toMatchObject({ id: ROOM, offeringId: NEW_OFFERING });
-      expect(order).toEqual(["lock", "update", "release", "sync"]);
+      expect(order).toEqual(["offering lock", "lock", "update", "release", "sync"]);
       expect(transaction).toHaveBeenCalledTimes(1);
     });
 
     it("refuses an ended offering as a new target before changing anything (F01)", async () => {
-      findOffering.mockResolvedValue({ id: NEW_OFFERING, end_at: new Date("2020-01-31T00:00:00.000Z") });
+      targetOffering({ id: NEW_OFFERING, end_at: new Date("2020-01-31T00:00:00.000Z") });
       const refusal = service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING);
       await expect(refusal).rejects.toBeInstanceOf(ConflictException);
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).rejects.toThrow(/ended on 2020-01-31/);
-      expect(findOffering.mock.calls[0][0].select).toMatchObject({ end_at: true });
+      expect(findOffering.mock.calls[0][0].join(" ")).toContain("o.end_at");
       expect(tx.learning_classrooms.update).not.toHaveBeenCalled();
       expect(releaseIn).not.toHaveBeenCalled();
       expect(synchronizeIfDeliverableIn).not.toHaveBeenCalled();
     });
 
     it("still moves a classroom to an offering whose end date has not passed (F01)", async () => {
-      findOffering.mockResolvedValue({ id: NEW_OFFERING, end_at: new Date("2099-12-31T00:00:00.000Z") });
+      targetOffering({ id: NEW_OFFERING, end_at: new Date("2099-12-31T00:00:00.000Z") });
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).resolves.toMatchObject({ offeringId: NEW_OFFERING });
       expect(tx.learning_classrooms.update).toHaveBeenCalledTimes(1);
     });
 
     it("refuses a target offering whose course content is not deliverable, before changing anything (F04)", async () => {
-      findOffering.mockResolvedValue({ id: NEW_OFFERING, course_id: "course-2", end_at: null });
-      tx.$queryRaw.mockResolvedValue([]);
+      targetOffering({ id: NEW_OFFERING, course_id: "course-2", end_at: null }, []);
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, NEW_OFFERING)).rejects.toThrow(/no modules yet/);
       expect(tx.learning_classrooms.update).not.toHaveBeenCalled();
       expect(releaseIn).not.toHaveBeenCalled();
     });
 
     it("keeps re-saving the classroom's own (ended) offering as before: no release and no new refusal (F01)", async () => {
-      findOffering.mockResolvedValue({ id: OFFERING, end_at: new Date("2020-01-31T00:00:00.000Z") });
+      targetOffering({ id: OFFERING, end_at: new Date("2020-01-31T00:00:00.000Z") });
       await expect(service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, OFFERING)).resolves.toMatchObject({ offeringId: OFFERING });
       expect(releaseIn).not.toHaveBeenCalled();
     });
 
     it("does not release anyone when the offering is unchanged (idempotent)", async () => {
-      findOffering.mockResolvedValue({ id: OFFERING });
       await service.changeClassroomOffering(schoolAdmin as never, ORG_A, ROOM, OFFERING);
       expect(tx.learning_classrooms.update).not.toHaveBeenCalled();
       expect(releaseIn).not.toHaveBeenCalled();
