@@ -683,7 +683,9 @@ describe('LearningService global catalog lifecycle', () => {
       { learning_courses: { findUnique: findFirst }, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
       { isSystemAdministrator: jest.fn().mockReturnValue(true), authoringOrganizationIds: jest.fn().mockReturnValue([]), canAuthorOrganization: jest.fn().mockReturnValue(true) } as never,
     );
-    await expect(service.archiveCourse(systemAdmin as never, 'course-1')).rejects.toThrow(/prerequisite of "SO-101 Intermediate"/);
+    await expect(service.archiveCourse(systemAdmin as never, 'course-1')).rejects.toMatchObject({
+      response: { code: 'COURSE_ARCHIVE_PREREQUISITE', message: expect.stringContaining('prerequisite of "SO-101 Intermediate"') },
+    });
     expect(update).not.toHaveBeenCalled();
   });
 

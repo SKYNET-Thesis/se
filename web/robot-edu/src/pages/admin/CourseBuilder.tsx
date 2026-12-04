@@ -1,4 +1,5 @@
 import { CourseOfferingsPanel } from '../../components/authoring/CourseOfferingsPanel';
+import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
 import { CourseAcademicFields, sameAcademic, type AcademicValue } from '../../components/academic/CourseAcademicFields';
 import { isAcademicLevel } from '../../components/academic/LevelBadge';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -184,15 +185,6 @@ export function CourseBuilder() {
       onAuthoringError(e);
       setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') });
     },
-  });
-  const archive = useMutation({
-    mutationFn: () => catalogApi.archiveGlobalCourse(courseId, token),
-    onSuccess: async (updated) => {
-      qc.setQueryData(courseDetailKey(updated.id), updated);
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
-      setBanner({ tone: 'ok', text: 'Course archived.' });
-    },
-    onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not archive the course.') }),
   });
   const newVersion = useMutation({
     mutationFn: (_tab: CourseBuilderTab) => catalogApi.createCourseVersion(courseId, token),
@@ -524,7 +516,7 @@ export function CourseBuilder() {
                   <div className="rounded-lg border border-danger/30 p-4">
                     <h4 className="text-sm font-semibold text-danger">Archive course</h4>
                     <p className="mt-1 text-xs text-ink-muted">Archived courses are frozen against curriculum changes and leave the catalog.</p>
-                    <Button className="mt-3" size="sm" variant="danger" disabled={isArchived || archive.isPending} loading={archive.isPending} onClick={() => setArchiveOpen(true)}>
+                    <Button className="mt-3" size="sm" variant="danger" disabled={isArchived} onClick={() => setArchiveOpen(true)}>
                       {isArchived ? 'Course is archived' : 'Archive course'}
                     </Button>
                   </div>
@@ -547,13 +539,19 @@ export function CourseBuilder() {
         onCancel={() => setConfirmVersion(false)}
         onConfirm={() => { setConfirmVersion(false); newVersion.mutate(tab); }}
       />
-      <ConfirmDialog
-        open={archiveOpen}
-        title="Archive this course?"
-        description="Archived courses are frozen against curriculum changes and removed from the catalog."
-        confirmLabel="Archive course"
-        onCancel={() => setArchiveOpen(false)}
-        onConfirm={() => { setArchiveOpen(false); archive.mutate(); }}
+      <ArchiveCourseDialog
+        course={archiveOpen ? course ?? null : null}
+        token={token}
+        onClose={() => setArchiveOpen(false)}
+        onArchived={async (updated) => {
+          qc.setQueryData(courseDetailKey(updated.id), updated);
+          await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+          setBanner({ tone: 'ok', text: 'Course archived.' });
+        }}
+        onOpenAssessment={(id) => {
+          void qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+          requestLeave(`${COURSES_HOME}/${id}?tab=curriculum`);
+        }}
       />
       <ConfirmDialog
         open={pendingLeave !== null}

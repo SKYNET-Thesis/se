@@ -23,6 +23,7 @@ import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
+import { prerequisiteAssessmentMissingForSchool } from "../learning/course-prerequisites";
 import { assertCourseVersionWritable, courseContentProblem } from "../learning/course-lifecycle";
 
 @Injectable()
@@ -193,6 +194,9 @@ export class EducationAdminService {
         if (!version || version.status !== 'published' || (version.organization_id !== null && version.organization_id !== organizationId)) {
           throw new NotFoundException('Published course was not found.');
         }
+        if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+          throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+        }
         const [course] = await tx.$queryRaw<Array<{ id: string; title: string }>>`
           SELECT c.id, c.title FROM public.learning_courses c WHERE c.id=${version.id}::uuid AND ${noNewerCourseRelease}`;
         if (!course) throw new ConflictException({
@@ -280,6 +284,9 @@ export class EducationAdminService {
       // refusal leaves the offering and every enrollment untouched.
       assertOfferingNotEnded(offering.end_at, "Change its end date before activating it.");
       await this.assertCourseDeliverable(tx, offering.course_id, "activate the offering");
+      if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+        throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+      }
       const activated = await tx.learning_course_offerings.update({
         where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },

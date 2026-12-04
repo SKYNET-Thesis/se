@@ -1,6 +1,6 @@
 import { evaluationReadinessIssue } from './assignment-evaluation';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { prerequisiteCompletions, prerequisiteProblems, publishedDependents } from './course-prerequisites';
+import { lockCoursePrerequisites, prerequisiteCompletions, prerequisiteProblems, publishedDependents, publishedReplacementAssessmentSql, replacementAssessmentReady } from './course-prerequisites';
 import { assertLevel, LEVEL_LABELS, MAX_PREREQUISITES, normalizeTags, SUGGESTED_TAGS, type AcademicLevel } from './course-academic';
 import { PrismaService } from "../../common/database/prisma.service";
 import { Prisma } from "@prisma/client";
@@ -144,6 +144,7 @@ export class LearningService {
         throw new NotFoundException('Course was not found.');
       }
       if (requested.status !== 'published') throw new ConflictException('Start a new version from a published course.');
+      if (requested.assessment_source_id) throw new ConflictException('A replacement assessment must keep its published quiz version.');
       const rootId = requested.version_root_id ?? requested.id;
       const latest = await tx.learning_courses.findFirstOrThrow({
         where: { OR: [{ id: rootId }, { version_root_id: rootId }] },
@@ -182,10 +183,17 @@ export class LearningService {
       const contentProblem = await courseContentProblem(tx, courseId);
       if (contentProblem) throw new ConflictException(`This course cannot be published yet. ${contentProblem}`);
       const own = await tx.$queryRaw<Array<{ prerequisite_course_ids: string[] }>>`SELECT prerequisite_course_ids FROM public.learning_courses WHERE id=${courseId}::uuid`;
-      const prerequisiteIssues = await prerequisiteProblems(tx, own[0]?.prerequisite_course_ids ?? [], course.organization_id, true);
+      if (course.assessment_source_id) {
+        if (own[0]?.prerequisite_course_ids.length) throw new ConflictException('A replacement assessment must be available without course prerequisites.');
+        const assessments = await tx.$queryRaw<Array<{ id: string }>>(publishedReplacementAssessmentSql(Prisma.sql`${course.assessment_source_id}::uuid`, true));
+        if (!assessments.some((assessment) => assessment.id === courseId)) throw new ConflictException('Publish the replacement quiz activity and its questions before publishing the course.');
+      }
+      const prerequisiteIds = own[0]?.prerequisite_course_ids ?? [];
+      if (prerequisiteIds.length) await lockCoursePrerequisites(tx, courseId);
+      const prerequisiteIssues = await prerequisiteProblems(tx, prerequisiteIds, course.organization_id, true);
       if (prerequisiteIssues.length) throw new ConflictException(`This course cannot be published yet: ${prerequisiteIssues.join(' ')}`);
       const published = await tx.learning_courses.update({ where: { id: courseId }, data: {
-        status: 'published', ...(course.version_root_id || course.has_offering ? { curriculum_locked: true } : {}),
+        status: 'published', ...(course.version_root_id || course.has_offering || course.assessment_source_id ? { curriculum_locked: true } : {}),
       } });
       if (!this.enrollmentDelivery) throw new ConflictException('Enrollment synchronization is not configured.');
       const enrollmentSync = await this.enrollmentDelivery.synchronizeCourseIn(tx, courseId);
@@ -204,16 +212,64 @@ export class LearningService {
   async archiveCourse(user: AuthenticatedUser, courseId: string) {
     await this.authorCourse(user, courseId);
     return this.prisma.$transaction(async (tx) => {
-      await lockCourseVersion(tx, courseId);
+      const version = await lockCourseVersion(tx, courseId);
       const evidence = await deliveryEvidence(tx, courseId);
       if (evidence.activeEnrollments > 0 || evidence.activeOfferings > 0 || evidence.activeClassrooms > 0) {
         throw new ConflictException(
           'This course still has active delivery. Archive classrooms and deactivate offerings before archiving it.',
         );
       }
+      if (version?.assessment_source_id && (await publishedDependents(tx, version.assessment_source_id)).length) {
+        throw new ConflictException('Published courses still rely on this replacement assessment. Update their prerequisites before archiving it.');
+      }
       const dependents = await publishedDependents(tx, courseId);
-      if (dependents.length) throw new ConflictException(`This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Remove it from their prerequisites first.`);
-      return tx.learning_courses.update({ where: { id: courseId }, data: { status: 'archived' } });
+      if (dependents.length && !(await replacementAssessmentReady(tx, courseId))) throw new ConflictException({
+        code: 'COURSE_ARCHIVE_PREREQUISITE',
+        message: `This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Remove the prerequisite or publish and open the replacement assessment at the affected schools first.`,
+      });
+      return tx.learning_courses.update({ where: { id: courseId }, data: {
+        status: 'archived', ...(dependents.length ? { curriculum_locked: true } : {}),
+      } });
+    });
+  }
+
+  async preparePrerequisiteAssessment(user: AuthenticatedUser, courseId: string) {
+    const source = await this.authorCourse(user, courseId);
+    return this.prisma.$transaction(async (tx) => {
+      const version = await lockCourseVersion(tx, courseId);
+      if (!version || !this.scope.canAuthorOrganization(user, version.organization_id)) throw new NotFoundException('Course was not found.');
+      if (version.status !== 'published' || !(await publishedDependents(tx, courseId)).length) {
+        throw new ConflictException('This course has no published courses that need a replacement prerequisite.');
+      }
+      const [schema] = await tx.$queryRaw<Array<{ installed: boolean }>>`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_attribute WHERE attrelid = 'public.learning_courses'::regclass
+            AND attname = 'prerequisite_assessment_for' AND NOT attisdropped
+        ) AS installed`;
+      if (!schema?.installed) throw new ConflictException('Replacement assessments are unavailable until the database migration is applied.');
+
+      const [existing] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.learning_courses WHERE prerequisite_assessment_for = ${courseId}::uuid`;
+      if (existing) return existing;
+
+      const prefix = 'Replacement assessment: ';
+      const assessment = await tx.learning_courses.create({ data: {
+        title: prefix + source.title.slice(0, 200 - prefix.length), organization_id: version.organization_id,
+        created_by: user.vistaUserId, status: 'draft',
+      } });
+      const title = 'Prerequisite assessment';
+      const lesson = await tx.learning_lessons.create({ data: { course_id: assessment.id, title, ordinal: 1 } });
+      const section = await tx.learning_sections.create({ data: { lesson_id: lesson.id, title, ordinal: 1, status: 'draft' } });
+      const quiz = await tx.learning_assignments.create({ data: {
+        lesson_id: lesson.id, title, constraints: { kind: 'knowledge_check', passPercent: 80 },
+      } });
+      await tx.learning_activities.create({ data: {
+        section_id: section.id, title, ordinal: 1, type: 'knowledge_check', status: 'draft', required: true,
+        content_ref: { kind: 'assignment', id: quiz.id },
+      } });
+      await tx.$executeRaw`UPDATE public.learning_courses SET prerequisite_assessment_for = ${courseId}::uuid,
+        prerequisite_assessment_assignment_id = ${quiz.id}::uuid WHERE id = ${assessment.id}::uuid`;
+      return { id: assessment.id };
     });
   }
 
@@ -300,12 +356,14 @@ export class LearningService {
     const requirePublished = course?.status === 'published';
     const canAuthorGlobal = this.scope.canAuthorOrganization(user, null);
     return this.prisma.$queryRaw<Array<{ id: string; title: string; version_number: number }>>`
-      SELECT c.id, c.title, c.version_number FROM public.learning_courses c
-      WHERE c.id IS DISTINCT FROM ${courseId ?? null}::uuid AND c.status <> 'archived'
+      SELECT c.id, COALESCE(CASE WHEN c.status='archived' THEN assessment.title END, c.title) AS title, c.version_number
+      FROM public.learning_courses c
+      LEFT JOIN LATERAL (${publishedReplacementAssessmentSql(Prisma.sql`c.id`)}) assessment ON true
+      WHERE c.id IS DISTINCT FROM ${courseId ?? null}::uuid AND (c.status <> 'archived' OR assessment.id IS NOT NULL)
         AND (c.organization_id = ${organizationId}::uuid
-          OR (c.organization_id IS NULL AND (c.status='published' OR ${canAuthorGlobal})))
+          OR (c.organization_id IS NULL AND (c.status='published' OR assessment.id IS NOT NULL OR ${canAuthorGlobal})))
         AND (${noNewerCourseRelease} OR c.id = ANY(${course?.prerequisite_course_ids ?? []}::uuid[]))
-        AND (NOT ${requirePublished} OR (c.status='published' AND EXISTS (
+        AND (NOT ${requirePublished} OR assessment.id IS NOT NULL OR (c.status='published' AND EXISTS (
           SELECT 1 FROM public.learning_lessons l WHERE l.course_id=c.id
         )))
       ORDER BY c.title, c.version_number DESC, c.id`;
@@ -390,8 +448,8 @@ export class LearningService {
     const courses = rows.map((row) => {
       const total = Number(row.totalLessons); const completed = Number(row.completedLessons);
       const unmet = prerequisites.filter((item) => item.courseId === row.id && !item.completed)
-        .map(({ id, title, versionRootId }) => ({
-          id, title, enrolled: rows.some((item) => item.id !== row.id && (item.version_root_id ?? item.id) === versionRootId),
+        .map(({ id, title, versionRootId, assessmentCourseId }) => ({
+          id, title, enrolled: rows.some((item) => item.id !== row.id && (item.id === assessmentCourseId || (item.version_root_id ?? item.id) === versionRootId)),
         }));
       const complete = total > 0 && completed >= total;
       const state = complete ? 'completed' : unmet.length ? 'locked' : completed > 0 ? 'in_progress' : 'available';

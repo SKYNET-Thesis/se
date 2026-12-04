@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AdminCourses } from './AdminCourses';
+import { ApiError } from '../../lib/api';
 
 function LocationProbe() {
   const location = useLocation();
@@ -17,6 +18,7 @@ const api = vi.hoisted(() => ({
   updateGlobalCourse: vi.fn(),
   publishGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
+  preparePrerequisiteAssessment: vi.fn(),
   lessons: vi.fn(),
   sections: vi.fn(),
 }));
@@ -32,6 +34,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
       updateGlobalCourse: api.updateGlobalCourse,
       publishGlobalCourse: api.publishGlobalCourse,
       archiveGlobalCourse: api.archiveGlobalCourse,
+      preparePrerequisiteAssessment: api.preparePrerequisiteAssessment,
       lessons: api.lessons,
     },
     curriculumApi: {
@@ -183,6 +186,20 @@ describe('AdminCourses', () => {
     await tick();
     expect(archiveDialog()?.querySelector('[role="alert"]')?.textContent).toBe(reason);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(dialogButton('Create replacement assessment')).toBeUndefined();
+  });
+
+  it('opens the replacement quiz authoring flow when a prerequisite blocks archival', async () => {
+    api.archiveGlobalCourse.mockRejectedValue(new ApiError(409, 'Another course requires this prerequisite.', 'COURSE_ARCHIVE_PREREQUISITE'));
+    api.preparePrerequisiteAssessment.mockResolvedValue({ id: 'replacement-1' });
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    await act(async () => { dialogButton('Archive course')?.click(); });
+    await tick();
+    expect(dialogButton('Create replacement assessment')).toBeDefined();
+    await act(async () => { dialogButton('Create replacement assessment')?.click(); });
+    await tick();
+    expect(api.preparePrerequisiteAssessment.mock.calls).toEqual([['course-2', 'test-admin-token']]);
+    expect(location()).toBe('/admin/courses/replacement-1?tab=curriculum');
   });
 
   it('Create Course navigates to the full-page Course Builder and never opens a modal', async () => {

@@ -13,11 +13,11 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { catalogApi, type ApiCourse } from '../../lib/api';
+import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
@@ -73,17 +73,6 @@ export function AdminCourses() {
       setNotice(publishNotice(updated));
     },
     onError: (e) => setError(message(e)),
-  });
-
-  const archive = useMutation({
-    mutationFn: (id: string) => catalogApi.archiveGlobalCourse(id, token),
-    onSuccess: async (updated) => {
-      setCourseToArchive(null);
-      await refresh();
-      setSelected(updated);
-      setError(null);
-      setNotice('Course archived successfully.');
-    },
   });
 
   const choose = (course: ApiCourse) => {
@@ -384,8 +373,8 @@ export function AdminCourses() {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => { archive.reset(); setCourseToArchive(course); }}
-                            disabled={course.status === 'archived' || archive.isPending}
+                            onClick={() => setCourseToArchive(course)}
+                            disabled={course.status === 'archived'}
                           >
                             Archive
                           </Button>
@@ -400,15 +389,17 @@ export function AdminCourses() {
         </div>
       )}
 
-      <ConfirmDialog
-        open={Boolean(courseToArchive)}
-        title="Archive this course?"
-        description={<>Archiving {courseToArchive?.title} removes it from the catalog and freezes curriculum changes.</>}
-        confirmLabel="Archive course"
-        loading={archive.isPending}
-        error={archive.error ? message(archive.error) : null}
-        onCancel={() => setCourseToArchive(null)}
-        onConfirm={() => { if (courseToArchive) archive.mutate(courseToArchive.id); }}
+      <ArchiveCourseDialog
+        course={courseToArchive}
+        token={token}
+        onClose={() => setCourseToArchive(null)}
+        onArchived={async (updated) => {
+          await refresh();
+          setSelected(updated);
+          setError(null);
+          setNotice('Course archived successfully.');
+        }}
+        onOpenAssessment={(id) => { void refresh(); openBuilder(id); }}
       />
 
       {selected && (

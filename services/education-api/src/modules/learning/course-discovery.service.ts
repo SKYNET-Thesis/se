@@ -76,8 +76,8 @@ export class CourseDiscoveryService {
     return rows.map((row) => {
       const prerequisites = completions.filter((item) => item.courseId === row.course_id)
         .map(({ id, title, completed }) => ({ id, title, completed }));
-      const unmet = prerequisites.filter((item) => !item.completed && reachable.some((entry) =>
-        entry.id === item.id && entry.version_id !== row.course_id && (entry.enrolled || entry.school_id === row.organization_id)));
+      const unmet = completions.filter((item) => item.courseId === row.course_id && !item.completed && (item.requiresAssessment || reachable.some((entry) =>
+        entry.id === item.id && entry.version_id !== row.course_id && (entry.enrolled || entry.school_id === row.organization_id))));
       const full = row.capacity !== null && Number(row.students) >= row.capacity;
       const reasons: string[] = []; const reasonCodes: string[] = [];
       const block = (code: string, message: string) => { reasons.push(message); reasonCodes.push(code); };
