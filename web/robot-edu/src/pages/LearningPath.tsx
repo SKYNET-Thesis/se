@@ -37,10 +37,12 @@ export function LearningPath() {
         <Link to={`/courses/${path.recommendedNext.id}`} className="mt-3 inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-semibold text-white">Open course</Link></section>}
       <ul className="mt-6 space-y-3" aria-label="Courses by level">{path.courses.map((course) => <li key={course.id} data-state={course.state} className="rounded-xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2"><LevelBadge level={isAcademicLevel(course.level) ? course.level : null} /><span className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted">
-          {course.state === 'completed' ? <CheckCircle2Icon className="h-3.5 w-3.5" /> : course.state === 'locked' ? <LockIcon className="h-3.5 w-3.5" /> : <PlayCircleIcon className="h-3.5 w-3.5" />}{STATE_LABEL[course.state]}</span></div>
+          {course.state === 'completed' ? <CheckCircle2Icon className="h-3.5 w-3.5" aria-hidden /> : course.state === 'locked' ? <LockIcon className="h-3.5 w-3.5" aria-hidden /> : course.totalLessons === 0 ? <CircleDotIcon className="h-3.5 w-3.5" aria-hidden /> : <PlayCircleIcon className="h-3.5 w-3.5" aria-hidden />}{course.totalLessons === 0 && course.state !== 'locked' ? 'No content yet' : STATE_LABEL[course.state]}</span></div>
         <h2 className="mt-2 text-lg font-semibold text-ink">{course.title}</h2>
         <TagChips tags={course.tags} />
-        <div className="mt-3"><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /><p className="mt-1 text-xs text-ink-subtle">{course.completedLessons} of {course.totalLessons} lessons · {course.progressPercent}%</p></div>
+        {course.totalLessons === 0
+          ? <p className="mt-3 text-xs text-ink-subtle">This course has no published modules.</p>
+          : <div className="mt-3"><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /><p className="mt-1 text-xs text-ink-subtle">{course.completedLessons} of {course.totalLessons} lessons · {course.progressPercent}%</p></div>}
         {course.lockedReason && <p className="mt-2 text-sm text-ink-muted" role="note">{course.lockedReason}</p>}
         <Link to={`/courses/${course.id}`} className="mt-3 inline-block text-sm font-medium text-accent-ink underline">{course.state === 'completed' ? 'Review course' : 'Open course'}</Link>
       </li>)}</ul></>}

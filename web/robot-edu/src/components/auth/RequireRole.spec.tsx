@@ -52,7 +52,7 @@ describe('RequireRole authorization boundary', () => {
     expect(container.textContent).toContain('Admin Courses Content');
   });
 
-  it('denies non-admin roles (student, teacher, school_admin) and redirects them to root', async () => {
+  it('denies non-admin roles (student, teacher, school_admin) and redirects them to the Access denied page (F17)', async () => {
     for (const unauthorizedRole of ['student', 'teacher', 'school_admin', 'teaching_assistant'] as Role[]) {
       currentRole = unauthorizedRole;
       await act(async () => {
@@ -67,14 +67,14 @@ describe('RequireRole authorization boundary', () => {
                   </RequireRole>
                 }
               />
-              <Route path="/" element={<div>Home Redirect</div>} />
+              <Route path="/access-denied" element={<div>Access denied page</div>} />
             </Routes>
           </MemoryRouter>,
         );
         await Promise.resolve();
       });
 
-      expect(container.textContent).toContain('Home Redirect');
+      expect(container.textContent).toContain('Access denied page');
       expect(container.textContent).not.toContain('Admin Courses Content');
     }
   });

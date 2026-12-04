@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { isIsolatedIntegrationDatabase } from './isolated-db-target';
 import { EducationAdminService } from '../education-admin/education-admin.service';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
+import { publishDeliverableLesson } from './db-test-support';
 
 // Same isolation guard as the other PostgreSQL suites: only the dedicated disposable loopback target.
 const requested = process.env.RUN_POSTGRES_INTEGRATION === '1';
@@ -33,6 +34,7 @@ describeDb('real PostgreSQL classroom enrollment lifecycle (extended)', () => {
     const role = await db.roles.create({ data: { code: `student-${suffix}`, name: 'Student', scope: 'organization' } });
     const course = await db.learning_courses.create({ data: { title: `Course ${suffix}`, status: options.courseStatus ?? 'published' } });
     const lesson = await db.learning_lessons.create({ data: { course_id: course.id, title: 'L1', ordinal: 1 } });
+    await publishDeliverableLesson(db as never, lesson.id);   // offerings of a course are only valid delivery targets when its content is deliverable (F04)
     const offering = await db.learning_course_offerings.create({ data: { course_id: course.id, organization_id: org.id, code: `o-${suffix}`, status: options.offeringStatus ?? 'active' } });
     const room = await classroom(org.id, offering.id, `a-${suffix}`);
     return { suffix, org, role, course, lesson, offering, room };
@@ -132,6 +134,7 @@ describeDb('real PostgreSQL classroom enrollment lifecycle (extended)', () => {
 
     const otherCourse = await db.learning_courses.create({ data: { title: `Other ${x.suffix}`, status: 'published' } });
     const otherLesson = await db.learning_lessons.create({ data: { course_id: otherCourse.id, title: 'O1', ordinal: 1 } });
+    await publishDeliverableLesson(db as never, otherLesson.id);
     const otherOffering = await db.learning_course_offerings.create({ data: { course_id: otherCourse.id, organization_id: x.org.id, code: `o3-${x.suffix}`, status: 'active' } });
     await admin.changeClassroomOffering(schoolAdmin(x.org.id), x.org.id, x.room.id, otherOffering.id);
     found = await rows(x.course.id, s.user.id);

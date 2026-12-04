@@ -5,6 +5,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatBytes } from './submissionState';
+import { AttachmentLoadError } from './AttachmentLoadError';
 
 /**
  * Instructor view of the ATTEMPT behind a submission: which attempt this is, its attachments, and the explicit
@@ -45,8 +46,9 @@ export function TeacherAttemptPanel({ item, submissionId, token, onReleased }: {
     {reopening && <div className="mt-3 space-y-2 rounded-md border border-line p-3"><label className="block text-sm font-medium text-ink">Reason for withdrawing the released grade<textarea className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label><p className="text-xs text-ink-muted">The student stops seeing this grade immediately. The withdrawn grade and your reason are kept in the audit log.</p><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => { setReopening(false); setReason(''); }}>Cancel</Button><Button size="sm" loading={reopen.isPending} disabled={reason.trim().length < 5} onClick={() => reopen.mutate()}>Withdraw release</Button></div></div>}
     <h3 className="mt-4 text-sm font-semibold text-ink">Student attachments</h3>
     {files.isLoading && <p className="mt-2 text-sm text-ink-muted">Loading attachments…</p>}
-    {!files.isLoading && (files.data ?? []).length === 0 && <p className="mt-2 text-sm text-ink-muted">No files were attached to this attempt.</p>}
-    <ul className="mt-2 divide-y divide-line border-y border-line">{(files.data ?? []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" onClick={() => void open(file.id)}>Download</Button></li>)}</ul>
+    {files.error && <AttachmentLoadError error={files.error} onRetry={() => void files.refetch()} />}
+    {files.isSuccess && files.data.length === 0 && <p className="mt-2 text-sm text-ink-muted">No files were attached to this attempt.</p>}
+    <ul className="mt-2 divide-y divide-line border-y border-line">{(files.isSuccess ? files.data : []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" onClick={() => void open(file.id)}>Download</Button></li>)}</ul>
     {message && <p role="status" className="mt-3 text-sm text-ink-muted">{message}</p>}
     <ConfirmDialog open={confirming} tone="primary" title="Release grade and feedback?" description="The student will be able to see the rubric scores, overall feedback and comments for this attempt." confirmLabel="Release" onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); release.mutate(); }} />
   </section>;

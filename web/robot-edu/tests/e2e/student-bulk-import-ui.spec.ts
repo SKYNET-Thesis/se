@@ -76,8 +76,8 @@ test('System Admin imports an XLSX: preview validates every row (invalid, duplic
   await page.screenshot({ path: `${process.env.SA_SHOTS ?? '/tmp'}/bulk-import-preview.png`, fullPage: true });
   expect(await page.getByRole('heading', { name: 'One-time temporary credentials' }).count()).toBe(0);   // preview created nothing
   await expect(review.getByRole('button', { name: 'Confirm import' })).toBeDisabled();            // a file with problems cannot be confirmed as a whole
-  page.once('dialog', (native) => { expect(native.message()).toMatch(/Import only the 2 ready/); void native.accept(); });   // partial import needs an explicit confirmation
   await review.getByRole('button', { name: /Import 2 ready only/ }).click();
+  await page.getByRole('dialog', { name: /^Import only the 2 ready/ }).getByRole('button', { name: /Import 2 ready only/ }).click();   // partial import needs an explicit in-app confirmation
   await expect(review.getByRole('heading', { name: 'One-time temporary credentials' })).toBeVisible({ timeout: 30_000 });
   for (const code of [codes[0], codes[1]]) {
     const line = (await review.locator('p.font-mono', { hasText: code }).first().innerText()).split('·').map((part) => part.trim());

@@ -28,4 +28,18 @@ describe('ClassroomDirectory', () => {
     expect(onStatus).not.toHaveBeenCalled();
     expect(onPage).not.toHaveBeenCalled();
   });
+
+  it('shows the course and, when it differs, the offering of each classroom (F04)', () => {
+    const container = document.createElement('div'); root = createRoot(container);
+    const rows: ApiSchoolClassroom[] = [
+      { ...classrooms[0], id: 'room-2', name: 'Beta', course_title: 'Robotics 101', offering_title: 'Fall section' },
+      { ...classrooms[0], id: 'room-3', name: 'Gamma', course_title: 'Drones', offering_title: 'Drones' },
+    ];
+    act(() => root?.render(<MemoryRouter><ClassroomDirectory classrooms={rows} search="" status="all" page={1} pageCount={1} total={2} onSearch={vi.fn()} onStatus={vi.fn()} onPage={vi.fn()} /></MemoryRouter>));
+    const cards = Array.from(container.querySelectorAll('article'));
+    expect(cards[0].textContent).toContain('Course Robotics 101');
+    expect(cards[0].textContent).toContain('Offering Fall section');
+    expect(cards[1].textContent).toContain('Course Drones');
+    expect(cards[1].textContent).not.toContain('Offering');
+  });
 });

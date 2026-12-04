@@ -25,6 +25,30 @@ describe("SymbolicEvaluationService", () => {
     const persistedSnapshot = (tx.$queryRaw.mock.calls[1] as unknown[]).find((value) => typeof value === "string" && value.includes("\"evidence\"")) as string;
     expect(JSON.parse(persistedSnapshot).evidence.versionNumber).toBe(3);
   });
+  it("gives the evaluation transaction the same explicit limits as the final submit", async () => {
+    transaction.mockImplementation(async (work) => work({ $queryRaw: jest.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([{ id: "attempt-1" }]) }));
+    await service.evaluateOwnExperiment(user, "experiment-1");
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), { maxWait: 5000, timeout: 15000 });
+  });
+
+  describe("wording of a passed run", () => {
+    const cases: Array<[string[], string]> = [
+      [["ordered_actions", "wait_duration"], "2 of 2 checks passed. Simulation passed."],
+      [["ordered_actions", "preview_target_match"], "Target A reached successfully. Simulation passed."],
+      [["object_grasped", "object_released"], "You successfully grasped, lifted, and released the object. Simulation passed."],
+      [["object_grasped", "object_in_target_zone"], "You successfully placed the object inside the target zone. Simulation passed."],
+    ];
+    it.each(cases)("summarizes a run of %p from its rules", async (types, summary) => {
+      const rules = types.map((type, index) => ({ ordinal: index + 1, type, passed: true, reason: "ok" }));
+      const metrics = { ruleCount: rules.length, passedRuleCount: rules.length };
+      preparation.prepareForOwnExperiment.mockResolvedValueOnce({ ...prepared, submissionStatus: "draft", ruleSet: { ...prepared.ruleSet, rules } });
+      evaluator.evaluate.mockReturnValueOnce({ verdict: "passed", rules, metrics });
+      transaction.mockImplementation(async (work) => work({ $queryRaw: jest.fn().mockResolvedValueOnce([{ ...row, rule_results: rules, metrics }]).mockResolvedValueOnce([{ id: "attempt-1" }]) }));
+      await expect(service.evaluateOwnExperiment(user, "experiment-1")).resolves.toMatchObject({ feedback: { summary } });
+      queryRaw.mockResolvedValueOnce([{ ...row, rule_results: rules, metrics, result_snapshot: null }]);
+      await expect(service.own(user, "evaluation-1")).resolves.toMatchObject({ feedback: { summary } });
+    });
+  });
   describe("evaluating the submitted version of a non-curriculum (teacher-created) assignment", () => {
     it.each([[null], ["knowledge_check"]])("records evidence, finalizes the attempt and completes no lesson (assignment kind %p)", async (kind) => {
       preparation.prepareForOwnExperiment.mockResolvedValueOnce({ ...prepared, assignmentKind: kind, submissionStatus: "submitted" });

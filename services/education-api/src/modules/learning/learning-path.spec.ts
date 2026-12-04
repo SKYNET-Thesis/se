@@ -2,7 +2,7 @@ import { LearningService } from "./learning.service";
 
 const user = { vistaUserId: "11111111-1111-4111-8111-111111111111", status: "active", memberships: [], systemRoleCodes: [], systemPermissions: [] } as never;
 const row = (id: string, title: string, level: string, ordinal: number, total: number, completed: number, prereq: string[] = []) =>
-  ({ id, title, description: null, level, levelLabel: level, ordinal, tags: ["SO-101"], prerequisiteCourseIds: prereq, totalLessons: BigInt(total), completedLessons: BigInt(completed) });
+  ({ id, title, description: null, version_root_id: null as string | null, level, levelLabel: level, ordinal, tags: ["SO-101"], prerequisiteCourseIds: prereq, totalLessons: BigInt(total), completedLessons: BigInt(completed) });
 
 function service(rows: unknown[], outside: unknown[] = []) {
   const queryRaw = jest.fn().mockResolvedValueOnce(rows).mockResolvedValueOnce(outside);
@@ -30,6 +30,14 @@ describe("student learning path", () => {
   it("returns no recommendation when everything is complete or nothing is enrolled", async () => {
     expect((await service([row("b", "Basics", "BEGINNER", 1, 3, 3)]).learningPath(user)).recommendedNext).toBeNull();
     expect((await service([]).learningPath(user)).courses).toEqual([]);
+  });
+
+  it("never recommends or completes a course without lessons, also as a prerequisite", async () => {
+    const result = await service([row("e", "Empty", "BEGINNER", 1, 0, 0), row("n", "Needs Empty", "INTERMEDIATE", 2, 3, 0, ["e"]), row("f", "Filled", "ADVANCED", 3, 2, 0)]).learningPath(user);
+    expect(result.courses.map((c) => [c.id, c.state, c.totalLessons])).toEqual([["e", "available", 0], ["n", "locked", 3], ["f", "available", 2]]);
+    expect(result.recommendedNext).toMatchObject({ id: "f" });
+    expect(result.levels[0]).toMatchObject({ total: 1, completed: 0 });
+    expect((await service([row("e", "Empty", "BEGINNER", 1, 0, 0)]).learningPath(user)).recommendedNext).toBeNull();
   });
 
   it("accepts completion of a later offering version for a prerequisite saved on the original course", async () => {

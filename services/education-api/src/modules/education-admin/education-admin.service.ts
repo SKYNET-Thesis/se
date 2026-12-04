@@ -10,7 +10,8 @@ import { AllocateClassroomRobotDto } from "./dto/allocate-classroom-robot.dto";
 import { UpsertClassroomMemberDto } from "./dto/upsert-classroom-member.dto";
 import { ImportSchoolUsersDto, ImportSchoolUserRowDto } from "./dto/import-school-users.dto";
 import { SupabaseAdminService } from "./supabase-admin.service";
-import { assertOfferingSchedule } from "./offering-schedule";
+import { assertOfferingNotEnded, assertOfferingSchedule } from "./offering-schedule";
+import { courseReadiness } from "../learning/course-lifecycle";
 import { classifyImportError, ImportProvisioningError, type ImportErrorCode } from "./import-errors";
 import { StudentProvisioningService } from "./student-provisioning.service";
 import { EnrollmentDeliveryService } from "../learning/enrollment-delivery.service";
@@ -105,8 +106,11 @@ export class EducationAdminService {
     await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockActiveOfferingForAssignment(tx, organizationId, dto.offeringId);
+        const offering = await this.lockActiveOfferingForAssignment(tx, organizationId, dto.offeringId);
+        assertOfferingNotEnded(offering.end_at, "Choose an offering that has not ended to create a classroom.");
         if (!dto.name.trim() || !dto.code.trim()) throw new BadRequestException("Classroom name and code cannot be empty.");
+        // F04: readiness is re-checked here, before the classroom is written.
+        await this.assertCourseDeliverable(tx, offering.course_id, "create a classroom");
         return tx.learning_classrooms.create({ data: {
           organization_id: organizationId, offering_id: dto.offeringId, name: dto.name.trim(), code: dto.code.trim(),
           description: dto.description?.trim(), capacity: dto.capacity, created_by: user.vistaUserId,
@@ -260,12 +264,17 @@ export class EducationAdminService {
     return runCourseSyncTransaction(this.prisma, async (tx) => {
       const offering = await tx.learning_course_offerings.findFirst({
         where: { id: offeringId, organization_id: organizationId, learning_courses: { is: { status: "published", OR: [{ organization_id: null }, { organization_id: organizationId }] } } },
-        select: { id: true, course_id: true, status: true },
+        select: { id: true, course_id: true, status: true, end_at: true },
       });
       if (!offering) throw new NotFoundException("Course offering was not found.");
       if (offering.status !== "draft") throw new ConflictException("Only draft course offerings can be activated.");
       const version = await lockCourseVersion(tx, offering.course_id);
       if (version?.status !== 'published') throw new ConflictException('The course version is no longer published.');
+      // F01: an offering whose end date has passed cannot start delivery. F04: neither can one whose course content is not deliverable
+      // (course versions that predate delivery locking may have changed since publication). Both checks run before any write, so a
+      // refusal leaves the offering and every enrollment untouched.
+      assertOfferingNotEnded(offering.end_at, "Change its end date before activating it.");
+      await this.assertCourseDeliverable(tx, offering.course_id, "activate the offering");
       const activated = await tx.learning_course_offerings.update({
         where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },
@@ -342,22 +351,27 @@ export class EducationAdminService {
 
   private async lockActiveOfferingForAssignment(tx: Prisma.TransactionClient, organizationId: string, offeringId: string) {
     // Lock the offering before the classroom so deactivation sees every classroom assigned to it.
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT o.id FROM public.learning_course_offerings o
+    const rows = await tx.$queryRaw<Array<{ id: string; course_id: string; end_at: Date | null }>>`
+      SELECT o.id,o.course_id,o.end_at FROM public.learning_course_offerings o
       JOIN public.learning_courses c ON c.id=o.course_id
       WHERE o.id=${offeringId}::uuid AND o.organization_id=${organizationId}::uuid AND o.status='active'
         AND c.status='published' AND (c.organization_id IS NULL OR c.organization_id=o.organization_id)
       FOR SHARE OF o`;
     if (!rows.length) throw new NotFoundException("An active offering for a published course was not found.");
+    return rows[0];
   }
 
   async changeClassroomOffering(user: AuthenticatedUser, organizationId: string, classroomId: string, offeringId: string) {
     await this.assertOrganizationPermission(user, organizationId, "education.classroom.manage");
     return this.prisma.$transaction(async (tx) => {
-      await this.lockActiveOfferingForAssignment(tx, organizationId, offeringId);
+      const offering = await this.lockActiveOfferingForAssignment(tx, organizationId, offeringId);
       const classroom = await this.lockedClassroom(tx, organizationId, classroomId);
       if (classroom.status === "archived") throw new ConflictException("Reactivate the classroom before changing its course offering.");
+      // F01/F04: an ended offering, or one whose course content is not deliverable, is not a valid new target.
+      // Re-saving the classroom's current offering keeps its previous behaviour.
       if (classroom.offering_id !== offeringId) {
+        assertOfferingNotEnded(offering.end_at, "Choose an offering that has not ended.");
+        await this.assertCourseDeliverable(tx, offering.course_id, "move a classroom to this offering");
         await tx.learning_classrooms.update({ where: { id: classroom.id }, data: { offering_id: offeringId, updated_at: new Date() } });
         // Access granted through the previous offering ends; progress and attempts stay in place.
         await this.enrollments.releaseIn(tx, classroom.id);
@@ -665,6 +679,18 @@ export class EducationAdminService {
         )
       LIMIT 1`;
     if (!teacherMembership.length) throw new NotFoundException("Classroom was not found.");
+  }
+
+  /** F04: the course's current content must be deliverable (same rule as publishing) before new delivery starts. Read-only. */
+  private async assertCourseDeliverable(db: Parameters<typeof courseReadiness>[0], courseId: string, action: string) {
+    const readiness = await courseReadiness(db, courseId);
+    if (readiness.ready) return;
+    throw new ConflictException({
+      code: "COURSE_NOT_READY",
+      message: readiness.modules === 0
+        ? `This course has no modules yet. Offered course versions are locked, so publish a new version with content in the Course Builder and offer that version before you ${action}.`
+        : `This course is not ready to deliver: ${readiness.notReadyModules} of ${readiness.modules} module(s) have no published lesson with a published activity. Offered course versions are locked, so publish a complete new version in the Course Builder and offer that version before you ${action}.`,
+    });
   }
 
   private isUniqueViolation(error: unknown): error is { code: string } {

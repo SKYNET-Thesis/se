@@ -174,6 +174,11 @@ describe("ProgrammingService M2C", () => {
       expect(projectSymbolicPass).toHaveBeenCalledTimes(1);
       expect(result.progression).toMatchObject({ completedLessonId: "lesson-1" });
     });
+
+    it("gives the final submit transaction explicit limits instead of Prisma's 5 s default", async () => {
+      await submitWith("symbolic_program");
+      expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), { maxWait: 5000, timeout: 15000 });
+    });
   });
 
   it("creating ProgramVersion inserts a new immutable version without mutating previous versions", async () => {

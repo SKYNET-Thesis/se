@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Dialog } from '../ui/Dialog';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { Field, inputClasses } from '../ui/Field';
 import { labSessionApi, type ApiLabRobot, type ApiLabSession } from '../../lib/api';
 
@@ -34,6 +36,7 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [forceTarget, setForceTarget] = useState<ApiLabSession | null>(null);
+  const endConfirm = useConfirmAction<{ sessionId: string; robotName: string }>(message);
   const [reason, setReason] = useState('');
   const enabled = Boolean(classroomId && token);
   const robots = useQuery({ queryKey: [...key(classroomId), 'robots'], queryFn: () => labSessionApi.robots(classroomId, token), enabled, refetchInterval: 15000 });
@@ -44,6 +47,8 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
     onSuccess: async () => { setError(null); await refresh(); },
     onError: (e) => setError(message(e)),
   });
+  // Ending a session runs through its confirmation dialog; a failure stays in that dialog (open for a retry).
+  const endSession = useMutation({ mutationFn: (sessionId: string) => labSessionApi.end(sessionId, token), onSuccess: async () => { setError(null); await refresh(); } });
   const open = (sessions.data ?? []).filter((item) => item.state !== 'released');
   const sessionOf = (robot: ApiLabRobot) => open.find((item) => item.id === robot.labSessionId);
 
@@ -83,7 +88,7 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
                     <>
                       {robot.controllerActive ? <Button variant="secondary" disabled={run.isPending} onClick={() => run.mutate(async () => { const result = await labSessionApi.stopExecution(session.id, token); setNotice(result.message); })}>Stop execution</Button> : null}
                       <Button variant="secondary" disabled={run.isPending} onClick={() => run.mutate(() => labSessionApi.extend(session.id, token, 30))}>Extend 30 min</Button>
-                      <Button variant="secondary" disabled={run.isPending} onClick={() => { if (window.confirm('End the Lab Session and release this robot? A running student experiment will be stopped.')) run.mutate(() => labSessionApi.end(session.id, token)); }}>End Lab Session</Button>
+                      <Button variant="secondary" disabled={run.isPending} onClick={() => endConfirm.open({ sessionId: session.id, robotName: robot.name })}>End Lab Session</Button>
                     </>
                   ) : null}
                   {role === 'instructor' && mine && (session?.state === 'terminating' || session?.state === 'quarantined') ? (
@@ -116,6 +121,11 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
           {(props) => <textarea {...props} className={inputClasses} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />}
         </Field>
       </Dialog>
+      <ConfirmDialog open={endConfirm.isOpen} tone="danger" confirmLabel="End Lab Session" loading={endConfirm.pending} error={endConfirm.error}
+        title={`End the Lab Session on ${endConfirm.target?.robotName ?? 'this robot'}?`}
+        description="The robot is released for other classrooms. A running student experiment is stopped. Submitted work, results and session history are kept."
+        onCancel={endConfirm.cancel}
+        onConfirm={() => void endConfirm.run((target) => endSession.mutateAsync(target.sessionId))} />
     </section>
   );
 }

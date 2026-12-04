@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -20,8 +20,9 @@ import {
   learnerApi,
   progressionApi,
   type ApiSymbolicEvaluation,
-  type CoursePathResponse,
 } from '../lib/api';
+import { evidenceKind, moduleProgressAfterRun, reachTargetLabel, resultCopy } from './practiceResultModel';
+import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -30,7 +31,7 @@ import { LinkButton } from '../components/ui/LinkButton';
 export function SimulationResult() {
   const { attemptId = '', evaluationId = '' } = useParams<{ attemptId: string; evaluationId: string }>();
   const navigate = useNavigate();
-  const { session, loading: authLoading } = useSupabaseSession();
+  const { session, loading: authLoading, sessionRevision } = useSupabaseSession();
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
   // Load immutable evaluation evidence from server
@@ -48,14 +49,12 @@ export function SimulationResult() {
   // Load lesson details
   const courseId = evaluation?.lesson?.courseId;
 
-  // Load course path to discover next lesson for Continue Learning
+  // Load course path to discover whether the next module is open
   const coursePathQuery = useQuery({
-    queryKey: ['course-path', courseId, session?.user?.id],
-    queryFn: async (): Promise<CoursePathResponse | null> => {
-      if (!session?.access_token || !courseId) return null;
-      return progressionApi.coursePath(courseId, session.access_token).catch(() => null);
-    },
+    queryKey: studentLearningKeys.coursePath(courseId, session?.user?.id, sessionRevision),
+    queryFn: () => progressionApi.coursePath(courseId ?? '', session?.access_token ?? ''),
     enabled: Boolean(session?.access_token && courseId),
+    refetchOnMount: 'always',
   });
 
   // Load history of evaluations for this attempt
@@ -69,17 +68,6 @@ export function SimulationResult() {
   });
 
   const passed = evaluation?.verdict === 'passed';
-  const currentOrdinal = evaluation?.lesson?.ordinal ?? (evaluation?.ruleResults.some((r) => r.type === 'object_in_target_zone') ? 4 : evaluation?.ruleResults.some((r) => r.type === 'object_grasped') ? 3 : 2);
-  const isL4 = currentOrdinal === 4;
-  const isL3 = currentOrdinal === 3;
-  const isL2 = currentOrdinal === 2;
-
-  // Determine next lesson for continue button
-  const nextLesson = useMemo(() => {
-    if (!coursePathQuery.data?.lessons) return null;
-    return coursePathQuery.data.lessons.find((l) => l.ordinal === currentOrdinal + 1) ?? null;
-  }, [coursePathQuery.data, currentOrdinal]);
-
   if (authLoading || (evalQuery.isLoading && !evaluation)) {
     return (
       <div className="mx-auto flex w-full max-w-4xl items-center justify-center px-4 py-20 text-sm text-ink-muted">
@@ -110,7 +98,13 @@ export function SimulationResult() {
   }
 
   const failedRule = evaluation.ruleResults.find((r) => !r.passed);
-  const primaryMessage = evaluation.feedback?.message || evaluation.feedback?.summary || failedRule?.message || (passed ? 'Simulation completed successfully.' : 'Simulation needs changes.');
+  // Same rule as the practice card; a cached path is not trusted until it has been read again.
+  const progress = evaluation.lesson && coursePathQuery.isSuccess && coursePathQuery.isFetchedAfterMount ? moduleProgressAfterRun(coursePathQuery.data, evaluation.lesson.id) : null;
+  const targetLabel = reachTargetLabel(evaluation.ruleResults);
+  const copy = resultCopy(evaluation, evaluation.lesson?.title ?? null, targetLabel);
+  const evidence = evidenceKind(evaluation.ruleResults);
+  // A pass is worded from the persisted rule results: stored summaries of earlier runs carry fixed lesson text.
+  const primaryMessage = passed ? copy.success : evaluation.feedback?.message || failedRule?.message || evaluation.feedback?.summary || copy.failure;
   const formattedDate = new Date(evaluation.createdAt).toLocaleString(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -167,11 +161,6 @@ export function SimulationResult() {
               <p className="mt-1 text-base font-medium text-ink-muted">
                 {primaryMessage}
               </p>
-              {passed && isL4 && (
-                <p className="mt-1 text-xs font-semibold text-accent-ink">
-                  Course 1 simulation challenge complete. Next module unlocked: Physical Robot Lab.
-                </p>
-              )}
             </div>
           </div>
 
@@ -190,22 +179,22 @@ export function SimulationResult() {
         <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-line/60 pt-6">
           {passed ? (
             <>
-              {nextLesson ? (
+              {progress?.nextId ? (
                 <Button
                   variant="primary"
-                  onClick={() => navigate(`/courses/${courseId}/lessons/${nextLesson.id}`)}
+                  onClick={() => navigate(`/courses/${courseId}/lessons/${progress.nextId}`)}
                 >
-                  Continue Learning: {nextLesson.title} <ArrowRightIcon className="ml-1.5 h-4 w-4" />
+                  Continue Learning: {progress.nextTitle} <ArrowRightIcon className="ml-1.5 h-4 w-4" aria-hidden />
                 </Button>
               ) : (
-                <LinkButton to={courseId ? `/courses/${courseId}` : '/courses'} variant="primary">
-                  Continue to Course Path <ArrowRightIcon className="ml-1.5 h-4 w-4" />
+                <LinkButton to={courseId ? `/courses/${courseId}` : '/my-learning'} variant="primary">
+                  {courseId ? 'Back to Course Path' : 'Back to My Learning'}
                 </LinkButton>
               )}
               <LinkButton to={`/practice/${attemptId}`} variant="secondary">
                 Return to Practice Workspace
               </LinkButton>
-              {courseId && (
+              {courseId && progress?.nextId && (
                 <LinkButton to={`/courses/${courseId}`} variant="secondary">
                   View Course Path
                 </LinkButton>
@@ -275,21 +264,12 @@ export function SimulationResult() {
           <span className="font-semibold uppercase tracking-wider text-ink block mb-1">
             Authoritative Simulator Evidence Summary
           </span>
-          {isL2 && (
-            <p>
-              The deterministic simulator evaluated your commanded target coordinates. Both tool position and joint constraints were authoritatively verified against the Target A task specification.
-            </p>
-          )}
-          {isL3 && (
-            <p>
-              The deterministic simulator evaluated object approach, grasp establishment, minimum carry lift height (z ≥ 70 mm), and release sequencing from your immutable ProgramVersion.
-            </p>
-          )}
-          {isL4 && (
-            <p>
-              The deterministic simulator verified complete pick, lift, transport, and containment within the configured target zone bounds ([60..180], [280..370]).
-            </p>
-          )}
+          <p>
+            {evidence === 'target_zone' ? 'The deterministic simulator checked pick, lift, transport, and containment within the configured target zone.'
+              : evidence === 'manipulation' ? 'The deterministic simulator checked object approach, grasp, lift, and release from your immutable ProgramVersion.'
+              : evidence === 'target' ? `The deterministic simulator checked your commanded position against the ${targetLabel} task specification.`
+              : 'The deterministic simulator checked your immutable ProgramVersion against the rules of this task.'}
+          </p>
         </div>
       </section>
 

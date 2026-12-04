@@ -8,6 +8,7 @@ import { useOptionalRole } from '../../contexts/RoleContext';
 import { educationAdminApi, type ApiCourse } from '../../lib/api';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
 import { canCreateOffering, offeringScope, offeringsOfCourse, offeringTermLabel } from './courseOfferingsModel';
+import { offeringStatusLabel } from '../../lib/offeringStatus';
 
 const field = 'mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm';
 
@@ -81,7 +82,7 @@ function Offerings({ course, token, organizationId, canCreate }: { course: Pick<
     {!list.isPending && !list.error && rows.length === 0 && <p className="flex items-center gap-2 rounded-md border border-dashed border-line-strong p-4 text-sm text-ink-muted"><RadioIcon className="h-4 w-4 shrink-0" aria-hidden />No offerings of this course yet in this school.</p>}
     {rows.length > 0 && <ul className="divide-y divide-line rounded-lg border border-line">{rows.map((offering) => <li key={offering.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0"><p className="truncate font-medium text-ink">{offering.title}</p><p className="text-xs text-ink-muted"><span className="font-mono">{offering.code}</span> · {offeringTermLabel(offering)} · {offering.classrooms ?? 0} classroom{offering.classrooms === 1 ? '' : 's'}</p></div>
-      <span className="rounded-full bg-sunken px-2.5 py-1 text-xs font-semibold capitalize text-ink-muted">{offering.status}</span>
+      <span data-testid="offering-status" className="rounded-full bg-sunken px-2.5 py-1 text-xs font-semibold text-ink-muted">{offeringStatusLabel(offering)}</span>
     </li>)}</ul>}
     <p className="text-xs text-ink-muted">Editing and activating offerings, and creating classrooms from them, stays in <Link to="/school/offerings" className="font-medium text-accent underline">School offerings</Link>.</p>
     <Dialog open={open} onClose={() => setOpen(false)} title="New offering" description={`Delivers “${course.title}” to this school. It starts as a draft.`} footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" form="course-offering-form" loading={create.isPending}>Create draft</Button></>}>

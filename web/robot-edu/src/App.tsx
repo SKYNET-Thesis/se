@@ -36,6 +36,7 @@ import { AdminStudentImport } from './pages/admin/AdminStudentImport';
 import { AdminCourses } from './pages/admin/AdminCourses';
 const CourseBuilder = lazy(() => import('./pages/admin/CourseBuilder').then((module) => ({ default: module.CourseBuilder })));
 import { NotFound } from './pages/NotFound';
+import { AccessDenied } from './pages/AccessDenied';
 import { Login } from './pages/Login';
 import { StudentPasswordChange } from './pages/StudentPasswordChange';
 import { LearningLoop } from './pages/LearningLoop';
@@ -144,6 +145,7 @@ export function App() {
                   <Route path="school/profile" element={<RequireRole roles={['school_admin']}><SchoolProfile /></RequireRole>} />
                   <Route path="school/roles" element={<RequireRole roles={['school_admin']}><SchoolRoles /></RequireRole>} />
                   <Route path="school/import" element={<RequireRole roles={['school_admin']}><SchoolImportUsers /></RequireRole>} />
+                  <Route path="access-denied" element={<AccessDenied />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes></RoutedErrorBoundary>

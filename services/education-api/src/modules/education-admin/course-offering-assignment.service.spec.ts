@@ -14,15 +14,22 @@ describe('EducationAdminService course offering assignment', () => {
   const transaction = jest.fn();
   const synchronizeCourseIn = jest.fn();
   const releaseIn = jest.fn();
-  const tx = { $queryRaw: queryRaw, learning_course_offerings: { create: createOffering, findFirst: findOffering, update: updateOffering, updateMany } };
+  const createClassroomRow = jest.fn();
+  const tx = { $queryRaw: queryRaw, learning_course_offerings: { create: createOffering, findFirst: findOffering, update: updateOffering, updateMany }, learning_classrooms: { create: createClassroomRow } };
   const service = new EducationAdminService(
     { $transaction: transaction } as never,
     { isSystemAdministrator: jest.fn().mockReturnValue(false) } as never,
     {} as never, {} as never, { synchronizeCourseIn, releaseIn } as never,
   );
 
+  // F04 readiness rows: one deliverable module.
+  const ready = [{ id: 'module-1', publishedActivities: 1, legacyCourse: false }];
+  // Activation reads the locked course version first, then the readiness of its content.
+  const courseRows = (lessons: unknown[]) => queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+    sql.join(' ').includes('publishedActivities') ? lessons : [{ id: 'course-1', status: 'published' }]);
+
   beforeEach(() => {
-    [createOffering, updateOffering, findOffering, queryRaw, updateMany, transaction, synchronizeCourseIn, releaseIn].forEach(mock => mock.mockReset());
+    [createOffering, updateOffering, findOffering, queryRaw, updateMany, transaction, synchronizeCourseIn, releaseIn, createClassroomRow].forEach(mock => mock.mockReset());
     transaction.mockImplementation(async (work: (client: typeof tx) => unknown) => work(tx));
   });
 
@@ -71,9 +78,9 @@ describe('EducationAdminService course offering assignment', () => {
   });
 
   it('activates a same-organization draft and synchronizes course enrollments', async () => {
-    const txOffering = { id: 'offering-1', course_id: 'course-1', status: 'draft' };
+    const txOffering = { id: 'offering-1', course_id: 'course-1', status: 'draft', end_at: null };
     findOffering.mockResolvedValue(txOffering);
-    queryRaw.mockResolvedValue([{ id: 'course-1', status: 'published' }]);
+    courseRows(ready);
     updateOffering.mockResolvedValue({ ...txOffering, status: 'active' });
     synchronizeCourseIn.mockResolvedValue({ classrooms: 1, enrolled: 2 });
 
@@ -87,6 +94,65 @@ describe('EducationAdminService course offering assignment', () => {
     }));
     expect(updateOffering).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'active', updated_at: expect.any(Date) } }));
     expect(synchronizeCourseIn).toHaveBeenCalledWith(tx, 'course-1');
+  });
+
+  describe('F01/F04 offering activation and classroom creation', () => {
+    const activate = () => (service as unknown as { activateCourseOffering: Function }).activateCourseOffering(admin, 'school-1', 'offering-1');
+    const createRoom = () => (service as unknown as { createClassroom: Function }).createClassroom(admin, 'school-1', { offeringId: 'offering-1', name: 'A', code: 'A' });
+    // Classroom creation locks the active offering first (course version rules), then reads the readiness of its course.
+    const lockedOffering = (end_at: Date | null, lessons: unknown[] = ready) => queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+      sql.join(' ').includes('publishedActivities') ? lessons : [{ id: 'offering-1', course_id: 'course-1', end_at }]);
+
+    it('refuses to activate a draft whose end date has passed and writes nothing', async () => {
+      findOffering.mockResolvedValue({ id: 'offering-1', course_id: 'course-1', status: 'draft', end_at: new Date('2020-06-30T00:00:00.000Z') });
+      courseRows(ready);
+      await expect(activate()).rejects.toThrow(/ended on 2020-06-30\. Change its end date before activating it\./);
+      expect(updateOffering).not.toHaveBeenCalled();
+      expect(synchronizeCourseIn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['has no modules', [], /no modules yet/],
+      ['has a module without a published lesson and activity', [...ready, { id: 'module-2', publishedActivities: 0, legacyCourse: false }], /1 of 2 module\(s\) have no published lesson/],
+    ])('refuses to activate when the course %s and writes nothing', async (_label, lessons, message) => {
+      findOffering.mockResolvedValue({ id: 'offering-1', course_id: 'course-1', status: 'draft', end_at: null });
+      courseRows(lessons);
+      await expect(activate()).rejects.toBeInstanceOf(ConflictException);
+      await expect(activate()).rejects.toThrow(message);
+      expect(updateOffering).not.toHaveBeenCalled();
+      expect(synchronizeCourseIn).not.toHaveBeenCalled();
+    });
+
+    it('activates a draft with a future end date and deliverable content (legacy built-in modules count as deliverable)', async () => {
+      findOffering.mockResolvedValue({ id: 'offering-1', course_id: 'course-1', status: 'draft', end_at: new Date('2099-01-31T00:00:00.000Z') });
+      courseRows([{ id: 'module-1', publishedActivities: 0, legacyCourse: true }]);
+      updateOffering.mockResolvedValue({ id: 'offering-1', status: 'active' });
+      synchronizeCourseIn.mockResolvedValue({ classrooms: 0, enrolled: 0 });
+      await expect(activate()).resolves.toMatchObject({ status: 'active' });
+      expect(updateOffering).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses to create a classroom on an ended offering and creates nothing', async () => {
+      lockedOffering(new Date('2020-06-30T00:00:00.000Z'));
+      await expect(createRoom()).rejects.toThrow(/ended on 2020-06-30\. Choose an offering that has not ended to create a classroom\./);
+      expect(queryRaw.mock.calls[0].slice(1)).toEqual(['offering-1', 'school-1']);
+      expect(createClassroomRow).not.toHaveBeenCalled();
+    });
+
+    it('refuses to create a classroom when the course content is not deliverable, and creates nothing', async () => {
+      lockedOffering(null, [...ready, { id: 'module-2', publishedActivities: 0, legacyCourse: false }]);
+      await expect(createRoom()).rejects.toThrow(/1 of 2 module\(s\) have no published lesson.*before you create a classroom/);
+      expect(createClassroomRow).not.toHaveBeenCalled();
+    });
+
+    it('still creates a classroom on an active offering that has not ended (or has no end date)', async () => {
+      for (const end_at of [null, new Date('2099-01-31T00:00:00.000Z')]) {
+        lockedOffering(end_at);
+        createClassroomRow.mockResolvedValueOnce({ id: 'class-1', offering_id: 'offering-1' });
+        await expect(createRoom()).resolves.toMatchObject({ id: 'class-1' });
+      }
+      expect(createClassroomRow).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('deactivates only the scoped offering and releases its classrooms in the same transaction', async () => {

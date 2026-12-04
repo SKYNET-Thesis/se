@@ -1,4 +1,5 @@
 import { normalizeAssignmentAcademic } from './course-academic';
+import { evaluationReadinessIssue } from './assignment-evaluation';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/database/prisma.service';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
@@ -37,6 +38,18 @@ export class AssignmentConfigService {
     if (data.grading_method === 'mixed') {
       const current = await this.prisma.$queryRaw<{ grading_method: string | null }[]>`SELECT grading_method FROM public.learning_assignments WHERE id=${assignmentId}::uuid`;
       if (current[0]?.grading_method !== 'mixed') throw new ConflictException({ code: 'MIXED_GRADING_NOT_AVAILABLE', message: 'Automatic + manual (mixed) grading cannot be newly configured until its grading formula is approved. Choose Automatic or Manual.' });
+    }
+    // F09: a draft may hold any grading method (publishing validates it), but a delivered assignment cannot be switched to one nothing can evaluate.
+    if (data.grading_method === 'automatic') {
+      const rows = await this.prisma.$queryRaw<{ constraints?: unknown; challenge_id?: string | null; current_method?: string | null; delivered?: boolean }[]>`
+        SELECT a.constraints,a.challenge_id,a.grading_method AS current_method,
+          EXISTS(SELECT 1 FROM public.learning_classroom_assignments ca WHERE ca.assignment_id=a.id AND ca.status<>'draft') AS delivered
+        FROM public.learning_assignments a WHERE a.id=${assignmentId}::uuid`;
+      const current = rows[0];
+      if (current?.delivered && current.current_method !== 'automatic') {
+        const issue = evaluationReadinessIssue({ constraints: current.constraints, challengeId: current.challenge_id, gradingMethod: 'automatic' });
+        if (issue) throw new ConflictException(issue);
+      }
     }
     const maxRows = await this.prisma.$queryRaw<{ max_score: string | null }[]>`SELECT SUM(max_points) AS max_score FROM public.learning_rubric_criteria WHERE assignment_id=${assignmentId}::uuid`;
     const maxScore = maxRows[0]?.max_score === null || maxRows[0]?.max_score === undefined ? null : Number(maxRows[0].max_score);

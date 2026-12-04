@@ -86,7 +86,7 @@ describeDb('course offerings (PostgreSQL)', () => {
   });
 
   it('pauses one offering and restores its existing enrollments when activated again', async () => {
-    const x = await createWorld(db, { deliverable: false });
+    const x = await createWorld(db);   // deliverable course: re-activating an offering requires it (F04), see the next test
     const student = await createStudent(db, x);
     const otherOffering = await db.learning_course_offerings.create({
       data: { organization_id: x.org.id, course_id: x.course.id, code: 'SECOND', status: 'active' },
@@ -112,5 +112,21 @@ describeDb('course offerings (PostgreSQL)', () => {
     const restored = await enrollmentRows(db, x.course.id, student.user.id);
     expect(restored).toHaveLength(2);
     expect(restored.find(row => row.classroom_id === x.room.id)).toMatchObject({ id: revoked.id, status: 'active' });
+  });
+
+  it('refuses to re-activate a paused offering whose course is no longer deliverable (COURSE_NOT_READY) and leaves everything untouched', async () => {
+    const x = await createWorld(db, { deliverable: false });   // one module without a published section/activity
+    const student = await createStudent(db, x);
+    const enrollments = new EnrollmentDeliveryService(db as never);
+    const adminService = new EducationAdminService(db as never, new LearningScopeService(db as never), {} as never, {} as never, enrollments);
+    await joinClassroom(db, student, x.room.id);
+    await enrollments.synchronizeClassroom(x.room.id);
+    await adminService.deactivateCourseOffering(manager(x.org.id), x.org.id, x.offering.id);
+    const paused = await enrollmentRows(db, x.course.id, student.user.id);
+
+    await expect(adminService.activateCourseOffering(manager(x.org.id), x.org.id, x.offering.id))
+      .rejects.toMatchObject({ response: { code: 'COURSE_NOT_READY' } });
+    expect((await db.learning_course_offerings.findUniqueOrThrow({ where: { id: x.offering.id } })).status).toBe('draft');
+    expect(await enrollmentRows(db, x.course.id, student.user.id)).toEqual(paused);
   });
 });

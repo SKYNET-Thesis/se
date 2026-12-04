@@ -1,3 +1,4 @@
+import { evaluationReadinessIssue } from './assignment-evaluation';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { prerequisiteProblems, publishedDependents } from './course-prerequisites';
 import { assertLevel, LEVEL_LABELS, MAX_PREREQUISITES, normalizeTags, SUGGESTED_TAGS, type AcademicLevel } from './course-academic';
@@ -13,7 +14,7 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertLessonOrderMutable, assertCurriculumMutable, assertCourseVersionWritable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, assertCourseVersionWritable, curriculumDeliverability, deliveryEvidence, undeliverableLessons } from "./course-lifecycle";
 import { lockCourseVersion, noNewerCourseRelease } from './course-versions';
 
 const requiredTitle = (value: string, label: string): string => {
@@ -180,7 +181,7 @@ export class LearningService {
       if (!lessons.length) throw new ConflictException('A course needs at least one lesson before publishing.');
       // Course 1 and other legacy courses deliver content through the activity adapter, not
       // section rows, so requiring sections here would reject valid existing curricula.
-      const undeliverable = lessons.filter((lesson) => !lesson.legacyCourse && lesson.publishedActivities === 0);
+      const undeliverable = undeliverableLessons(lessons);
       if (undeliverable.length) {
         throw new ConflictException(
           `Every lesson needs at least one published section with a published activity before the course can be published (${undeliverable.length} lesson(s) are not deliverable).`,
@@ -380,7 +381,8 @@ export class LearningService {
         progressPercent: total ? Math.round((completed / total) * 100) : 0, state, unmetPrerequisites: unmet,
         lockedReason: unmet.length ? `Complete ${unmet.map((item) => item.title).join(' and ')} first${unmet.some((item) => !item.enrolled) ? ' (ask your school to enroll you if it is not in your list)' : ''}.` : null };
     });
-    const recommended = courses.find((course) => course.state === 'in_progress') ?? courses.find((course) => course.state === 'available') ?? null;
+    const withContent = courses.filter((course) => course.totalLessons > 0); // a course without lessons has nothing to continue
+    const recommended = withContent.find((course) => course.state === 'in_progress') ?? withContent.find((course) => course.state === 'available') ?? null;
     return { courses, recommendedNext: recommended ? { id: recommended.id, title: recommended.title, level: recommended.level, reason: recommended.state === 'in_progress' ? 'Continue where you left off.' : 'Next course on your path.' } : null,
       levels: (['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as AcademicLevel[]).map((code) => ({ code, label: LEVEL_LABELS[code], total: courses.filter((c) => c.level === code).length, completed: courses.filter((c) => c.level === code && c.state === 'completed').length })) };
   }
@@ -821,8 +823,10 @@ export class LearningService {
   async publishAssignment(user:AuthenticatedUser,classroomId:string,assignmentId:string){
     await this.scope.assertTeacherClassroomAccess(user,classroomId);
     return this.prisma.$transaction(async(tx)=>{
-      const deliveries=await tx.$queryRaw<{id:string;status:string;constraints:unknown;challenge_id:string|null;classroom_status:string}[]>`
-        SELECT ca.id,ca.status,a.constraints,a.challenge_id,c.status AS classroom_status FROM public.learning_classroom_assignments ca
+      const deliveries=await tx.$queryRaw<{id:string;status:string;constraints:unknown;challenge_id:string|null;classroom_status:string;grading_method?:string|null;success_condition_count?:number|null}[]>`
+        SELECT ca.id,ca.status,a.constraints,a.challenge_id,c.status AS classroom_status,a.grading_method,
+          (SELECT count(*)::int FROM public.learning_challenge_conditions cc WHERE cc.challenge_id=a.challenge_id AND cc.condition_type='success') AS success_condition_count
+        FROM public.learning_classroom_assignments ca
         JOIN public.learning_assignments a ON a.id=ca.assignment_id
         JOIN public.learning_classrooms c ON c.id=ca.classroom_id
         WHERE ca.classroom_id=${classroomId}::uuid AND ca.assignment_id=${assignmentId}::uuid
@@ -841,6 +845,9 @@ export class LearningService {
         if (!questions[0]?.count || questions[0].unavailable) throw new ConflictException('Quiz requires published QuestionVersions before delivery.');
       }
       if(delivery.status==='draft'){
+        // F09: checked only on the draft -> published step, so authoring a draft stays free and published work is untouched.
+        const issue=evaluationReadinessIssue({constraints:delivery.constraints,challengeId:delivery.challenge_id,gradingMethod:delivery.grading_method,successConditionCount:delivery.success_condition_count});
+        if(issue) throw new ConflictException(issue);
         await tx.$queryRaw`
           UPDATE public.learning_classroom_assignments
           SET status='published',published_by=${user.vistaUserId}::uuid

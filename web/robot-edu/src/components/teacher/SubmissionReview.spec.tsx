@@ -35,7 +35,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 let container: HTMLDivElement; let root: Root;
-const mount = async (ui: React.ReactElement) => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/teacher/submissions']}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); };
+const mount = async (ui: React.ReactElement) => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/teacher/submissions']}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); return client; };
 const button = (name: string) => [...container.querySelectorAll('button')].find((el) => el.textContent?.trim() === name) as HTMLButtonElement | undefined;
 const typeInto = async (el: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
 
@@ -43,6 +43,25 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); });
 
 describe('SubmissionReviewDetail', () => {
+  it('never claims there are no attachments after the file list fails to reload (F16)', async () => {
+    mocks.submission.mockResolvedValue(detail());
+    const client = await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    expect(container.textContent).toContain('No files were attached to this attempt.');
+
+    // what DevTools request blocking does on window focus: the earlier empty list stays cached, the reload fails
+    mocks.attemptFiles.mockRejectedValue(new TypeError('Failed to fetch'));
+    await act(async () => { await client.refetchQueries({ queryKey: ['teacher-attempt-files'] }); });
+    await flush();
+    expect(container.textContent).toContain('Attachments could not be loaded.');
+    expect(container.textContent).not.toContain('No files were attached');
+
+    mocks.attemptFiles.mockResolvedValue([]);
+    await act(async () => { (button('Retry') as HTMLButtonElement).click(); });
+    await flush();
+    expect(container.textContent).not.toContain('Attachments could not be loaded.');
+    expect(container.textContent).toContain('No files were attached to this attempt.');
+  });
+
   it('shows the submitted ProgramVersion read-only and keeps Save Assessment and Release Grade separate', async () => {
     mocks.submission.mockResolvedValue(detail());
     await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
@@ -130,6 +149,38 @@ describe('SubmissionReviewDetail', () => {
     mocks.submission.mockResolvedValue(detail({ rubric_criteria: [] }));
     await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
     expect(container.textContent).toContain('no rubric criteria'); expect(container.querySelector('input[aria-label^="Score for"]')).toBeNull();
+  });
+});
+
+describe('SubmissionReviewDetail written answers (F03)', () => {
+  const open = async (over: Record<string, unknown>) => {
+    mocks.submission.mockResolvedValue(detail(over));
+    await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    return container.querySelector('section[aria-label="Submitted answers"]')?.textContent ?? '';
+  };
+
+  it('shows the answer written with the submission, after assessment and about a demonstration, each labelled once', async () => {
+    const text = await open({
+      submittedReflection: 'I tested twice before submitting.',
+      submissionReflections: [
+        { id: 'r1', experimentId: null, promptText: 'What would you change?', responseText: 'A shorter wait.', createdAt: '2026-11-14T01:00:00Z' },
+        { id: 'r2', experimentId: 'exp-1', promptText: 'What did the robot observe?', responseText: 'The cube moved.', createdAt: '2026-11-15T01:00:00Z' },
+      ],
+      experiments: [
+        { id: 'exp-1', executionMode: 'schematic', status: 'succeeded', events: [], artifacts: [], demonstration: { id: 'd1', status: 'success', segments: [], datasets: [], reflection: { prompt: 'What did the robot observe?', response: 'The cube moved.', createdAt: '2026-11-15T01:00:00Z' } } },
+        { id: 'exp-2', executionMode: 'schematic', status: 'succeeded', events: [], artifacts: [], demonstration: { id: 'd2', status: 'success', segments: [], datasets: [], reflection: { prompt: 'Older prompt', response: 'Older demonstration note.', createdAt: '2026-11-12T01:00:00Z' } } },
+      ],
+    });
+    expect(text).toContain('Written when submitting'); expect(text).toContain('I tested twice before submitting.');
+    expect(text).toContain('Written after assessment'); expect(text).toContain('A shorter wait.');
+    expect(text).toContain('Robot demonstration'); expect(text).toContain('Older demonstration note.');
+    expect(text.split('The cube moved.')).toHaveLength(2);
+    expect(text).toContain('2026');
+    expect(text).not.toContain('No written answers or reflections');
+  });
+
+  it('says there is nothing only when every source is empty', async () => {
+    expect(await open({ submittedReflection: null, submissionReflections: [] })).toContain('No written answers or reflections were submitted with this attempt.');
   });
 });
 

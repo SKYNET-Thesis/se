@@ -189,7 +189,7 @@ describe('SimulationResult — P0.8 Authoritative Evidence & Handoff Screen', ()
     await renderRoute();
 
     expect(container.textContent).toContain('Simulation Passed');
-    expect(container.textContent).toContain('You successfully placed the object inside the target zone.');
+    expect(container.textContent).toContain('4 of 4 checks passed for “Pick & Place”.');
     expect(container.textContent).toContain('Pick & Place Result');
     expect(container.textContent).not.toMatch(/C1-L[1-5]/);
   });
@@ -256,12 +256,78 @@ describe('SimulationResult — P0.8 Authoritative Evidence & Handoff Screen', ()
     expect(container.textContent).toContain('Lesson Screen');
   });
 
-  it('7. L4 PASS does NOT display course completed (shows Course 1 simulation challenge complete, unlocks L5)', async () => {
+  describe('F02: Continue Learning follows the course path', () => {
+    const pathWith = (current: string, next?: string): CoursePathResponse => ({
+      ...c1CoursePathFixture,
+      lessons: c1CoursePathFixture.lessons
+        .filter((lesson) => next !== undefined || lesson.ordinal <= 4)
+        .map((lesson) => (lesson.ordinal === 4 ? { ...lesson, status: current as 'completed' } : lesson.ordinal === 5 ? { ...lesson, status: next as 'locked' } : lesson)),
+    });
+    const primary = () => ({
+      next: Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Continue Learning')),
+      back: Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Back to')),
+    });
+
+    it.each([
+      ['the next module is locked', () => mocks.coursePath.mockResolvedValue(pathWith('completed', 'locked'))],
+      ['this module is not completed', () => mocks.coursePath.mockResolvedValue(pathWith('current', 'available'))],
+      ['this is the last module', () => mocks.coursePath.mockResolvedValue(pathWith('completed'))],
+      ['the course path cannot be loaded', () => mocks.coursePath.mockRejectedValue(new Error('offline'))],
+    ])('goes back to the course when %s', async (_case, arrange) => {
+      arrange();
+      mocks.symbolicEvaluation.mockResolvedValueOnce(l4PassEvaluationFixture);
+      await renderRoute();
+
+      expect(primary().next).toBeUndefined();
+      expect(primary().back?.textContent).toBe('Back to Course Path');
+      expect(primary().back?.getAttribute('href')).toBe('/courses/course-1');
+      expect(container.textContent).not.toContain('View Course Path');
+    });
+
+    it('goes back to My Learning when the evaluation has no course', async () => {
+      mocks.symbolicEvaluation.mockResolvedValueOnce({ ...l4PassEvaluationFixture, lesson: undefined });
+      await renderRoute();
+
+      expect(primary().next).toBeUndefined();
+      expect(primary().back?.textContent).toBe('Back to My Learning');
+      expect(primary().back?.getAttribute('href')).toBe('/my-learning');
+    });
+  });
+
+  it('7. L4 PASS carries no fixed course or next-module sentence, even from an older stored summary', async () => {
     mocks.symbolicEvaluation.mockResolvedValueOnce(l4PassEvaluationFixture);
     await renderRoute();
 
-    expect(container.textContent).toContain('Course 1 simulation challenge complete');
+    expect(container.textContent).not.toContain('Course 1 simulation challenge complete');
+    expect(container.textContent).not.toContain('Next module unlocked');
     expect(container.textContent).not.toContain('Course 1 Completed');
+    expect(container.textContent).not.toContain('Target A');
+    expect(container.textContent).toContain('containment within the configured target zone');
+  });
+
+  const passedWith = (type: string): ApiSymbolicEvaluation => ({
+    ...l4PassEvaluationFixture,
+    lesson: { id: 'lesson-2', title: 'Warehouse patrol', ordinal: 2, courseId: 'course-1', courseTitle: 'Robotics Fundamentals' },
+    metrics: { ruleCount: 1, passedRuleCount: 1 },
+    feedback: { summary: 'Target A reached successfully. Simulation passed.', messages: [] },
+    ruleResults: [{ ordinal: 1, type, passed: true, expected: {}, observed: {}, evidence: [], reason: 'ok', message: 'Check passed.' }],
+  });
+
+  it('F02: a pass without a target rule never mentions Target A', async () => {
+    mocks.symbolicEvaluation.mockResolvedValueOnce(passedWith('wait_duration'));
+    await renderRoute();
+
+    expect(container.textContent).toContain('1 of 1 checks passed for “Warehouse patrol”.');
+    expect(container.textContent).toContain('against the rules of this task');
+    expect(container.textContent).not.toContain('Target A');
+  });
+
+  it('F02: a reach-target task keeps the Target A wording', async () => {
+    mocks.symbolicEvaluation.mockResolvedValueOnce(passedWith('preview_target_match'));
+    await renderRoute();
+
+    expect(container.textContent).toContain('Target A reached successfully.');
+    expect(container.textContent).toContain('against the Target A task specification');
   });
 
   it('8. renders compact simulation attempt history allowing navigation to prior immutable versions', async () => {
