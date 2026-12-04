@@ -13,7 +13,7 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, assertCourseVersionWritable, curriculumDeliverability, deliveryEvidence } from "./course-lifecycle";
 import { lockCourseVersion, noNewerCourseRelease } from './course-versions';
 
 const requiredTitle = (value: string, label: string): string => {
@@ -121,9 +121,7 @@ export class LearningService {
 
   async updateGlobalCourse(user: AuthenticatedUser, courseId: string, input: { title?: string; description?: string; level?: string; tags?: string[]; prerequisiteCourseIds?: string[] }) {
     const existing = await this.authorCourse(user, courseId);
-    if (existing.curriculum_locked || existing.status === 'archived') {
-      throw new ConflictException('Create a new course version to change released course details.');
-    }
+    assertCourseVersionWritable(existing, 'Changing course details');
     const academic = await this.courseAcademicData(courseId, existing.organization_id, input);
     return this.prisma.learning_courses.update({ where: { id: courseId }, data: {
       ...academic,
@@ -229,9 +227,7 @@ export class LearningService {
 
   async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown>; expectedContent?: Record<string, unknown> }) {
     const lesson = await this.prisma.learning_lessons.findUnique({ where: { id: lessonId } }); if (!lesson) throw new NotFoundException('Lesson was not found.'); const course = await this.authorCourse(user, lesson.course_id);
-    if (course.curriculum_locked || course.status === 'archived') {
-      throw new ConflictException('Create a new course version to change released lessons.');
-    }
+    assertCourseVersionWritable(course, 'Changing lesson details');
     if (input.content !== undefined) await assertCurriculumMutable(this.prisma, lesson.course_id, 'Changing lesson content');
     if (input.content !== undefined && (input.content === null || typeof input.content !== 'object' || Array.isArray(input.content))) throw new BadRequestException('Lesson content must be an object.');
     if (input.expectedContent !== undefined && (input.expectedContent === null || typeof input.expectedContent !== 'object' || Array.isArray(input.expectedContent))) throw new BadRequestException('expectedContent must be an object.');

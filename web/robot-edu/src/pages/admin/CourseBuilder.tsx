@@ -12,7 +12,7 @@ import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { NavDrawer } from '../../components/layout/NavDrawer';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { catalogApi, type ApiCourse } from '../../lib/api';
+import { ApiError, catalogApi, type ApiCourse } from '../../lib/api';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
 import { CanonicalCurriculumEditor, type CurriculumEditorActions } from './CanonicalCurriculumEditor';
 
@@ -21,6 +21,11 @@ const TABS: CourseBuilderTab[] = ['details', 'curriculum', 'media', 'settings'];
 const TITLE_MAX = 200; // CreateCourseDto / UpdateCourseDto
 const DESCRIPTION_MAX = 4000;
 const COURSES_HOME = '/admin/courses';
+const VERSIONED_CHANGES = {
+  details: 'Course title, description, level, tags, and course prerequisites',
+  curriculum: 'Modules, lessons, activities, their order, prerequisites, and shared assessments',
+  media: 'Course media uploads, replacements, and library changes',
+};
 
 const STATUS_TONE: Record<string, BadgeTone> = { published: 'ok', draft: 'warn', archived: 'neutral' };
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -52,7 +57,16 @@ export function CourseBuilder() {
   });
   const course: ApiCourse | undefined = isNew ? undefined : courseQuery.data;
   const isArchived = course?.status === 'archived';
-  const readOnly = isArchived || Boolean(course?.curriculum_locked);
+  const [lockedCourseId, setLockedCourseId] = useState<string | null>(null);
+  const [confirmVersion, setConfirmVersion] = useState(false);
+  const versionLocked = Boolean(course?.curriculum_locked) || lockedCourseId === courseId;
+  const readOnly = isArchived || versionLocked;
+  const onAuthoringError = (error: unknown) => {
+    if (error instanceof ApiError && error.code === 'COURSE_VERSION_LOCKED') {
+      setLockedCourseId(courseId);
+      void qc.invalidateQueries({ queryKey: courseDetailKey(courseId) });
+    }
+  };
 
   // ---- Course Details form (local until saved) ----
   const [title, setTitle] = useState('');
@@ -60,18 +74,20 @@ export function CourseBuilder() {
   const [submitted, setSubmitted] = useState(false);
   const [academic, setAcademic] = useState<AcademicValue>({ level: '', tags: [], prerequisiteCourseIds: [] });
   const academicOf = (c: { level?: string | null; tags?: string[]; prerequisiteCourseIds?: string[] } | undefined | null): AcademicValue => ({ level: isAcademicLevel(c?.level) ? c!.level as AcademicValue['level'] : '', tags: c?.tags ?? [], prerequisiteCourseIds: c?.prerequisiteCourseIds ?? [] });
-  const loadedRef = useRef<{ id: string; title: string; description: string } | null>(null);
+  const loadedRef = useRef<{ id: string; title: string; description: string; academic: AcademicValue } | null>(null);
   const detailsDirtyRef = useRef(false);
   useEffect(() => {
     // Load server values when a course appears (or changes) and refresh them while untouched; never overwrite typing.
     if (!course) return;
     const previous = loadedRef.current;
-    loadedRef.current = { id: course.id, title: course.title, description: course.description ?? '' };
-    const untouched = previous?.id === course.id && title === previous.title && description === previous.description;
+    const incomingAcademic = academicOf(course);
+    loadedRef.current = { id: course.id, title: course.title, description: course.description ?? '', academic: incomingAcademic };
+    const untouched = previous?.id === course.id && title === previous.title
+      && description === previous.description && sameAcademic(academic, previous.academic);
     if (previous?.id !== course.id || untouched) {
       setTitle(course.title);
       setDescription(course.description ?? '');
-      setAcademic(academicOf(course));
+      setAcademic(incomingAcademic);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
@@ -162,7 +178,10 @@ export function CourseBuilder() {
       await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
       setBanner({ tone: 'ok', text: 'Course details saved.' });
     },
-    onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') }),
+    onError: (e) => {
+      onAuthoringError(e);
+      setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') });
+    },
   });
   const archive = useMutation({
     mutationFn: () => catalogApi.archiveGlobalCourse(courseId, token),
@@ -174,11 +193,13 @@ export function CourseBuilder() {
     onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not archive the course.') }),
   });
   const newVersion = useMutation({
-    mutationFn: () => catalogApi.createCourseVersion(courseId, token),
-    onSuccess: async (draft) => {
+    mutationFn: (_tab: CourseBuilderTab) => catalogApi.createCourseVersion(courseId, token),
+    onSuccess: async (draft, editingTab) => {
       setBanner(null);
+      setCurriculumDirty(false);
+      setSubmitted(false);
       await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
-      navigate(`/admin/courses/${draft.id}?tab=curriculum`);
+      navigate(`${COURSES_HOME}/${draft.id}?tab=${editingTab === 'settings' ? 'curriculum' : editingTab}`);
     },
     onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not create a course version.') }),
   });
@@ -196,6 +217,7 @@ export function CourseBuilder() {
 
   const submitDetails = (event: FormEvent) => {
     event.preventDefault();
+    if (readOnly) return;
     setSubmitted(true);
     setBanner(null);
     if (titleError || descriptionError) return;
@@ -349,9 +371,22 @@ export function CourseBuilder() {
           </div>
 
           <Tabs className="mt-3 overflow-x-auto whitespace-nowrap" items={tabItems} value={tab} onChange={setTab} label="Course Builder sections" />
-          {status === 'published' && (
+          {course && !isArchived && versionLocked && tab !== 'settings' && (
+            <section aria-label="Create a draft for changes" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-sunken/40 px-4 py-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <LockIcon className="h-4 w-4 text-ink-muted" aria-hidden /> Version {course?.version_number ?? 1} is locked for delivery
+                </h2>
+                <p className="mt-1 text-xs text-ink-muted">{VERSIONED_CHANGES[tab]} require a new draft. Existing offerings keep this version.</p>
+              </div>
+              <Button size="sm" variant="primary" loading={newVersion.isPending} onClick={() => dirty ? setConfirmVersion(true) : newVersion.mutate(tab)}>
+                Create new version
+              </Button>
+            </section>
+          )}
+          {status === 'published' && !versionLocked && (
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button size="sm" variant="secondary" loading={newVersion.isPending} disabled={dirty || newVersion.isPending} onClick={() => newVersion.mutate()}>
+              <Button size="sm" variant="secondary" loading={newVersion.isPending} disabled={dirty || newVersion.isPending} onClick={() => newVersion.mutate(tab)}>
                 Create new version
               </Button>
               <p className="text-xs text-ink-muted">Publish the new version to use it for future offerings. Existing offerings keep their version.</p>
@@ -442,6 +477,8 @@ export function CourseBuilder() {
                   course={course}
                   token={token}
                   isArchived={isArchived}
+                  versionLocked={versionLocked}
+                  onAuthoringError={onAuthoringError}
                   onDirtyChange={setCurriculumDirty}
                   actionsRef={actionsRef}
                 />
@@ -451,7 +488,7 @@ export function CourseBuilder() {
             {/* Media Library */}
             {course && visited.has('media') && (
               <div role="tabpanel" id="panel-media" aria-label="Media Library" hidden={tab !== 'media'}>
-                <MediaAssetLibraryModal inline open readOnly={readOnly} onClose={() => setTab('curriculum')} courseId={course.id} token={token} />
+                <MediaAssetLibraryModal key={course.id} inline open readOnly={readOnly} onAuthoringError={onAuthoringError} onClose={() => setTab('curriculum')} courseId={course.id} token={token} />
               </div>
             )}
 
@@ -494,6 +531,15 @@ export function CourseBuilder() {
 
       <NavDrawer open={navOpen} onClose={closeNav} onNavigateRequest={(href) => requestLeave(href)} />
 
+      <ConfirmDialog
+        open={confirmVersion}
+        title="Create a draft from the saved version?"
+        description="The draft will start with the saved course. Any unsaved edits on this page will be discarded when the draft opens."
+        confirmLabel="Create new version"
+        tone="primary"
+        onCancel={() => setConfirmVersion(false)}
+        onConfirm={() => { setConfirmVersion(false); newVersion.mutate(tab); }}
+      />
       <ConfirmDialog
         open={archiveOpen}
         title="Archive this course?"

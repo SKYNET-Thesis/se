@@ -3,6 +3,7 @@ import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { publishedDependents } from "./course-prerequisites";
 import { LearningScopeService } from "./learning-scope.service";
+import { courseVersionRequired } from "./course-lifecycle";
 
 /**
  * Withdrawal of published content. Only possible while NO learner evidence depends on it; otherwise the content must be archived/closed,
@@ -20,7 +21,7 @@ export class UnpublishService {
       const course = rows[0];
       if (!course || !this.scope.canPublishOrganization(user, course.organization_id)) throw new NotFoundException("Course was not found.");
       if (course.status !== "published") throw new ConflictException("Only a published course can be unpublished.");
-      if (course.curriculum_locked) throw new ConflictException("This course version is locked for delivery. Create a new version to make changes.");
+      if (course.curriculum_locked) throw courseVersionRequired("Changing delivered course publication");
       const [dependents] = await tx.$queryRaw<Array<{ offerings: number; enrollments: number }>>`
         SELECT (SELECT count(*)::int FROM public.learning_course_offerings WHERE course_id=${courseId}::uuid) AS offerings,
                (SELECT count(*)::int FROM public.learning_enrollments WHERE course_id=${courseId}::uuid) AS enrollments`;

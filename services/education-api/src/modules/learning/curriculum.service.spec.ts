@@ -264,7 +264,9 @@ describe('CurriculumService', () => {
     query.mockReset()
       .mockResolvedValueOnce([lesson])
       .mockResolvedValueOnce([{ status: 'published', curriculum_locked: true }]);
-    await expect(service.updateSection(teacher as never, sectionId, { title: 'Renamed' })).rejects.toThrow(/Create a new course version/);
+    await expect(service.updateSection(teacher as never, sectionId, { title: 'Renamed' })).rejects.toMatchObject({
+      response: { code: 'COURSE_VERSION_LOCKED', message: expect.stringContaining('Create a new course version') },
+    });
     expect(sections.update).not.toHaveBeenCalled();
   });
 

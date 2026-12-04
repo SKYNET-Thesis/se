@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CourseBuilder } from './CourseBuilder';
+import { ApiError } from '../../lib/api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const waitFor = <T,>(callback: () => T) => vi.waitFor(callback, { timeout: 8000, interval: 25 });
@@ -216,17 +217,43 @@ describe('CourseBuilder', () => {
   });
 
   describe('EXISTING course', () => {
-    it('keeps the delivered version read-only and opens the new curriculum draft', async () => {
+    it.each([
+      ['details', 'Course title'],
+      ['curriculum', 'Modules, lessons, activities'],
+      ['media', 'Course media uploads'],
+    ])('explains which %s changes require a version and opens the draft on the same tab', async (tab, copy) => {
       const released = { ...existing, status: 'published', version_number: 1, curriculum_locked: true };
       const draft = { ...existing, id: 'course-2', version_number: 2 };
       api.course.mockImplementation(async (id: string) => id === draft.id ? draft : released);
       api.createCourseVersion.mockResolvedValue(draft);
-      await render('/admin/courses/course-1?tab=details');
+      await render(`/admin/courses/course-1?tab=${tab}`);
+      await waitFor(() => expect(container.querySelector('[aria-label="Create a draft for changes"]')?.textContent).toContain(copy));
       await waitFor(() => expect(titleInput()?.disabled).toBe(true));
+      expect(api.createCourseVersion).not.toHaveBeenCalled();
       await act(async () => { button('Create new version')!.click(); });
-      await waitFor(() => expect(location()).toBe('/admin/courses/course-2?tab=curriculum'));
+      await waitFor(() => expect(location()).toBe(`/admin/courses/course-2?tab=${tab}`));
       expect(api.createCourseVersion).toHaveBeenCalledWith('course-1', 'admin-token');
       await waitFor(() => expect(container.textContent).toContain('Version 2'));
+    });
+
+    it('keeps unsaved edits until the author confirms a new draft after the API reports a lock', async () => {
+      const draft = { ...existing, id: 'course-2', version_number: 2 };
+      api.course.mockImplementation(async (id: string) => id === draft.id ? draft : existing);
+      api.createCourseVersion.mockResolvedValue(draft);
+      api.updateGlobalCourse.mockRejectedValue(new ApiError(409, 'Create a new course version.', 'COURSE_VERSION_LOCKED'));
+      await render('/admin/courses/course-1?tab=details');
+      await waitFor(() => expect(titleInput()?.value).toBe(existing.title));
+      await type(titleInput(), 'Unsaved title');
+      await act(async () => { button('Save Changes')!.click(); });
+      await waitFor(() => expect(button('Create new version')).toBeDefined());
+      expect(titleInput().value).toBe('Unsaved title');
+      await act(async () => { button('Create new version')!.click(); });
+      await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+      expect(api.createCourseVersion).not.toHaveBeenCalled();
+      const dialog = document.querySelector('[role="dialog"]')!;
+      await act(async () => { button('Create new version', dialog)!.click(); });
+      await waitFor(() => expect(location()).toBe('/admin/courses/course-2?tab=details'));
+      await waitFor(() => expect(titleInput()?.value).toBe(existing.title));
     });
 
     it('opens the Curriculum tab with Course Outline and Content Editor side by side (direct URL / refresh)', async () => {

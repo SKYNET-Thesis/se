@@ -32,6 +32,7 @@ export interface MediaAssetLibraryModalProps {
   /** Render as a page section (Course Builder Media Library tab) instead of a dialog. */
   inline?: boolean;
   readOnly?: boolean;
+  onAuthoringError?: (error: unknown) => void;
 }
 
 const kindOf = kindOfMime;
@@ -55,7 +56,7 @@ const assetOf = (row: ApiLearningMedia, url = ''): MediaAsset => ({
   description: row.mime_type,
 });
 
-export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelectAsset, selectionMode = false, initialKind, disallowKinds, inline = false, readOnly = false }: MediaAssetLibraryModalProps) {
+export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelectAsset, selectionMode = false, initialKind, disallowKinds, inline = false, readOnly = false, onAuthoringError }: MediaAssetLibraryModalProps) {
   const client = useQueryClient();
   const [filterType, setFilterType] = useState(initialKind ?? '');
   const [search, setSearch] = useState('');
@@ -79,6 +80,7 @@ export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelec
       await client.invalidateQueries({ queryKey: ['learning-media', courseId] });
       setRetryFile(null);
     } catch (cause) {
+      onAuthoringError?.(cause);
       setError(cause instanceof Error ? cause.message : 'Learning Media upload failed.');
     } finally {
       setUploading(false);
@@ -93,6 +95,7 @@ export function MediaAssetLibraryModal({ open, onClose, courseId, token, onSelec
       await client.invalidateQueries({ queryKey: ['learning-media', courseId] });
       setNotice(archive ? `“${row.original_filename}” was archived. It is hidden from the library and can be restored.` : `“${row.original_filename}” was restored to the library.`);
     } catch (cause) {
+      onAuthoringError?.(cause);
       setError(cause instanceof Error ? cause.message : archive ? 'The file could not be archived.' : 'The file could not be restored.');
     } finally { setBusyId(null); }
   };

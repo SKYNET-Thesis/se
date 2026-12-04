@@ -22,6 +22,7 @@ import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
+import { assertCourseVersionWritable } from "../learning/course-lifecycle";
 
 @Injectable()
 export class EducationAdminService {
@@ -147,7 +148,7 @@ export class EducationAdminService {
       select: { id: true, status: true, curriculum_locked: true },
     });
     if (!course) throw new NotFoundException("Course was not found.");
-    if (course.curriculum_locked || course.status === 'archived') throw new ConflictException('Create a new course version to change released course details.');
+    assertCourseVersionWritable(course, 'Changing course details');
     if (dto.title !== undefined && !dto.title.trim()) throw new BadRequestException("Course title cannot be empty.");
     return this.prisma.learning_courses.update({
       where: { id: course.id },

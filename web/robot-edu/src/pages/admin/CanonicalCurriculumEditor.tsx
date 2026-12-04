@@ -123,6 +123,8 @@ export function CanonicalCurriculumEditor({
   token,
   onDirtyChange,
   isArchived: isArchivedProp = false,
+  versionLocked = false,
+  onAuthoringError,
   dragRef,
   initialViewMode = 'content',
   embedded = false,
@@ -132,6 +134,8 @@ export function CanonicalCurriculumEditor({
   token: string;
   onDirtyChange?: (dirty: boolean) => void;
   isArchived?: boolean;
+  versionLocked?: boolean;
+  onAuthoringError?: (error: unknown) => void;
   dragRef?: React.MutableRefObject<CurriculumEditorDragRef | null>;
   initialViewMode?: 'content' | 'structure';
   /** Inside the Course Builder workspace: no card chrome or title/action header (the workspace header owns those). */
@@ -204,7 +208,7 @@ export function CanonicalCurriculumEditor({
   const activityCurrentRef = useRef<Activity[] | null>(null);
 
   const isArchived = isArchivedProp || course.status === 'archived';
-  const readOnly = isArchived || Boolean(course.curriculum_locked);
+  const readOnly = isArchived || versionLocked || Boolean(course.curriculum_locked);
 
   const lessons = useQuery({
     queryKey: ['curriculum', course.id, 'lessons'],
@@ -256,11 +260,15 @@ export function CanonicalCurriculumEditor({
   const invalidateSections = () => qc.invalidateQueries({ queryKey: ['curriculum', lessonId, 'sections'] });
 
   const fail = (e: unknown) => {
+    onAuthoringError?.(e);
     setError(errorMessage(e));
     setNotice(null);
   };
   // A failed save keeps the dialog open with everything the user typed.
-  const failDialog = (e: unknown) => setDialogError(errorMessage(e));
+  const failDialog = (e: unknown) => {
+    onAuthoringError?.(e);
+    setDialogError(errorMessage(e));
+  };
   const closeDialogAfterSuccess = () => {
     setDialogError(null);
     setLessonDraft(null);
@@ -777,6 +785,7 @@ export function CanonicalCurriculumEditor({
             onDirtyChange?.(dirty);
           }}
           isArchived={readOnly}
+          onAuthoringError={onAuthoringError}
           onOpenPreview={embedded ? undefined : openPreview}
           onOpenPublish={embedded ? undefined : openPublish}
           onSnapshotChange={setContentSnapshot}
@@ -821,7 +830,7 @@ export function CanonicalCurriculumEditor({
               <li>
                 <strong>Lesson prerequisites:</strong> An activity can only be published once its parent lesson is published.
               </li>
-              {course.status === 'published' && course.curriculum_locked && (
+              {!embedded && course.status === 'published' && course.curriculum_locked && (
                 <li className="text-amber-700 dark:text-amber-400 font-medium">
                   This version is locked for delivery. Create a new course version to edit its curriculum.
                 </li>
