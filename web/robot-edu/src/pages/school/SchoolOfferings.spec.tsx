@@ -37,7 +37,7 @@ it('updates an active offering, then deactivates it only after confirmation', as
   const root = createRoot(host);
   const client = new QueryClient();
   const waitFor = (check: () => void) => vi.waitFor(async () => {
-    await act(async () => {});
+    await act(() => Promise.resolve());
     check();
   });
   try {
