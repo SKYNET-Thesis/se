@@ -348,7 +348,7 @@ class Run:
         self.rec("E7b", "WF01 allocation, WF02 grade/release, WF03 SIMULATION labels, WF04 review - screenshots", "MANUAL", "walk the screens as each role and attach screenshots (the labels and flows are UI facts)")
 
     def e8(self):
-        self.rec("E8", "Production grants on the nine tables: run docs/operations/production_rw_privilege_readonly_check.sql in the Supabase SQL editor", "MANUAL", "expected: no PUBLIC/anon/authenticated privilege")
+        self.rec("E8", "Production grants on the nine tables: run docs/operations/sql/production_rw_privilege_readonly_check.sql in the Supabase SQL editor", "MANUAL", "expected: no PUBLIC/anon/authenticated privilege")
 
     def do_cleanup(self):
         for item in list(self.created):

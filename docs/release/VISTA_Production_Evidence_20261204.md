@@ -24,7 +24,7 @@ Status words: **Production Deployed = YES (evidenced below). Production Accepted
 | Device provisioning | **enabled**: a single `POST /devices/enroll/start` with a non-existent code returned "Enrollment code was not found or has expired." (when disabled it returns a bare "Not found."). Whether `DEVICE_TOKEN_SECRET` is present and ≥ 32 characters is proven only when a device authenticates (Edge step below); it stays `OWNER_ACCEPTED_RISK` (not rotated) |
 
 ## 3. Not verified by me (and why)
-* **A direct SQL look at the Production grants after X** — I have no Production credentials. The postflight above is the privileged-role proof; for an independent confirmation run `docs/operations/production_rw_privilege_readonly_check.sql` in the Supabase SQL editor (read-only, role-independent) and send the result.
+* **A direct SQL look at the Production grants after X** — I have no Production credentials. The postflight above is the privileged-role proof; for an independent confirmation run `docs/operations/sql/production_rw_privilege_readonly_check.sql` in the Supabase SQL editor (read-only, role-independent) and send the result.
 * **Authenticated behaviour (WF01–WF04 screens, roles, tenant isolation)** — unauthenticated probes only prove the routes are mounted and guarded. See the E2E runbook.
 * Anything about the SO-101 hardware (not touched).
 

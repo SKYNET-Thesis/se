@@ -23,7 +23,7 @@ Create a file **only on your machine**, mode 600, e.g. `~/.vista-prod-e2e/accoun
 | E5 | **Student** `/ask-instructor`: ask in an enrolled classroom → **Instructor** `/teacher/questions` replies → Student sees "1 new answer", follows up, marks resolved | screenshots | PENDING |
 | E6 | **Tenant isolation / authorization** (safe, read-only requests): other-school admin/student get **404** for the ticket, the question, the device and the warranty; a Student gets 403/404 on `/support/requests` and `/education/devices/:id/support-requests`; an Instructor of another classroom gets 404 on the question | the status codes | PENDING |
 | E7 | **WF01–WF04 critical screens** (WF01 allocation, WF02 assignment + rubric + grade/release, WF03 experiment in SIMULATION with labels, WF04 teacher review) | screenshots | PENDING |
-| E8 | After X: Production grants — run `docs/operations/production_rw_privilege_readonly_check.sql`: no PUBLIC/anon/authenticated privilege on the nine tables | the result sets | PENDING |
+| E8 | After X: Production grants — run `docs/operations/sql/production_rw_privilege_readonly_check.sql`: no PUBLIC/anon/authenticated privilege on the nine tables | the result sets | PENDING |
 
 ## Already verified without credentials (see `VISTA_Production_Evidence_20261204.md`)
 Deployed SHA, health/readiness, every new and WF route mounted and guarded (401), new web routes present, device provisioning enabled, X postflight 106/0.

@@ -62,7 +62,7 @@ Output: PASS / FAIL / BLOCKED / MANUAL per row and a JSON report in `~/.vista-pr
 The real Edge device is never suspended or revoked by the harness. The refused requests of E6 create nothing.
 
 ## 6. Manual rows (UI facts the API cannot prove)
-E2c (instructor grades/releases, student sees the result), E7b (WF01 allocation, WF02 grade/release, WF03 SIMULATION labels, WF04 review — screenshots), E8 (run `docs/operations/production_rw_privilege_readonly_check.sql`: no PUBLIC/anon/authenticated privilege on the nine tables).
+E2c (instructor grades/releases, student sees the result), E7b (WF01 allocation, WF02 grade/release, WF03 SIMULATION labels, WF04 review — screenshots), E8 (run `docs/operations/sql/production_rw_privilege_readonly_check.sql`: no PUBLIC/anon/authenticated privilege on the nine tables).
 
 ## 7. Closing rule
 Production Accepted only when E0–E8 are PASS (MANUAL rows completed with evidence) on `84aa30f3…`. If a row FAILS, record it in the result sheet, fix the minimal cause, re-run only that flow. Then freeze: tag `84aa30f3…` as the demo version.
