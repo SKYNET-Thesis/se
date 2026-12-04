@@ -46,7 +46,7 @@ export class LearningScopeService {
         SELECT 1 FROM public.learning_classroom_members cm
         JOIN public.memberships m ON m.id=cm.membership_id
         WHERE cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid
-          AND cm.status='active' AND m.status='active' AND m.organization_id=c.organization_id
+          AND cm.status='active' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
       ) OR EXISTS (
         -- Organization-wide access is reserved for school administrators; instructors need a classroom relationship.
         SELECT 1 FROM public.memberships m
@@ -54,7 +54,7 @@ export class LearningScopeService {
         JOIN public.role_permissions rp ON rp.role_id=m.role_id
         JOIN public.permissions p ON p.id=rp.permission_id
         WHERE m.user_id=${user.vistaUserId}::uuid AND m.organization_id=c.organization_id
-          AND m.status='active' AND p.code='learning.delivery.manage'
+          AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND p.code='learning.delivery.manage'
       )
     `;
     return rows.map((row) => row.classroom_id);
@@ -81,11 +81,11 @@ export class LearningScopeService {
       SELECT c.id AS classroom_id FROM public.learning_classrooms c WHERE c.id=${classroomId}::uuid AND (
         EXISTS (SELECT 1 FROM public.learning_classroom_members cm JOIN public.memberships m ON m.id=cm.membership_id
           WHERE cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.classroom_role IN ('teacher','teaching_assistant')
-            AND cm.status='active' AND m.status='active' AND m.organization_id=c.organization_id
+            AND cm.status='active' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
             AND EXISTS (SELECT 1 FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=m.role_id AND p.code='learning.delivery.manage'))
         OR EXISTS (SELECT 1 FROM public.memberships m JOIN public.roles r ON r.id=m.role_id AND r.code='school_admin' JOIN public.role_permissions rp ON rp.role_id=m.role_id
           JOIN public.permissions p ON p.id=rp.permission_id WHERE m.user_id=${user.vistaUserId}::uuid
-            AND m.organization_id=c.organization_id AND m.status='active' AND p.code='learning.delivery.manage')
+            AND m.organization_id=c.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND p.code='learning.delivery.manage')
       )`;
     return rows.length > 0;
   }
@@ -95,12 +95,12 @@ export class LearningScopeService {
     const rows = await this.prisma.$queryRaw<{ classroom_id: string }[]>`
       SELECT c.id AS classroom_id FROM public.learning_classrooms c WHERE c.id=${classroomId}::uuid AND (
         EXISTS (SELECT 1 FROM public.learning_classroom_members cm JOIN public.memberships m ON m.id=cm.membership_id
-          WHERE cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' AND m.status='active'
+          WHERE cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
             AND m.organization_id=c.organization_id AND cm.classroom_role IN ('teacher','teaching_assistant')
             AND NOT EXISTS (SELECT 1 FROM unnest(${permissions}::text[]) required(code) WHERE NOT EXISTS (
               SELECT 1 FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=m.role_id AND p.code=required.code)))
         OR EXISTS (SELECT 1 FROM public.memberships m JOIN public.roles r ON r.id=m.role_id AND r.code='school_admin' WHERE m.user_id=${user.vistaUserId}::uuid AND m.organization_id=c.organization_id
-          AND m.status='active' AND NOT EXISTS (SELECT 1 FROM unnest(${permissions}::text[]) required(code) WHERE NOT EXISTS (
+          AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND NOT EXISTS (SELECT 1 FROM unnest(${permissions}::text[]) required(code) WHERE NOT EXISTS (
             SELECT 1 FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=m.role_id AND p.code=required.code)))
       )`;
     if (!rows.length) throw new NotFoundException("Classroom was not found.");
@@ -128,7 +128,7 @@ export class LearningScopeService {
       JOIN public.memberships m ON m.id = cm.membership_id
       JOIN public.learning_classrooms c ON c.id = cm.classroom_id
       WHERE cm.classroom_id=${classroomId}::uuid AND cm.user_id=${user.vistaUserId}::uuid
-        AND cm.classroom_role='student' AND cm.status='active' AND m.status='active'
+        AND cm.classroom_role='student' AND cm.status='active' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
         AND m.organization_id=c.organization_id
         AND (NOT ${requireEnrollment}::boolean OR (
           c.status='active' AND EXISTS (

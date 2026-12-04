@@ -56,6 +56,7 @@ export function TeacherAssignmentEditor() {
   const [classroomId, setClassroomId] = useState(routeClassroomId ?? searchParams.get('classroomId') ?? '');
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
+  const [pythonLab, setPythonLab] = useState(false);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
@@ -96,12 +97,14 @@ export function TeacherAssignmentEditor() {
   const option = deliveryOptions.data?.find((item) => item.lesson_id === lessonId);
   const challenge = option?.challenges.find((item) => item.id === challengeId);
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
+  // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
+  const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : option?.rubric ?? [];
   const gradingMethod = academic.data ? academic.data.gradingMethod : existing?.grading_method;
-  const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod) : null;
+  const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod, isPython) : null;
   const challengeName = challenge?.title ?? (challengeId && challengeId === existing?.challenge_id ? existing.challenge_title ?? 'Selected challenge' : null);
   const classroom = classrooms.data?.find((item) => item.id === classroomId);
   const courseTitle = deliveryOptions.data?.[0]?.course_title ?? '';
@@ -123,7 +126,7 @@ export function TeacherAssignmentEditor() {
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
     if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions)); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions })) as { assignment_id: string };
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}) })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -206,8 +209,10 @@ export function TeacherAssignmentEditor() {
 
         <>
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
-              <Field label="Challenge" hint={lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
-                <select {...props} disabled={disabledAll || lockedStructure || !lessonId} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
+              <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={isPython} disabled={disabledAll || lockedStructure || Boolean(challengeId)} onChange={(event) => setPythonLab(event.target.checked)} aria-label="Python Lab assignment" />
+                <span><strong>Python Lab assignment</strong> — students write Python, run it in simulation on a school Edge device and submit a completed run. Graded by you with the rubric; nothing is graded automatically. {lockedStructure ? 'The language cannot be changed after creation.' : 'Not available together with a Blockly challenge.'}</span></label>
+              <Field label="Challenge" hint={isPython ? 'Python Lab assignments do not use a Blockly challenge.' : lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
+                <select {...props} disabled={disabledAll || lockedStructure || !lessonId || isPython} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
                   <option value="">No challenge</option>{challengeId && !challenge && <option value={challengeId}>{challengeName}</option>}{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                 </select>)}</Field>
               {challenge ? (
@@ -216,7 +221,7 @@ export function TeacherAssignmentEditor() {
                   <div><dt className="text-xs text-ink-subtle">Description and requirements</dt><dd className="whitespace-pre-wrap text-ink-muted">{challenge.description?.trim() || 'This challenge has no written description.'}</dd></div>
                   <div><dt className="text-xs text-ink-subtle">Evaluation criteria</dt><dd>{challenge.conditions?.length ? <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-muted">{challenge.conditions.map((condition, index) => <li key={`${condition.ruleKey}-${index}`}><span className="capitalize">{condition.type}</span>: {condition.description?.trim() || condition.ruleKey}</li>)}</ul> : <span className="text-ink-muted">No criteria are stored for this challenge.</span>}</dd></div>
                 </dl>
-              ) : <div className="mt-4"><Note>{challengeId ? `“${challengeName}” is attached. Its details are not in the current challenge list.` : lessonId ? 'Without a challenge, students program freely and there are no stored success conditions to validate against. Your instructor review is the only assessment.' : 'Choose a module to see its challenges.'}</Note></div>}
+              ) : <div className="mt-4"><Note>{isPython ? 'Students write Python for this assignment. Your instructor review with the rubric is the only assessment.' : challengeId ? `“${challengeName}” is attached. Its details are not in the current challenge list.` : lessonId ?'Without a challenge, students program freely and there are no stored success conditions to validate against. Your instructor review is the only assessment.' : 'Choose a module to see its challenges.'}</Note></div>}
             </Section>
 
             <Section step={4} title="Submission settings">

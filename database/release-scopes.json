@@ -309,6 +309,105 @@
         "functions": 15
       },
       "verifier": "tu"
+    },
+    "R-W": {
+      "description": "COMBINED scope R-W: migration R (device provisioning: robot_devices, device_enrollment_challenges; permission education.devices.manage for school_admin), V (Student Python Lab: python_lab_jobs, python_lab_job_events; simulation-only CHECK) and W (device technical support: device_support_requests, device_support_events, device_warranty_records; Student 'Ask instructor': learning_help_questions, learning_help_messages). Nine new tables, RLS + one backend policy each, one new permission. Applied in the order R, V, W in ONE release because the release planner requires the pending ledger set to equal the scope exactly. No existing table, column, policy, trigger, function or row is changed.",
+      "productionStatus": "RELEASED 2026-12-03 (GitHub run 47142073932, approval gh-run-47142073932-1): R, V and W were applied and recorded in the ledger; the postflight failed on 7 table-privilege checks (V and W lacked REVOKE). DO NOT RE-RUN: superseded by scope X, which corrects the privileges without re-applying R, V or W.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required"
+      ],
+      "versions": [
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions"
+      ],
+      "sha256": {
+        "20261203_r_device_provisioning": "8f776afb34200e120261058530957518f4a431132fc4e52afc8d1487f7f7aff2",
+        "20261203_v_python_lab_jobs": "15a3a9efe7b68a44af290828813fe08a3984941f2515d217c1b4ac1e0669361c",
+        "20261204_w_support_and_learning_questions": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 92,
+        "rls_enabled": 50,
+        "policies": 49,
+        "triggers": 22,
+        "functions": 15
+      },
+      "expectedCatalogAfter": {
+        "tables": 101,
+        "rls_enabled": 59,
+        "policies": 58,
+        "triggers": 22,
+        "functions": 15
+      },
+      "verifier": "rw"
+    },
+    "X": {
+      "description": "Scope X: migration X revokes PUBLIC/anon/authenticated table privileges on the seven tables created by V and W (python_lab_jobs, python_lab_job_events, device_support_requests, device_support_events, device_warranty_records, learning_help_questions, learning_help_messages). Restrictive only: REVOKE statements, no object created or dropped, no row written, R/V/W not re-applied. Supersedes the failed postflight of R-W.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Corrects the privilege exposure left by R-W (run 47142073932: R, V, W applied, postflight failed on 7 privilege checks). The API/Web must NOT be deployed before this scope is applied and its verifier passes.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required",
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions"
+      ],
+      "versions": [
+        "20261204_x_revoke_exposed_privileges"
+      ],
+      "sha256": {
+        "20261204_x_revoke_exposed_privileges": "d8cf2fe5d3b7e089852a6e4fe293d93c1cc460cf3552246febd86d662488f867"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 101,
+        "rls_enabled": 59,
+        "policies": 58,
+        "triggers": 22,
+        "functions": 15
+      },
+      "expectedCatalogAfter": {
+        "tables": 101,
+        "rls_enabled": 59,
+        "policies": 58,
+        "triggers": 22,
+        "functions": 15
+      },
+      "verifier": "x"
     }
   }
 }

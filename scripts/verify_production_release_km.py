@@ -77,10 +77,10 @@ def runtime_sequence_allowlist(root: Path) -> set[str]:
 # verification still rejects their tables. Only the DISPOSABLE staged path (staged=True: migration M applied through
 # apply_staged_migration_to_test_database.py, optionally followed by these) accepts them, and only with the EXACT grants their own SQL declares
 # (parsed here, never hand-copied), RLS enabled and nothing for PUBLIC/anon/authenticated.
-STAGED_EXTENSION_FILES = ["database/staged-migrations/20261120_r_device_provisioning.sql"]
+STAGED_EXTENSION_FILES: list[str] = []  # R and V were promoted to the release inventory (scope R-W); nothing is staged any more
 # Additive tables created by LATER released scopes (not staged): once such a scope is applied its table legitimately holds runtime grants, so the K-L/K-M
 # verifiers accept it (only when it exists, and only with the EXACT grants its own SQL declares). Scope S: classroom_lab_sessions.
-RELEASED_EXTENSION_FILES = ["database/migrations/20261127_s_classroom_lab_sessions.sql"]
+RELEASED_EXTENSION_FILES = ["database/migrations/20261127_s_classroom_lab_sessions.sql", "database/migrations/20261203_r_device_provisioning.sql", "database/migrations/20261203_v_python_lab_jobs.sql", "database/migrations/20261204_w_support_and_learning_questions.sql"]
 
 
 def staged_extension_privileges(root: Path, files: list[str] | None = None) -> dict[str, set[str]]:

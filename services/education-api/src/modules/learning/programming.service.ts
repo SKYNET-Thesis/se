@@ -6,6 +6,7 @@ import { CreateProgramDto } from "./dto/create-program.dto";
 import { CreateProgramVersionDto } from "./dto/create-program-version.dto";
 import { SubmitAttemptDto } from "./dto/submit-attempt.dto";
 import { UpdateProgramDto } from "./dto/update-program.dto";
+import { PLAN_SCHEMA, PlanError, validatePlan } from "../python-lab/python-plan";
 import { assertRobotProgramBounds } from "./robot-program-limits";
 import { LearningScopeService } from "./learning-scope.service";
 import { assertAttemptOpen, loadOwnAttempt, loadOwnAttemptByProgram } from "./attempt-lifecycle";
@@ -289,6 +290,14 @@ export class ProgrammingService {
 
   private validateRobotProgram(value: Record<string, unknown>, allowLearningPreview?: boolean): void {
     assertRobotProgramBounds(value);
+    // A Python Lab program (kind "so101_plan"): a SIMULATION-validated SO-101 plan produced by the Edge sandbox. It has its own versioned validator; it can never reach the
+    // physical path (that path demands a persisted symbolic PASS, which a Python plan does not have).
+    if (value && typeof value === "object" && value.kind === "so101_plan") {
+      try { validatePlan({ schema: PLAN_SCHEMA, schemaVersion: value.planVersion, steps: value.steps }); }
+      catch (error) { if (error instanceof PlanError) throw new BadRequestException({ code: error.code, message: `Python plan rejected: ${error.message}` }); throw error; }
+      if (value.schemaVersion !== 1) throw new BadRequestException("RobotProgram must be a version 1 robot_program with steps.");
+      return;
+    }
     if (!value || typeof value !== "object" || value.schemaVersion !== 1 || value.kind !== "robot_program" || !Array.isArray(value.steps)) {
       throw new BadRequestException("RobotProgram must be a version 1 robot_program with steps.");
     }

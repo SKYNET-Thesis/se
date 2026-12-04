@@ -1,0 +1,2 @@
+cryptography>=42
+mujoco>=3.2        # real physics engine for `--engine mujoco` (the default); `--engine mock` needs nothing

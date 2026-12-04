@@ -24,6 +24,19 @@ describe('F09 evaluation readiness rule', () => {
   });
 });
 
+describe('F09 with Python Lab assignments', () => {
+  const python = { language: 'python' };
+
+  it('explains automatic grading without mentioning Blockly, and accepts manual or unset grading', () => {
+    const issue = evaluationReadinessIssue({ constraints: python, challengeId: null, gradingMethod: 'automatic' });
+    expect(issue?.code).toBe('EVALUATION_NOT_CONFIGURED');
+    expect(issue?.message).toContain('Python Lab');
+    expect(issue?.message).not.toContain('Blockly');
+    expect(evaluationReadinessIssue({ constraints: python, challengeId: null, gradingMethod: 'manual' })).toBeNull();
+    expect(evaluationReadinessIssue({ constraints: python, challengeId: null, gradingMethod: null })).toBeNull();
+  });
+});
+
 describe('F09 publish cannot bypass evaluation readiness', () => {
   const publish = (row: Record<string, unknown>) => {
     const query = jest.fn()

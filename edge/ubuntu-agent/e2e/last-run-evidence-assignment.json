@@ -1,0 +1,147 @@
+{
+ "summary": {
+  "PASS": 19,
+  "FAIL": 0
+ },
+ "results": [
+  {
+   "test": "Teacher creates a Python assignment through the EXISTING authoring API (constraints.language='python')",
+   "status": "PASS",
+   "evidence": "{\"language\": \"python\"}"
+  },
+  {
+   "test": "Unknown language rejected by DTO validation",
+   "status": "PASS",
+   "evidence": 400
+  },
+  {
+   "test": "Student sees the Python assignment but NOT the Blockly one",
+   "status": "PASS",
+   "evidence": {
+    "status": 200,
+    "count": 3
+   }
+  },
+  {
+   "test": "Run completes in simulation on the Edge (precondition)",
+   "status": "PASS",
+   "evidence": "COMPLETED"
+  },
+  {
+   "test": "A FAILED run cannot be submitted (409 JOB_NOT_COMPLETED)",
+   "status": "PASS",
+   "evidence": [
+    409,
+    "JOB_NOT_COMPLETED"
+   ]
+  },
+  {
+   "test": "A Blockly assignment does not accept Python (409 NOT_A_PYTHON_ASSIGNMENT)",
+   "status": "PASS",
+   "evidence": [
+    409,
+    "NOT_A_PYTHON_ASSIGNMENT"
+   ]
+  },
+  {
+   "test": "Another user cannot submit the student's run (404)",
+   "status": "PASS",
+   "evidence": 404
+  },
+  {
+   "test": "Student submits the COMPLETED run to the assignment",
+   "status": "PASS",
+   "evidence": [
+    200,
+    {
+     "state": "submitted",
+     "alreadySubmitted": false
+    }
+   ]
+  },
+  {
+   "test": "Submission uses the existing tables: status=submitted, workspace language=python, plan stored, attempt submitted, NO automatic score",
+   "status": "PASS",
+   "evidence": "submitted|python|c829f0ca-fee4-4149-a0e3-3d33e5dc2928|4|submitted|null"
+  },
+  {
+   "test": "Submitting twice is idempotent (one submission row)",
+   "status": "PASS",
+   "evidence": [
+    200,
+    "1"
+   ]
+  },
+  {
+   "test": "The run shows its submission link to the student",
+   "status": "PASS",
+   "evidence": {
+    "state": "submitted",
+    "attemptId": "f94f7b8a-a46a-4fae-9a3c-22a8b5397db2",
+    "submittedAt": "2026-12-03T06:20:57.938Z",
+    "submissionId": "688c6329-cd08-4bc7-9c52-d73d62035505",
+    "classroomAssignmentId": "2d2f5c7c-df8b-45f6-bc0d-e00f828e73ac"
+   }
+  },
+  {
+   "test": "Instructor sees the submission in the EXISTING classroom submissions list",
+   "status": "PASS",
+   "evidence": [
+    200,
+    1
+   ]
+  },
+  {
+   "test": "Instructor detail carries the Python source and the simulated plan",
+   "status": "PASS",
+   "evidence": [
+    200,
+    "python"
+   ]
+  },
+  {
+   "test": "Before grading nothing is released to the student",
+   "status": "PASS",
+   "evidence": {
+    "attemptId": "f94f7b8a-a46a-4fae-9a3c-22a8b5397db2",
+    "released": false
+   }
+  },
+  {
+   "test": "Instructor grades with the existing rubric (5/6 + 4/4)",
+   "status": "PASS",
+   "evidence": [
+    201,
+    "[{'id': '688c6329-cd08-4bc7-9c52-d73d62035505', 'assignment_id': '8239ac6a-c3d3-4557-948f-f3d24bb848"
+   ]
+  },
+  {
+   "test": "A saved but unreleased grade is still hidden from the student",
+   "status": "PASS",
+   "evidence": {
+    "attemptId": "f94f7b8a-a46a-4fae-9a3c-22a8b5397db2",
+    "released": false
+   }
+  },
+  {
+   "test": "Instructor releases the grade through the existing release flow",
+   "status": "PASS",
+   "evidence": [
+    201,
+    "{'attemptId': 'f94f7b8a-a46a-4fae-9a3c-22a8b5397db2', 'released': True, 'releasedAt': '2026-12-03T06"
+   ]
+  },
+  {
+   "test": "After release the student sees the grade and feedback",
+   "status": "PASS",
+   "evidence": {
+    "released": true
+   }
+  },
+  {
+   "test": "Expired membership: even a read of the run/submit is denied by the guard",
+   "status": "PASS",
+   "evidence": 403
+  }
+ ]
+}

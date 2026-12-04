@@ -97,7 +97,7 @@ export class ProgressionService {
       JOIN public.learning_enrollments e ON e.course_id=co.id AND e.offering_id=o.id AND e.classroom_id=c.id
         AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active'
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.classroom_role='student' AND cm.status='active'
-      JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.organization_id=c.organization_id
+      JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
       LEFT JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id AND ca.classroom_id=c.id AND ca.status='published'
       LEFT JOIN LATERAL (
         SELECT att.id, att.status, att.score, att.result_snapshot, att.submitted_at
@@ -145,7 +145,7 @@ export class ProgressionService {
         LEFT JOIN public.learning_challenges ch ON ch.id=la.challenge_id AND ch.status='published'
         JOIN public.learning_classroom_members cm ON cm.classroom_id=ca.classroom_id
           AND cm.user_id=a.learner_user_id AND cm.classroom_role='student' AND cm.status='active'
-        JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=a.learner_user_id AND m.status='active'
+        JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=a.learner_user_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
         JOIN public.learning_classrooms classroom ON classroom.id=ca.classroom_id AND classroom.organization_id=m.organization_id
         WHERE a.id=${attemptId}::uuid AND a.learner_user_id=${user.vistaUserId}::uuid
           AND a.status IN ('in_progress','submitted','evaluated')
@@ -416,7 +416,7 @@ export class ProgressionService {
         JOIN public.learning_classroom_members cm ON cm.classroom_id=classroom.id AND cm.user_id=e.learner_user_id
           AND cm.classroom_role='student' AND cm.status='active'
         JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id
-          AND m.organization_id=classroom.organization_id AND m.status='active'
+          AND m.organization_id=classroom.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
         WHERE e.course_id=c.id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active'
       )`;
     const course = courses[0];

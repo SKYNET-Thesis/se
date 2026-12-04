@@ -1,0 +1,52 @@
+"""Gateway in front of a LeRobot-style follower driver.
+
+Claude 02 showed on LeRobot 0.6.2 (fake bus) that `send_action` forwards an absolute 500° command and that the relative step cap lets NaN through.
+LeRobot's own limits are therefore NOT a safety layer here. `SafeFollower` validates every action itself and either forwards it unchanged or
+refuses; it never clamps or rewrites a value. It does not open hardware: the wrapped driver is injected by the caller.
+"""
+import math
+
+from .plan import GRIPPER_RANGE, JOINT_LIMITS_DEG, MAX_SPEED_DEG_S
+
+
+class ActionRefused(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def check_action(action, current=None, dt=None):
+    """`action`: {'<joint>.pos': degrees, 'gripper.pos': percent} for ALL joints. `current`/`dt` enable the relative speed check."""
+    expected = {f'{j}.pos' for j in JOINT_LIMITS_DEG} | {'gripper.pos'}
+    if not isinstance(action, dict) or set(action) != expected:
+        raise ActionRefused('BAD_KEYS', 'action must contain exactly the six SO-101 joint targets')
+    for key, value in action.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ActionRefused('NOT_A_NUMBER', f'{key} is not a number')
+        if not math.isfinite(value):
+            raise ActionRefused('NOT_FINITE', f'{key} is NaN/Infinity')
+        lo, hi = GRIPPER_RANGE if key == 'gripper.pos' else JOINT_LIMITS_DEG[key[:-4]]
+        if not lo <= value <= hi:
+            raise ActionRefused('OUT_OF_RANGE', f'{key}={value} outside [{lo}, {hi}]')
+    if current is not None:
+        if dt is None or isinstance(dt, bool) or not isinstance(dt, (int, float)) or not math.isfinite(dt) or dt <= 0:
+            raise ActionRefused('INVALID_TIMING', 'dt must be a positive finite number')
+        for key in expected:
+            if key == 'gripper.pos':
+                continue
+            cur = current.get(key)
+            if isinstance(cur, bool) or not isinstance(cur, (int, float)) or not math.isfinite(cur):
+                raise ActionRefused('BAD_STATE', f'current {key} is not a finite number')
+            if not abs(action[key] - cur) / dt <= MAX_SPEED_DEG_S:  # negated <= so NaN can never pass
+                raise ActionRefused('TOO_FAST', f'{key} step exceeds {MAX_SPEED_DEG_S} deg/s')
+
+
+class SafeFollower:
+    def __init__(self, driver, authorize):
+        self._driver, self._authorize = driver, authorize  # authorize() -> bool: ownership + approval + stop-latch, evaluated on EVERY action
+
+    def send_action(self, action, dt):
+        if not self._authorize():
+            raise ActionRefused('NOT_AUTHORIZED', 'hardware ownership/approval is not valid')
+        check_action(action, current=self._driver.get_observation(), dt=dt)
+        return self._driver.send_action(action)

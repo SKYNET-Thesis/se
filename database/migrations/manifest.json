@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "eea50dc9c6bdd579d2d02b75284ed2ef8a0f1356",
+  "sourceCommit": "0304cd3c53c62b795abd6ea9afaeb760b89b292c",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -98,6 +98,30 @@
       "path": "database/migrations/20261128_u_staff_password_change_required.sql",
       "sha256": "4c0225e1f1836b4135c275d672015d2e0137c348b5cbb2959bcebe487c3b6e2f",
       "order": 16
+    },
+    {
+      "version": "20261203_r_device_provisioning",
+      "path": "database/migrations/20261203_r_device_provisioning.sql",
+      "sha256": "8f776afb34200e120261058530957518f4a431132fc4e52afc8d1487f7f7aff2",
+      "order": 17
+    },
+    {
+      "version": "20261203_v_python_lab_jobs",
+      "path": "database/migrations/20261203_v_python_lab_jobs.sql",
+      "sha256": "15a3a9efe7b68a44af290828813fe08a3984941f2515d217c1b4ac1e0669361c",
+      "order": 18
+    },
+    {
+      "version": "20261204_w_support_and_learning_questions",
+      "path": "database/migrations/20261204_w_support_and_learning_questions.sql",
+      "sha256": "eb0260378a1092ddfd3b51b96a5f943ef190b3b70fd659eb4464927c0ca96c54",
+      "order": 19
+    },
+    {
+      "version": "20261204_x_revoke_exposed_privileges",
+      "path": "database/migrations/20261204_x_revoke_exposed_privileges.sql",
+      "sha256": "d8cf2fe5d3b7e089852a6e4fe293d93c1cc460cf3552246febd86d662488f867",
+      "order": 20
     }
   ]
 }

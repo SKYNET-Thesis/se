@@ -15,9 +15,15 @@ export function usesSymbolicEvaluation(constraints: unknown): boolean {
   return kind !== 'knowledge_check' && kind !== 'physical_lab';
 }
 
+/** Python Lab assignments (`constraints.language = 'python'`) never take a challenge and nothing grades them automatically. */
+function isPythonAssignment(constraints: unknown): boolean {
+  return Boolean(constraints) && typeof constraints === 'object' && (constraints as { language?: unknown }).language === 'python';
+}
+
 export function evaluationReadinessIssue(input: EvaluationReadinessInput): { code: string; message: string } | null {
   if (!usesSymbolicEvaluation(input.constraints)) return null;
   if (input.gradingMethod === 'automatic' && !input.challengeId) {
+    if (isPythonAssignment(input.constraints)) return { code: EVALUATION_NOT_CONFIGURED, message: 'Python Lab assignments are graded by the instructor with the rubric, so automatic grading is not available. Change the grading method to Manual.' };
     return { code: EVALUATION_NOT_CONFIGURED, message: 'Automatic grading needs a Blockly challenge with success conditions. Change the grading method to Manual, or create a new assignment with a challenge.' };
   }
   if (input.challengeId && input.successConditionCount === 0) {

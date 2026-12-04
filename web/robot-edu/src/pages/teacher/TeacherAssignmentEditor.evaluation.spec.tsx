@@ -67,6 +67,21 @@ describe('TeacherAssignmentEditor evaluation readiness (F09)', () => {
     expect(document.body.textContent).toContain('Publish to the classroom?');
   });
 
+  it('shows a saved Python Lab draft as Python and never asks it for a Blockly challenge', async () => {
+    mocks.list.mockResolvedValue([draft({ constraints: { language: 'python' } })]);
+    mocks.getAcademic.mockResolvedValue({ gradingMethod: 'automatic', learningObjectives: [], passScore: null, maxScore: null });
+    await render();
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Python Lab assignment"]')?.checked).toBe(true);
+    const readiness = container.querySelector('[data-testid="evaluation-readiness"]')?.textContent;
+    expect(readiness).toContain('Python Lab assignments are graded by you');
+    expect(readiness).not.toContain('Blockly');
+    expect(container.textContent).toContain('Python Lab assignments do not use a Blockly challenge.');
+    expect(container.textContent).not.toContain('Choose it now');
+    await act(async () => { publishButton().click(); });
+    expect(document.body.textContent).not.toContain('Publish to the classroom?');
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
   it('names an attached challenge that is no longer in the selectable list', async () => {
     mocks.list.mockResolvedValue([draft({ challenge_id: 'ch-old', challenge_title: 'Archived patrol' })]);
     await render();
