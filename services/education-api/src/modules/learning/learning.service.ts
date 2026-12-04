@@ -1,3 +1,4 @@
+import { evaluationReadinessIssue } from './assignment-evaluation';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { prerequisiteProblems, publishedDependents } from './course-prerequisites';
 import { assertLevel, LEVEL_LABELS, MAX_PREREQUISITES, normalizeTags, SUGGESTED_TAGS, type AcademicLevel } from './course-academic';
@@ -771,8 +772,10 @@ export class LearningService {
   async publishAssignment(user:AuthenticatedUser,classroomId:string,assignmentId:string){
     await this.scope.assertTeacherClassroomAccess(user,classroomId);
     return this.prisma.$transaction(async(tx)=>{
-      const deliveries=await tx.$queryRaw<{id:string;status:string;constraints:unknown;challenge_id:string|null;classroom_status:string}[]>`
-        SELECT ca.id,ca.status,a.constraints,a.challenge_id,c.status AS classroom_status FROM public.learning_classroom_assignments ca
+      const deliveries=await tx.$queryRaw<{id:string;status:string;constraints:unknown;challenge_id:string|null;classroom_status:string;grading_method?:string|null;success_condition_count?:number|null}[]>`
+        SELECT ca.id,ca.status,a.constraints,a.challenge_id,c.status AS classroom_status,a.grading_method,
+          (SELECT count(*)::int FROM public.learning_challenge_conditions cc WHERE cc.challenge_id=a.challenge_id AND cc.condition_type='success') AS success_condition_count
+        FROM public.learning_classroom_assignments ca
         JOIN public.learning_assignments a ON a.id=ca.assignment_id
         JOIN public.learning_classrooms c ON c.id=ca.classroom_id
         WHERE ca.classroom_id=${classroomId}::uuid AND ca.assignment_id=${assignmentId}::uuid
@@ -791,6 +794,9 @@ export class LearningService {
         if (!questions[0]?.count || questions[0].unavailable) throw new ConflictException('Quiz requires published QuestionVersions before delivery.');
       }
       if(delivery.status==='draft'){
+        // F09: checked only on the draft -> published step, so authoring a draft stays free and published work is untouched.
+        const issue=evaluationReadinessIssue({constraints:delivery.constraints,challengeId:delivery.challenge_id,gradingMethod:delivery.grading_method,successConditionCount:delivery.success_condition_count});
+        if(issue) throw new ConflictException(issue);
         await tx.$queryRaw`
           UPDATE public.learning_classroom_assignments
           SET status='published',published_by=${user.vistaUserId}::uuid

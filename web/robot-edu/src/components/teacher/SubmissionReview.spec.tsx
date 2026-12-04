@@ -35,7 +35,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 let container: HTMLDivElement; let root: Root;
-const mount = async (ui: React.ReactElement) => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/teacher/submissions']}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); };
+const mount = async (ui: React.ReactElement) => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/teacher/submissions']}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); return client; };
 const button = (name: string) => [...container.querySelectorAll('button')].find((el) => el.textContent?.trim() === name) as HTMLButtonElement | undefined;
 const typeInto = async (el: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
 
@@ -43,6 +43,25 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); });
 
 describe('SubmissionReviewDetail', () => {
+  it('never claims there are no attachments after the file list fails to reload (F16)', async () => {
+    mocks.submission.mockResolvedValue(detail());
+    const client = await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    expect(container.textContent).toContain('No files were attached to this attempt.');
+
+    // what DevTools request blocking does on window focus: the earlier empty list stays cached, the reload fails
+    mocks.attemptFiles.mockRejectedValue(new TypeError('Failed to fetch'));
+    await act(async () => { await client.refetchQueries({ queryKey: ['teacher-attempt-files'] }); });
+    await flush();
+    expect(container.textContent).toContain('Attachments could not be loaded.');
+    expect(container.textContent).not.toContain('No files were attached');
+
+    mocks.attemptFiles.mockResolvedValue([]);
+    await act(async () => { (button('Retry') as HTMLButtonElement).click(); });
+    await flush();
+    expect(container.textContent).not.toContain('Attachments could not be loaded.');
+    expect(container.textContent).toContain('No files were attached to this attempt.');
+  });
+
   it('shows the submitted ProgramVersion read-only and keeps Save Assessment and Release Grade separate', async () => {
     mocks.submission.mockResolvedValue(detail());
     await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);

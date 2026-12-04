@@ -12,6 +12,7 @@ import { UNSAVED_MESSAGE, useUnsavedChangesWarning } from '../../hooks/useUnsave
 import { AssignmentConfigPanel } from '../../components/assignments/AssignmentConfigPanel';
 import { assignmentApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { statusPresentation } from '../../queries/teacherAssignmentsModel';
+import { evaluationIssue } from '../../queries/assignmentEvaluation';
 import { createDraftBody, createUpdateBody, draftForDeliveryOption, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
 
 export interface AssignmentFormValues { classroomId: string; lessonId: string; challengeId: string; title: string; instructions: string }
@@ -59,6 +60,9 @@ export function TeacherAssignmentEditor() {
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The Publish button sits in the sticky footer and the reason for a refusal at the top of the form: bring it into view.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const [publishRequests, setPublishRequests] = useState(0);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [savedDraftId, setSavedDraftId] = useState<string | null>(null);
@@ -79,7 +83,8 @@ export function TeacherAssignmentEditor() {
   }, [existing, classroomId]);
 
   const readOnly = existingMode && (viewRoute || (existing ? existing.status !== 'draft' : true));
-  const lockedStructure = existingMode; // the API only updates title and instructions of a draft
+  // The API only updates title and instructions of a draft, including one saved during a failed publish.
+  const lockedStructure = existingMode || Boolean(savedDraftId);
   const values: AssignmentFormValues = { classroomId, lessonId, challengeId, title, instructions };
   const errors = validateAssignmentForm(values);
   const dirty = !readOnly && (existingMode
@@ -90,12 +95,25 @@ export function TeacherAssignmentEditor() {
 
   const option = deliveryOptions.data?.find((item) => item.lesson_id === lessonId);
   const challenge = option?.challenges.find((item) => item.id === challengeId);
-  const rubric = option?.rubric ?? [];
+  const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
+  // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
+  const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
+  const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
+  const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : option?.rubric ?? [];
+  const gradingMethod = academic.data ? academic.data.gradingMethod : existing?.grading_method;
+  const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod) : null;
+  const challengeName = challenge?.title ?? (challengeId && challengeId === existing?.challenge_id ? existing.challenge_title ?? 'Selected challenge' : null);
   const classroom = classrooms.data?.find((item) => item.id === classroomId);
   const courseTitle = deliveryOptions.data?.[0]?.course_title ?? '';
   // F04: the delivery options list one row per module of the classroom's course; none means the course has no modules to assign.
   const noModules = Boolean(classroomId) && deliveryOptions.isSuccess && deliveryOptions.data.length === 0;
   const visibleError = (field: keyof AssignmentFormValues) => (touched ? errors[field] : undefined);
+
+  useEffect(() => {
+    if (!actionError) return;
+    errorRef.current?.focus({ preventScroll: true });
+    errorRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [actionError, publishRequests]);
 
   const refresh = async (room: string) => {
     await Promise.all(teacherLearningInvalidations(room).map((queryKey) => queryClient.invalidateQueries({ queryKey })));
@@ -148,7 +166,7 @@ export function TeacherAssignmentEditor() {
       </div>
       <p className="mt-1.5 text-[15px] text-ink-muted">{readOnly && existingMode ? 'Published assignments are read-only so that students always see the content they were given.' : 'Drafts are saved in the classroom and stay hidden from students until you publish them.'}</p>
 
-      {(queryError || actionError) && <p role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">{actionError ?? (queryError instanceof Error ? queryError.message : 'Assignment data could not be loaded.')}</p>}
+      {(queryError || actionError) && <p ref={errorRef} tabIndex={-1} role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">{actionError ?? (queryError instanceof Error ? queryError.message : 'Assignment data could not be loaded.')}</p>}
       {missing && <p role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">Assignment was not found in this classroom.</p>}
       {existingMode && existing?.status === 'published' && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' && (
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-md border border-line p-3 text-sm">
@@ -188,9 +206,9 @@ export function TeacherAssignmentEditor() {
 
         <>
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
-              <Field label="Challenge">{(props) => (
+              <Field label="Challenge" hint={lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
                 <select {...props} disabled={disabledAll || lockedStructure || !lessonId} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
-                  <option value="">No challenge</option>{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                  <option value="">No challenge</option>{challengeId && !challenge && <option value={challengeId}>{challengeName}</option>}{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                 </select>)}</Field>
               {challenge ? (
                 <dl className="mt-4 space-y-3 rounded-md border border-line bg-sunken/40 p-4 text-sm" aria-label="Challenge details">
@@ -198,7 +216,7 @@ export function TeacherAssignmentEditor() {
                   <div><dt className="text-xs text-ink-subtle">Description and requirements</dt><dd className="whitespace-pre-wrap text-ink-muted">{challenge.description?.trim() || 'This challenge has no written description.'}</dd></div>
                   <div><dt className="text-xs text-ink-subtle">Evaluation criteria</dt><dd>{challenge.conditions?.length ? <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-muted">{challenge.conditions.map((condition, index) => <li key={`${condition.ruleKey}-${index}`}><span className="capitalize">{condition.type}</span>: {condition.description?.trim() || condition.ruleKey}</li>)}</ul> : <span className="text-ink-muted">No criteria are stored for this challenge.</span>}</dd></div>
                 </dl>
-              ) : <div className="mt-4"><Note>{lessonId ? 'Without a challenge, students program freely and there are no stored success conditions to validate against.' : 'Choose a module to see its challenges.'}</Note></div>}
+              ) : <div className="mt-4"><Note>{challengeId ? `“${challengeName}” is attached. Its details are not in the current challenge list.` : lessonId ? 'Without a challenge, students program freely and there are no stored success conditions to validate against. Your instructor review is the only assessment.' : 'Choose a module to see its challenges.'}</Note></div>}
             </Section>
 
             <Section step={4} title="Submission settings">
@@ -215,15 +233,16 @@ export function TeacherAssignmentEditor() {
             </Section>
 
             <Section step={5} title="Grading settings">
+              {notReady && <div className="mb-3" data-testid="evaluation-readiness"><Note tone="warn">{notReady}</Note></div>}
               <h3 className="text-[13px] font-semibold text-ink">Rubric</h3>
               {rubric.length ? (
                 <table className="mt-2 w-full text-left text-sm"><thead className="text-xs text-ink-muted"><tr><th scope="col" className="py-1.5 pr-3 font-medium">Criterion</th><th scope="col" className="py-1.5 text-right font-medium">Max points</th></tr></thead>
                   <tbody className="divide-y divide-line">{rubric.map((criterion, index) => <tr key={`${criterion.title}-${index}`}><td className="py-2 pr-3"><span className="font-medium text-ink">{criterion.title}</span>{criterion.description && <span className="block text-xs text-ink-muted">{criterion.description}</span>}</td><td className="py-2 text-right tabular-nums text-ink-muted">{Number(criterion.maxPoints)}</td></tr>)}</tbody></table>
-              ) : <div className="mt-2"><Note tone="warn">{lessonId ? 'No rubric is stored for this module, so there is nothing to score yet. Students can still submit.' : 'Choose a module to see its rubric.'}</Note></div>}
+              ) : <div className="mt-2"><Note tone="warn">{existing ? 'This assignment has no rubric criteria, so there is nothing to score yet. Students can still submit and receive written feedback.' : lessonId ? 'No rubric is stored for this module, so there is nothing to score yet. Students can still submit.' : 'Choose a module to see its rubric.'}</Note></div>}
               {!existingMode && rubric.length > 0 && <p className="mt-2 text-xs text-ink-subtle">The new assignment copies these criteria from the most recent assignment of this module in your school.</p>}
               <ul className="mt-4 space-y-2 text-sm text-ink-muted">
                 <li><strong className="font-medium text-ink">Teacher grading:</strong> you score every criterion, add comments, and save the assessment.</li>
-                <li><strong className="font-medium text-ink">Machine validation:</strong> {challenge?.conditions?.length ? `deterministic symbolic checks from the challenge (${challenge.conditions.length} stored condition${challenge.conditions.length === 1 ? '' : 's'}) run on student simulations and appear as evidence for you.` : 'available only for challenges with stored conditions; none is selected.'}</li>
+                <li><strong className="font-medium text-ink">Machine validation:</strong> {challenge?.conditions?.length ? `deterministic symbolic checks from the challenge (${challenge.conditions.length} stored condition${challenge.conditions.length === 1 ? '' : 's'}) run on student simulations and appear as evidence for you.` : challengeId ? 'checks come from the attached challenge.' : 'available only for challenges with stored conditions; none is selected.'}</li>
                 <li className="flex items-start gap-1.5"><LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /><span><strong className="font-medium text-ink">Release:</strong> grades and feedback stay private until you release them. There is no automatic release and no AI scoring.</span></li>
               </ul>
             </Section>
@@ -233,7 +252,7 @@ export function TeacherAssignmentEditor() {
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={requestCancel}>{readOnly ? 'Close' : 'Cancel'}</Button>
                 {!readOnly && <Button type="submit" variant="secondary" loading={run.isPending && run.variables === false} disabled={run.isPending || missing}>Save Draft</Button>}
-                {!readOnly && <Button variant="primary" loading={run.isPending && run.variables === true} disabled={run.isPending || missing} onClick={() => { setTouched(true); if (!Object.keys(errors).length) setConfirmPublish(true); }}>Publish</Button>}
+                {!readOnly && <Button variant="primary" loading={run.isPending && run.variables === true} disabled={run.isPending || missing} onClick={() => { setTouched(true); setActionError(notReady); setPublishRequests((count) => count + 1); if (!notReady && !Object.keys(errors).length) setConfirmPublish(true); }}>Publish</Button>}
               </div>
             </div>
         </>

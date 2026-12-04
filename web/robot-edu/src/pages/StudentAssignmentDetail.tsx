@@ -75,9 +75,10 @@ export function StudentAssignmentDetail() {
     {/* min-w-0 + break-words: a long module title without spaces (e.g. VISTA_ACCEPTANCE_..._M1) must wrap inside its own cell, never run into the next column. */}
     <dl data-testid="assignment-facts" className="mt-8 grid gap-4 border-y border-line py-5 sm:grid-cols-2 lg:grid-cols-4">
       <div className="min-w-0"><dt className="text-xs text-ink-subtle">Module</dt><dd data-testid="fact-module" className="mt-1 min-w-0 break-words font-medium text-ink">{item.lesson_title ?? 'Module'}</dd></div>
+      {item.challenge_title && <div className="min-w-0"><dt className="text-xs text-ink-subtle">Challenge</dt><dd data-testid="fact-challenge" className="mt-1 min-w-0 break-words font-medium text-ink">{item.challenge_title}</dd></div>}
       <div className="min-w-0"><dt className="text-xs text-ink-subtle">Available</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.available_from) ?? 'Now'}{item.close_at ? ` – ${fmt(item.close_at)}` : ''}</dd></div>
       <div className="min-w-0"><dt className="text-xs text-ink-subtle">Due</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.due_at) ?? 'No due date'}</dd></div>
-      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Attempts</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{attempts.length}{typeof max === 'number' ? ` of ${max}` : ''} used</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Attempts</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{history.data ? `${attempts.length}${typeof max === 'number' ? ` of ${max}` : ''} used` : 'Unavailable'}</dd></div>
     </dl>
     {(item.rubric?.length ?? 0) > 0 && (
       <section className="mt-8" aria-label="Grading rubric">
@@ -94,11 +95,11 @@ export function StudentAssignmentDetail() {
     <section className="mt-8">
       <div className="flex items-end justify-between gap-4">
         <div><h2 className="text-lg font-semibold text-ink">Your attempts</h2><p className="mt-1 text-sm text-ink-muted">{kind === 'programming' ? 'Opens your Blockly workspace with your saved program.' : kind === 'quiz' ? 'Answers are saved as a draft while you work and graded when you submit.' : 'Each attempt keeps its own work, files and result.'}</p></div>
-        <Button loading={start.isPending} disabled={action.kind === 'blocked'} onClick={proceed}>{label}</Button>
+        {history.data && <Button loading={start.isPending} disabled={action.kind === 'blocked'} onClick={proceed}>{label}</Button>}
       </div>
       {start.error && <p role="alert" className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger">{start.error instanceof Error ? start.error.message : 'Unable to start attempt.'}</p>}
-      {history.error && <p role="alert" className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger">Your attempts could not be loaded.</p>}
-      <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={(attemptId) => navigate(`/practice/${attemptId}`, { state: { kind } })} />
+      {history.error && <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-danger-soft p-3 text-sm text-danger"><p>Your attempts could not be loaded.</p><Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button></div>}
+      {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={(attemptId) => navigate(`/practice/${attemptId}`, { state: { kind } })} />}
     </section>
   </main>;
 }

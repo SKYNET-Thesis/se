@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { inputClasses } from '../ui/Field';
 import { formatBytes } from '../submission/submissionState';
+import { AttachmentLoadError } from '../submission/AttachmentLoadError';
 import { EvidenceCard, Meta } from './EvidenceCard';
 
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
@@ -120,6 +121,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           <dl className="grid gap-4 sm:grid-cols-3">
             <Meta plain label="Student" value={item.full_name ?? 'Student'} />
             <Meta plain label="Assignment" value={item.assignment_title ?? '—'} />
+            {item.challenge_title && <Meta plain label="Challenge" value={item.challenge_title} />}
             <Meta label="Attempt" value={item.attempt ? `Attempt ${item.attempt.attemptNumber}` : 'Not linked to an attempt'} />
             <Meta label="Submitted" value={formatDateTime(item.submitted_at)} />
             <Meta label="Program version" value={item.program_version ? `Version ${item.program_version.versionNumber}` : 'None'} />
@@ -159,8 +161,10 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
 
         <Card title="Attachments">
           {files.isLoading && <p className="text-sm text-ink-muted">Loading attachments…</p>}
-          {!files.isLoading && !(files.data ?? []).length && <p className="text-sm text-ink-muted">No files were attached to this attempt.</p>}
-          <ul className="divide-y divide-line">{(files.data ?? []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" icon={<DownloadIcon className="h-4 w-4" aria-hidden />} onClick={() => void openFile(file.id)}>Download</Button></li>)}</ul>
+          {!attemptId && <p className="text-sm text-ink-muted">Attachments are unavailable because this submission is not linked to an attempt.</p>}
+          {files.error && <AttachmentLoadError error={files.error} onRetry={() => void files.refetch()} />}
+          {files.isSuccess && !files.data.length && <p className="text-sm text-ink-muted">No files were attached to this attempt.</p>}
+          <ul className="divide-y divide-line">{(files.isSuccess ? files.data : []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" icon={<DownloadIcon className="h-4 w-4" aria-hidden />} onClick={() => void openFile(file.id)}>Download</Button></li>)}</ul>
         </Card>
 
         <Card title="Submitted answers">

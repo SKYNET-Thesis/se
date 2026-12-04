@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { learnerApi } from '../../lib/api';
 import { MAX_SUBMISSION_FILES, precheckSubmissionFile, SUBMISSION_ACCEPT, uploadToPresignedPost } from '../../lib/submissionUpload';
 import { Button } from '../ui/Button';
+import { AttachmentLoadError } from './AttachmentLoadError';
 import { formatBytes } from './submissionState';
 
 export const attachmentKeys = { files: (attemptId: string) => ['student-learning', 'attempt-files', attemptId] as const };
@@ -19,6 +20,8 @@ export function AttachmentUploader({ attemptId, token, readOnly, onBusyChange }:
   const files = useQuery({ queryKey: attachmentKeys.files(attemptId), queryFn: () => learnerApi.attemptFiles(attemptId, token), enabled: Boolean(token && attemptId) });
   const refresh = () => client.invalidateQueries({ queryKey: attachmentKeys.files(attemptId) });
   const ready = (files.data ?? []).filter((f) => f.status === 'ready' || f.status === 'pending');
+  // After a failed reload the cached list is stale: show only the error, never a count, files or "no files" beside it.
+  const listed = files.isSuccess ? ready : [];
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
@@ -46,15 +49,15 @@ export function AttachmentUploader({ attemptId, token, readOnly, onBusyChange }:
   return <section aria-label="Attachments" className="mt-6">
     <div className="flex items-end justify-between gap-3">
       <h3 className="text-sm font-semibold text-ink">Attachments</h3>
-      <p className="text-xs text-ink-subtle">{ready.length} of {MAX_SUBMISSION_FILES} files</p>
+      {files.isSuccess && <p className="text-xs text-ink-subtle">{ready.length} of {MAX_SUBMISSION_FILES} files</p>}
     </div>
     {files.isLoading && <p className="mt-3 text-sm text-ink-muted">Loading attachments…</p>}
-    {files.error && <p role="alert" className="mt-3 text-sm text-danger">Attachments could not be loaded.</p>}
-    {!files.isLoading && !files.error && ready.length === 0 && <p className="mt-3 text-sm text-ink-muted">{readOnly ? 'No files were attached to this attempt.' : 'No files attached yet.'}</p>}
+    {files.error && <AttachmentLoadError error={files.error} onRetry={() => void files.refetch()} />}
+    {files.isSuccess && ready.length === 0 && <p className="mt-3 text-sm text-ink-muted">{readOnly ? 'No files were attached to this attempt.' : 'No files attached yet.'}</p>}
     <ul className="mt-3 divide-y divide-line border-y border-line">
-      {ready.map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+      {listed.map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
         <span className="min-w-0"><span className="block truncate font-medium text-ink">{file.original_filename}</span>
-          <span className="text-xs text-ink-subtle">{formatBytes(file.size_bytes)}{file.status === 'pending' ? ' · verifying…' : ''}</span></span>
+          <span className="text-xs text-ink-subtle">{formatBytes(file.size_bytes)}{file.status === 'pending' ? (readOnly ? ' · upload not completed' : ' · verifying…') : ''}</span></span>
         <span className="flex shrink-0 gap-2">
           {file.status === 'ready' && <Button size="sm" variant="ghost" onClick={() => void download(file.id)}>Download</Button>}
           {!readOnly && <Button size="sm" variant="ghost" loading={remove.isPending && remove.variables === file.id} onClick={() => remove.mutate(file.id)} aria-label={`Remove ${file.original_filename}`}>Remove</Button>}
