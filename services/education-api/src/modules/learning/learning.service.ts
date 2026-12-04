@@ -121,9 +121,13 @@ export class LearningService {
 
   async updateGlobalCourse(user: AuthenticatedUser, courseId: string, input: { title?: string; description?: string; level?: string; tags?: string[]; prerequisiteCourseIds?: string[] }) {
     const existing = await this.authorCourse(user, courseId);
-    assertCourseVersionWritable(existing, 'Changing course details');
+    const descriptionOnly = input.description !== undefined && input.title === undefined
+      && input.level === undefined && input.tags === undefined && input.prerequisiteCourseIds === undefined;
+    if (!descriptionOnly || existing.status === 'archived') {
+      assertCourseVersionWritable(existing, 'Changing course details');
+    }
     const academic = await this.courseAcademicData(courseId, existing.organization_id, input);
-    return this.prisma.learning_courses.update({ where: { id: courseId }, data: {
+    return this.prisma.learning_courses.update({ where: { id: courseId, status: { not: 'archived' } }, data: {
       ...academic,
       ...(input.title === undefined ? {} : { title: requiredTitle(input.title, 'Course title') }),
       ...(input.description === undefined ? {} : { description: input.description.trim() }),

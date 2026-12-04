@@ -22,7 +22,7 @@ const TITLE_MAX = 200; // CreateCourseDto / UpdateCourseDto
 const DESCRIPTION_MAX = 4000;
 const COURSES_HOME = '/admin/courses';
 const VERSIONED_CHANGES = {
-  details: 'Course title, description, level, tags, and course prerequisites',
+  details: 'Course title, level, tags, and course prerequisites',
   curriculum: 'Modules, lessons, activities, their order, prerequisites, and shared assessments',
   media: 'Course media uploads, replacements, and library changes',
 };
@@ -95,7 +95,9 @@ export function CourseBuilder() {
   const baseTitle = course?.title ?? '';
   const baseDescription = course?.description ?? '';
   const academicDirty = isNew ? Boolean(academic.level || academic.tags.length || academic.prerequisiteCourseIds.length) : Boolean(course) && !sameAcademic(academic, academicOf(course));
-  const detailsDirty = isNew ? Boolean(title.trim() || description.trim() || academicDirty) : Boolean(course) && (title !== baseTitle || description !== baseDescription || academicDirty);
+  const descriptionDirty = description !== baseDescription;
+  const detailsDirty = isNew ? Boolean(title.trim() || description.trim() || academicDirty) : Boolean(course) && (title !== baseTitle || descriptionDirty || academicDirty);
+  const detailsCanSave = versionLocked ? descriptionDirty && title === baseTitle && !academicDirty : detailsDirty;
   detailsDirtyRef.current = detailsDirty;
 
   const titleError = !title.trim() ? 'Course title is required.' : title.length > TITLE_MAX ? `Keep the title within ${TITLE_MAX} characters.` : null;
@@ -169,7 +171,7 @@ export function CourseBuilder() {
     },
   });
   const save = useMutation({
-    mutationFn: (body: { title: string; description: string; level?: string; tags?: string[]; prerequisiteCourseIds?: string[] }) => catalogApi.updateGlobalCourse(courseId, token, body),
+    mutationFn: (body: Parameters<typeof catalogApi.updateGlobalCourse>[2]) => catalogApi.updateGlobalCourse(courseId, token, body),
     onSuccess: async (updated) => {
       qc.setQueryData(courseDetailKey(updated.id), updated);
       setTitle(updated.title);
@@ -217,16 +219,20 @@ export function CourseBuilder() {
 
   const submitDetails = (event: FormEvent) => {
     event.preventDefault();
-    if (readOnly) return;
+    if (isArchived) return;
     setSubmitted(true);
     setBanner(null);
-    if (titleError || descriptionError) return;
+    if ((!versionLocked && titleError) || descriptionError) return;
     if (isNew) {
       if (creatingRef.current || create.isPending) return; // create the draft exactly once
       creatingRef.current = true;
       create.mutate({ title: title.trim(), description: description.trim() || undefined, ...(academic.level ? { level: academic.level } : {}), ...(academic.tags.length ? { tags: academic.tags } : {}), ...(academic.prerequisiteCourseIds.length ? { prerequisiteCourseIds: academic.prerequisiteCourseIds } : {}) });
-    } else if (!save.isPending && detailsDirty) {
-      save.mutate({ title: title.trim(), description: description.trim(), ...(academicDirty ? { ...(academic.level ? { level: academic.level } : {}), tags: academic.tags, prerequisiteCourseIds: academic.prerequisiteCourseIds } : {}) });
+    } else if (!save.isPending && detailsCanSave) {
+      save.mutate({
+        ...(versionLocked ? {} : { title: title.trim() }),
+        description: description.trim(),
+        ...(academicDirty ? { ...(academic.level ? { level: academic.level } : {}), tags: academic.tags, prerequisiteCourseIds: academic.prerequisiteCourseIds } : {}),
+      });
     }
   };
 
@@ -435,12 +441,13 @@ export function CourseBuilder() {
                   <textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    disabled={readOnly || create.isPending}
+                    disabled={isArchived || create.isPending}
                     rows={5}
                     placeholder="Describe the learning objectives and the skills covered in this course…"
                     aria-invalid={descriptionError ? true : undefined}
                     className={`${inputClass} p-3`}
                   />
+                  {versionLocked && !isArchived && <span className="mt-1 block text-xs text-ink-muted">Description edits apply to this version and its existing offerings.</span>}
                   <span className="mt-1 flex justify-between text-xs">
                     <span role={descriptionError ? 'alert' : undefined} className="text-danger">{descriptionError}</span>
                     <span className="text-ink-subtle">{description.length}/{DESCRIPTION_MAX}</span>
@@ -461,7 +468,7 @@ export function CourseBuilder() {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                   <span role="status" className={`text-xs ${saveState.tone}`}>{saveState.text}</span>
-                  <Button type="submit" variant="primary" loading={create.isPending || save.isPending} disabled={readOnly || create.isPending || save.isPending || (!isNew && !detailsDirty)}>
+                  <Button type="submit" variant="primary" loading={create.isPending || save.isPending} disabled={isArchived || create.isPending || save.isPending || (!isNew && !detailsCanSave)}>
                     {isNew ? 'Create Draft' : 'Save Changes'}
                   </Button>
                 </div>

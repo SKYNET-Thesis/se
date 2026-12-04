@@ -217,6 +217,20 @@ describe('CourseBuilder', () => {
   });
 
   describe('EXISTING course', () => {
+    it('saves a description correction on a locked version', async () => {
+      const released = { ...existing, status: 'published', curriculum_locked: true };
+      api.course.mockResolvedValue(released);
+      api.updateGlobalCourse.mockResolvedValue({ ...released, description: 'Corrected overview.' });
+      await render('/admin/courses/course-1?tab=details');
+      await waitFor(() => expect(titleInput()?.disabled).toBe(true));
+      const description = container.querySelector('textarea')!;
+      expect(description.disabled).toBe(false);
+      await type(description, 'Corrected overview.');
+      await act(async () => { button('Save Changes')!.click(); });
+      await waitFor(() => expect(api.updateGlobalCourse).toHaveBeenCalledWith('course-1', 'admin-token', { description: 'Corrected overview.' }));
+      expect(api.createCourseVersion).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['details', 'Course title'],
       ['curriculum', 'Modules, lessons, activities'],

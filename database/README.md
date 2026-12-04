@@ -96,14 +96,16 @@ touches Supabase or Production and is not a release gate. To reproduce its resul
 ## Course versions in local development
 
 After bootstrapping and verifying a disposable database, apply the staged course
-versions migration before starting the Education API on that database:
+version migrations before starting the Education API on that database:
 
 ```sh
 python3 scripts/apply_staged_migration_to_test_database.py --database-url "$VISTA_DEV_DATABASE_URL" database/staged-migrations/20261203_course_versions.sql
+python3 scripts/apply_staged_migration_to_test_database.py --database-url "$VISTA_DEV_DATABASE_URL" database/staged-migrations/20261204_course_description_edits.sql
 ```
 
-The database CI workflow and local integration stack apply this automatically.
-The production release manifest does not include the course versions migration.
+If the disposable database already has course versions, apply only the description edit migration.
+The database CI workflow and local integration stack apply both automatically.
+Both migrations are staged outside the production release manifest.
 
 ## Maintainers: registering a new release migration
 

@@ -74,6 +74,12 @@ describeDb('Course version delivery', () => {
     expect(copies[0].learning_assignment_question_versions[0].version).toMatchObject({ stem: questionVersion.stem, status: 'published' });
     expect(copies[0].learning_assignment_question_versions[0].question_version_id).not.toBe(questionVersion.id);
     await expect(db.learning_lessons.update({ where: { id: lesson.id }, data: { title: 'Overwrite' } })).rejects.toThrow('COURSE_VERSION_LOCKED');
+    await expect(learning.updateGlobalCourse(admin, course.id, { description: 'Corrected course overview' }))
+      .resolves.toMatchObject({ id: course.id, version_number: 1, description: 'Corrected course overview' });
+    await expect(learning.updateGlobalCourse(admin, course.id, { title: 'Overwrite', description: 'Another edit' }))
+      .rejects.toMatchObject({ response: { code: 'COURSE_VERSION_LOCKED' } });
+    await expect(db.learning_courses.update({ where: { id: course.id }, data: { title: 'Overwrite' } }))
+      .rejects.toThrow('COURSE_VERSION_LOCKED');
     await learning.updateCourseLesson(admin, copiedLesson.id, { title: 'Revised lesson' });
     expect(await school.publishedGlobalCourses(admin, org.id)).toContainEqual(expect.objectContaining({ id: course.id }));
 

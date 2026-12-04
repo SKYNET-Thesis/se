@@ -26,7 +26,7 @@ sleep 8
 export VISTA_DATABASE_PROJECT_REF=local-int VISTA_DEV_DATABASE_URL="postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
 # Apply the same staged hardening and course versioning as CI to this disposable database.
-for staged in 20261116_m_revoke_public_temp_privilege 20261203_course_versions; do
+for staged in 20261116_m_revoke_public_temp_privilege 20261203_course_versions 20261204_course_description_edits; do
   [ -f "database/staged-migrations/$staged.sql" ] && python3 scripts/apply_staged_migration_to_test_database.py --database-url "postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB" "database/staged-migrations/$staged.sql" >/dev/null
 done
 docker exec "$PG" psql -U vista_test -d $DB -c "ALTER ROLE vista_app_runtime WITH LOGIN PASSWORD 'rtpw_local'" >/dev/null
