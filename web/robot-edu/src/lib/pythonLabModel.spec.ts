@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_CODE, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone } from './pythonLabModel';
+import { STARTER_CODE, isAdvancedCourse, lessonRefFromSearch, pythonLabLessonPath, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone } from './pythonLabModel';
 
 describe('pythonLabModel', () => {
   it('classifies states', () => {
@@ -35,5 +35,15 @@ describe('pythonLabModel', () => {
     expect(canSubmit({ state: 'FAILED', submission: null })).toBe(false);
     expect(canSubmit({ state: 'SIMULATING', submission: null })).toBe(false);
     expect(canSubmit(null)).toBe(false);
+  });
+  it('lesson reference: built bounded, read back sanitised, empty when absent', () => {
+    const path = pythonLabLessonPath('Advanced Robotics', 'x'.repeat(300));
+    expect(decodeURIComponent(path.split('=')[1]).length).toBe(120);
+    expect(lessonRefFromSearch('?lessonRef=' + encodeURIComponent('Adv / L1'))).toBe('Adv / L1');
+    expect(lessonRefFromSearch('?lessonRef=' + encodeURIComponent('a\u0000b\nc'))).toBe('a b c');
+    expect(lessonRefFromSearch('')).toBeUndefined();
+    expect(lessonRefFromSearch('?lessonRef=%20')).toBeUndefined();
+    expect(isAdvancedCourse('Advanced Robotics Simulation R1126-1901')).toBe(true);
+    expect(isAdvancedCourse('Introduction to Robotics and Blockly')).toBe(false);
   });
 });

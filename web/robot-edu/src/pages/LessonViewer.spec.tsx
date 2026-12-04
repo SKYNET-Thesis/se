@@ -102,4 +102,14 @@ describe('LessonViewer activity-map boundary', () => {
     expect(container.textContent).toContain('Module unavailable');
     expect(container.textContent).not.toContain('This module is locked');
   });
+  it('offers the Python Lab link with the lesson reference only for an Advanced course, and not when locked', async () => {
+    mocks.lessonDetail.mockResolvedValue({ ...lesson, course_title: 'Advanced Robotics Simulation', title: 'Plan a pick' });
+    await render();
+    const link = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Practice in Python Lab'));
+    expect(link?.getAttribute('href')).toBe('/python-lab?lessonRef=' + encodeURIComponent('Advanced Robotics Simulation / Plan a pick'));
+  });
+  it('does not show the Python Lab link in a basic course', async () => {
+    await render();
+    expect(container.textContent).not.toContain('Practice in Python Lab');
+  });
 });
