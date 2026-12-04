@@ -37,6 +37,7 @@ export interface CourseContentEditorProps {
   course: ApiCourse;
   token: string;
   onDirtyChange?: (dirty: boolean) => void;
+  onAuthoringError?: (error: unknown) => void;
   /** Preview and Publish are owned by the parent so there is exactly one publish flow; the buttons render only when provided. */
   onOpenPreview?: (snapshot: CurriculumSnapshot) => void;
   onOpenPublish?: (snapshot: CurriculumSnapshot) => void;
@@ -82,6 +83,7 @@ export function CourseContentEditor({
   course,
   token,
   onDirtyChange,
+  onAuthoringError,
   onOpenPreview,
   onOpenPublish,
   onSnapshotChange,
@@ -286,7 +288,8 @@ export function CourseContentEditor({
         setPendingNavigation(null);
       }
     },
-    onError: () => {
+    onError: (error) => {
+      onAuthoringError?.(error);
       // Preserve draft and dirty state on failure!
       // Cancel pending navigation so user stays on current editor to review error and retry
       setPendingNavigation(null);
@@ -345,6 +348,10 @@ export function CourseContentEditor({
   };
 
   // Add Curriculum items mutations
+  const showActionError = (error: unknown) => {
+    onAuthoringError?.(error);
+    setActionError(apiErrorMessage(error));
+  };
   const addLessonMutation = useMutation({
     mutationFn: (title: string) =>
       catalogApi.createLesson(course.id, token, { title, content: { summary: '' } }),
@@ -355,7 +362,7 @@ export function CourseContentEditor({
       setSelectedSectionId(undefined);
       setSelectedActivityId(undefined);
     },
-    onError: (error) => setActionError(apiErrorMessage(error)),
+    onError: showActionError,
   });
 
   const addSectionMutation = useMutation({
@@ -371,7 +378,7 @@ export function CourseContentEditor({
       setSelectedSectionId((created as Section).id);
       setSelectedActivityId(undefined);
     },
-    onError: (error) => setActionError(apiErrorMessage(error)),
+    onError: showActionError,
   });
 
   const addActivityMutation = useMutation({
@@ -401,7 +408,7 @@ export function CourseContentEditor({
       setSelectedSectionId(sectionId);
       setSelectedActivityId((created as Activity).id);
     },
-    onError: (error) => setActionError(apiErrorMessage(error)),
+    onError: showActionError,
   });
 
   // Reorder mutations
@@ -418,8 +425,8 @@ export function CourseContentEditor({
         reordered.map((l) => l.id),
       );
       await invalidateLessons();
-    } catch {
-      // Revert handled by cache
+    } catch (error) {
+      showActionError(error);
     }
   };
 
@@ -437,8 +444,8 @@ export function CourseContentEditor({
         reordered.map((s) => s.id),
       );
       await invalidateSections(lessonId);
-    } catch {
-      // Revert handled by cache
+    } catch (error) {
+      showActionError(error);
     }
   };
 
@@ -458,8 +465,8 @@ export function CourseContentEditor({
         reordered.map((a) => a.id),
       );
       await invalidateSections(ownerLesson?.id);
-    } catch {
-      // Revert handled by cache
+    } catch (error) {
+      showActionError(error);
     }
   };
 

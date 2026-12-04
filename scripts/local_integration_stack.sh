@@ -25,8 +25,7 @@ docker run -d --name "$S3" --tmpfs /data:size=1g,uid=10001,gid=10001,mode=700 --
 sleep 8
 export VISTA_DATABASE_PROJECT_REF=local-int VISTA_DEV_DATABASE_URL="postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
-# Staged hardening M (revoke PUBLIC TEMP): not part of the release manifest and not approved for Production. Like the CI bootstrap workflow,
-# apply it to this disposable database only (the script refuses anything but a loopback vista_test_* database) so local runs match the hardened schema.
+# Apply the same staged hardening and course versioning as CI to this disposable database.
 for staged in 20261116_m_revoke_public_temp_privilege; do
   [ -f "database/staged-migrations/$staged.sql" ] && python3 scripts/apply_staged_migration_to_test_database.py --database-url "postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB" "database/staged-migrations/$staged.sql" >/dev/null
 done

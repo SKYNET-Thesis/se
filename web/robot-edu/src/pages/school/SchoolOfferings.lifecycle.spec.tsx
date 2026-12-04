@@ -6,11 +6,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchoolOfferings } from './SchoolOfferings';
 
-const mocks = vi.hoisted(() => ({ offerings: vi.fn(), activate: vi.fn(), publishedCourses: vi.fn(), toastSuccess: vi.fn() }));
+const mocks = vi.hoisted(() => ({ offerings: vi.fn(), activate: vi.fn(), deactivate: vi.fn(), publishedCourses: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: vi.fn() } }));
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
-  educationAdminApi: { offerings: mocks.offerings, activateCourseOffering: mocks.activate, publishedCourses: mocks.publishedCourses },
+  educationAdminApi: { offerings: mocks.offerings, activateCourseOffering: mocks.activate, deactivateCourseOffering: mocks.deactivate, publishedCourses: mocks.publishedCourses },
 }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ roleCode: 'school_admin', status: 'active', organizationId: 'org-1' }] }) }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
@@ -36,6 +36,11 @@ const row = (title: string) => {
 };
 const activateButton = (title: string) => Array.from(row(title).querySelectorAll('button')).find((b) => b.textContent?.includes('Activate')) ?? null;
 
+const rowButton = (title: string, label: string) => Array.from(row(title).querySelectorAll('button')).find((b) => b.textContent?.trim() === label) ?? null;
+const dialog = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).at(-1) ?? null;
+const dialogButton = (label: string) => Array.from(dialog()?.querySelectorAll('button') ?? []).find((b) => b.textContent?.trim() === label) ?? null;
+const press = async (button: HTMLButtonElement | null) => { await act(async () => { button?.click(); }); await flush(); };
+
 describe('SchoolOfferings lifecycle display (F01/F04)', () => {
   beforeEach(async () => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -45,7 +50,7 @@ describe('SchoolOfferings lifecycle display (F01/F04)', () => {
     await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter><SchoolOfferings /></MemoryRouter></QueryClientProvider>); });
     await flush();
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ''; });
 
   it('shows the course title of an offering next to its code', () => {
     expect(row('Current offering').textContent).toContain('Course Robotics 101');
@@ -90,8 +95,10 @@ describe('SchoolOfferings lifecycle display (F01/F04)', () => {
     mocks.activate.mockResolvedValue({ id: 'ready-draft', status: 'active' });
     const button = activateButton('Ready draft');
     expect(button?.disabled).toBe(false);
-    await act(async () => { button?.click(); });
-    await flush();
+    await press(button);
+    expect(mocks.activate).not.toHaveBeenCalled();   // F05: confirmed first
+    expect(dialog()?.textContent).toContain('Ready draft');
+    await press(dialogButton('Activate'));
     expect(mocks.activate).toHaveBeenCalledWith('org-1', 'ready-draft', 'tok');
     expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Offering activated.');   // F06
@@ -99,9 +106,35 @@ describe('SchoolOfferings lifecycle display (F01/F04)', () => {
 
   it('shows the server refusal when activation is rejected', async () => {
     mocks.activate.mockRejectedValue(new Error('This offering ended on 2020-06-30. Change its end date before activating it.'));
-    await act(async () => { activateButton('Ready draft')?.click(); });
-    await flush();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Change its end date before activating it.');
+    await press(activateButton('Ready draft'));
+    await press(dialogButton('Activate'));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('Change its end date before activating it.');   // F05: stays in the dialog
     expect(mocks.toastSuccess).not.toHaveBeenCalled();   // F06: no false success
+  });
+
+  it('cancelling the activation confirmation sends nothing', async () => {
+    await press(activateButton('Ready draft'));
+    await press(dialogButton('Cancel'));
+    expect(mocks.activate).not.toHaveBeenCalled();
+  });
+
+  it('confirms deactivation, reports success and warns when the offering could not be activated again', async () => {
+    mocks.deactivate.mockResolvedValue({ id: 'ended', status: 'draft' });
+    await press(rowButton('Ended offering', 'Deactivate'));
+    expect(mocks.deactivate).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain('could not be activated again. The end date has passed.');
+    await press(dialogButton('Deactivate'));
+    expect(mocks.deactivate).toHaveBeenCalledWith('org-1', 'ended', 'tok');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Offering deactivated.');
+  });
+
+  it('keeps a failed deactivation inside the dialog with the server message', async () => {
+    const { ApiError } = await import('../../lib/api');
+    mocks.deactivate.mockRejectedValue(new ApiError(409, 'Only active course offerings can be deactivated. Refresh the page and try again.'));
+    await press(rowButton('Current offering', 'Deactivate'));
+    expect(dialog()?.textContent).not.toContain('could not be activated again');
+    await press(dialogButton('Deactivate'));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('Only active course offerings can be deactivated.');
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 });

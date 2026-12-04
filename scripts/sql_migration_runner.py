@@ -223,13 +223,19 @@ class MigrationRunner:
             "PGSSLMODE": query.get("sslmode", "require"),
             "PGCONNECT_TIMEOUT": query.get("connect_timeout", "5"),
             "PGAPPNAME": query.get("application_name", "vista-sql-migration-runner"),
+            "PGCLIENTENCODING": "UTF8",
         })
         args = [self.psql_binary, "-X", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1"]
         if single_transaction:
             args.append("--single-transaction")
         passfile_path: str | None = None
         try:
-            if password is not None:
+            if password is not None and os.name == "nt":
+                if host not in {"localhost", "127.0.0.1", "::1"}:
+                    raise RunnerError("Use the release environment for non-local password-authenticated connections")
+                # Windows has no fchmod. Keep the disposable password in the psql child environment.
+                child_env["PGPASSWORD"] = password
+            elif password is not None:
                 fd, passfile_path = tempfile.mkstemp(prefix="vista-pgpass-")
                 os.fchmod(fd, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as passfile:
@@ -237,7 +243,7 @@ class MigrationRunner:
                 child_env["PGPASSFILE"] = passfile_path
             try:
                 result = subprocess.run(
-                    args, input=sql, text=True, capture_output=True, env=child_env,
+                    args, input=sql, text=True, encoding="utf-8", capture_output=True, env=child_env,
                     cwd=self.repo_root, check=False,
                 )
             except OSError:

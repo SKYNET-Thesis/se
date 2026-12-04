@@ -2,7 +2,7 @@ import { LearningService } from "./learning.service";
 
 const user = { vistaUserId: "11111111-1111-4111-8111-111111111111", status: "active", memberships: [], systemRoleCodes: [], systemPermissions: [] } as never;
 const row = (id: string, title: string, level: string, ordinal: number, total: number, completed: number, prereq: string[] = []) =>
-  ({ id, title, description: null, level, levelLabel: level, ordinal, tags: ["SO-101"], prerequisiteCourseIds: prereq, totalLessons: BigInt(total), completedLessons: BigInt(completed) });
+  ({ id, title, description: null, version_root_id: null as string | null, level, levelLabel: level, ordinal, tags: ["SO-101"], prerequisiteCourseIds: prereq, totalLessons: BigInt(total), completedLessons: BigInt(completed) });
 
 function service(rows: unknown[], outside: unknown[] = []) {
   const queryRaw = jest.fn().mockResolvedValueOnce(rows).mockResolvedValueOnce(outside);
@@ -38,5 +38,12 @@ describe("student learning path", () => {
     expect(result.recommendedNext).toMatchObject({ id: "f" });
     expect(result.levels[0]).toMatchObject({ total: 1, completed: 0 });
     expect((await service([row("e", "Empty", "BEGINNER", 1, 0, 0)]).learningPath(user)).recommendedNext).toBeNull();
+  });
+
+  it("accepts completion of a later offering version for a prerequisite saved on the original course", async () => {
+    const revised = { ...row("b-v2", "Robotics Basics", "BEGINNER", 1, 5, 5), version_root_id: "b" };
+    const dependent = row("i", "Blockly Motion", "INTERMEDIATE", 2, 6, 0, ["b"]);
+    const result = await service([revised, dependent], [{ id: "b", title: "Robotics Basics", version_root_id: null }]).learningPath(user);
+    expect(result.courses[1]).toMatchObject({ state: "available", unmetPrerequisites: [] });
   });
 });

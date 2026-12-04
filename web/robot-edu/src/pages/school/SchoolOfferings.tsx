@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarIcon, CheckCircle2Icon, PencilIcon, PlusIcon, RadioIcon, UsersIcon } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { educationAdminApi, userErrorMessage, type ApiOffering } from '../../lib/api';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
+import { ApiError, educationAdminApi, userErrorMessage, type ApiOffering } from '../../lib/api';
 import { toast } from 'sonner';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
 import { activationBlocker, isOfferingEnded, offeringAssignmentNote, offeringStatusLabel } from '../../lib/offeringStatus';
@@ -20,6 +22,12 @@ const formatDate = (iso?: string | null) => {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+/** F01/F04 apply to reactivation too: warn before deactivating an offering that could not be activated again as it is. */
+const cannotReactivateNow = (offering: ApiOffering) => {
+  const blocker = activationBlocker({ ...offering, status: 'draft' });
+  return blocker ? `As it is now, this offering could not be activated again. ${blocker}` : null;
+};
+
 export function SchoolOfferings() {
   const { session } = useSupabaseSession();
   const { memberships } = useRole();
@@ -28,6 +36,8 @@ export function SchoolOfferings() {
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<ApiOffering | null>(null);
+  const activateConfirm = useConfirmAction<ApiOffering>(reason => userErrorMessage(reason, 'Unable to activate the offering. Please try again.'));
+  const deactivateConfirm = useConfirmAction<ApiOffering>(reason => userErrorMessage(reason, 'Unable to deactivate the offering. Please try again.'));
   const [error, setError] = useState<string | null>(null);
 
   const offerings = useQuery({
@@ -57,29 +67,26 @@ export function SchoolOfferings() {
       enrollmentCloseAt?: string;
       maxStudents?: number;
     }) => educationAdminApi.createCourseOffering(organizationId, token, body),
-    // F06: a failure stays inside the open dialog (rendered from createOffering.error); success is confirmed after the server answers.
+    // F06: a failure stays inside the open dialog (rendered from the mutation error); success is confirmed after the server answers.
     onSuccess: async () => { toast.success('Offering created.'); setCreateOpen(false); setError(null); await refresh(); },
+    // A newer release replaced the chosen course version: reload the choices so the current one can be picked.
+    onError: reason => { if (reason instanceof ApiError && reason.code === 'COURSE_VERSION_SUPERSEDED') void publishedCourses.refetch(); },
   });
 
   const updateOffering = useMutation({
-    mutationFn: (body: {
-      code?: string;
-      title?: string;
-      academicTerm?: string;
-      academicYear?: number;
-      startAt?: string;
-      endAt?: string;
-      enrollmentOpenAt?: string;
-      enrollmentCloseAt?: string;
-      maxStudents?: number;
-    }) => educationAdminApi.updateCourseOffering(organizationId, editing?.id ?? '', token, body),
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof educationAdminApi.updateCourseOffering>[3] }) =>
+      educationAdminApi.updateCourseOffering(organizationId, id, token, body),
     onSuccess: async () => { toast.success('Offering updated.'); setEditing(null); setError(null); await refresh(); },
   });
 
   const activateOffering = useMutation({
     mutationFn: (offeringId: string) => educationAdminApi.activateCourseOffering(organizationId, offeringId, token),
-    onSuccess: async () => { toast.success('Offering activated.'); setError(null); await refresh(); },
-    onError: reason => setError(userErrorMessage(reason, 'Unable to activate the offering. Please try again.')),
+    onSuccess: async () => { toast.success('Offering activated.'); await refresh(); },
+  });
+
+  const deactivateOffering = useMutation({
+    mutationFn: (offeringId: string) => educationAdminApi.deactivateCourseOffering(organizationId, offeringId, token),
+    onSuccess: async () => { toast.success('Offering deactivated.'); await refresh(); },
   });
 
   const submitCreate = (event: React.FormEvent<HTMLFormElement>) => {
@@ -116,38 +123,39 @@ export function SchoolOfferings() {
 
   const submitEdit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!editing) return;
+    setError(null);
     const form = new FormData(event.currentTarget);
     const code = String(form.get('code') ?? '').trim();
     if (!code) { setError('Offering code cannot be empty.'); return; }
 
-    const title = String(form.get('title') ?? '').trim() || undefined;
-    const academicTerm = String(form.get('academicTerm') ?? '').trim() || undefined;
-    const academicYearRaw = form.get('academicYear');
-    const academicYear = academicYearRaw ? Number(academicYearRaw) : undefined;
-    const startAt = String(form.get('startAt') ?? '').trim() || undefined;
-    const endAt = String(form.get('endAt') ?? '').trim() || undefined;
-    const enrollmentOpenAt = String(form.get('enrollmentOpenAt') ?? '').trim() || undefined;
-    const enrollmentCloseAt = String(form.get('enrollmentCloseAt') ?? '').trim() || undefined;
-    const maxStudentsRaw = form.get('maxStudents');
-    const maxStudents = maxStudentsRaw ? Number(maxStudentsRaw) : undefined;
-
+    const title = String(form.get('title') ?? '').trim();
+    const academicTerm = String(form.get('academicTerm') ?? '').trim();
+    const academicYear = form.get('academicYear') ? Number(form.get('academicYear')) : null;
+    const maxStudents = form.get('maxStudents') ? Number(form.get('maxStudents')) : null;
+    const changedDate = (name: string, current?: string | null) => {
+      const value = String(form.get(name) ?? '');
+      return value === toDateInputValue(current) ? undefined : value || null;
+    };
     updateOffering.mutate({
-      code,
-      title,
-      academicTerm,
-      academicYear,
-      startAt,
-      endAt,
-      enrollmentOpenAt,
-      enrollmentCloseAt,
-      maxStudents,
+      id: editing.id,
+      body: {
+        code: code === editing.code ? undefined : code,
+        title: title === editing.title ? undefined : title,
+        academicTerm: academicTerm === (editing.academicTerm ?? '') ? undefined : academicTerm,
+        academicYear: academicYear === (editing.academicYear ?? null) ? undefined : academicYear,
+        startAt: changedDate('startAt', editing.startAt),
+        endAt: changedDate('endAt', editing.endAt),
+        enrollmentOpenAt: changedDate('enrollmentOpenAt', editing.enrollmentOpenAt),
+        enrollmentCloseAt: changedDate('enrollmentCloseAt', editing.enrollmentCloseAt),
+        maxStudents: maxStudents === (editing.maxStudents ?? null) ? undefined : maxStudents,
+      },
     });
   };
 
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10">
       <PageHeader title="Offerings" description="Prepare and activate organization-specific delivery instances for published courses." />
-      {error && !createOpen && !editing && <p role="alert" className="mt-5 rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
       <section className="mt-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -180,9 +188,10 @@ export function SchoolOfferings() {
                 <OfferingRow
                   key={offering.id}
                   offering={offering}
-                  activating={activateOffering.isPending && activateOffering.variables === offering.id}
+                  actionsPending={activateConfirm.pending || deactivateConfirm.pending}
                   onEdit={() => { setError(null); updateOffering.reset(); setEditing(offering); }}
-                  onActivate={() => { setError(null); activateOffering.mutate(offering.id); }}
+                  onActivate={() => activateConfirm.open(offering)}
+                  onDeactivate={() => deactivateConfirm.open(offering)}
                 />
               ))}
             </div>
@@ -209,7 +218,7 @@ export function SchoolOfferings() {
             Published course <span className="text-danger">*</span>
             <select required name="courseId" disabled={publishedCourses.isPending} className="mt-1.5 h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm">
               <option value="">{publishedCourses.isPending ? 'Loading published courses…' : 'Select a published course'}</option>
-              {publishedCourses.data?.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}
+              {publishedCourses.data?.map(course => <option key={course.id} value={course.id}>{course.title} (version {course.version_number ?? 1})</option>)}
             </select>
           </label>
 
@@ -267,18 +276,17 @@ export function SchoolOfferings() {
       {/* Edit Offering Dialog */}
       <Dialog
         open={Boolean(editing)}
-        onClose={() => { setEditing(null); setError(null); }}
-        title="Edit draft offering"
-        description="Draft offerings can be configured before activation. Once active, classrooms can be assigned."
+        onClose={() => { if (!updateOffering.isPending) { setEditing(null); setError(null); } }}
+        title="Edit offering"
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setEditing(null); setError(null); }}>Cancel</Button>
+            <Button variant="secondary" disabled={updateOffering.isPending} onClick={() => { setEditing(null); setError(null); }}>Cancel</Button>
             <Button type="submit" form="edit-offering" loading={updateOffering.isPending}>Save changes</Button>
           </>
         }
       >
-        <form id="edit-offering" onSubmit={submitEdit} className="space-y-4">
+        <form key={editing?.id} id="edit-offering" onSubmit={submitEdit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-ink">
               Offering code <span className="text-danger">*</span>
@@ -329,13 +337,45 @@ export function SchoolOfferings() {
           {(error || updateOffering.error) && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? userErrorMessage(updateOffering.error, 'Unable to save changes. Please try again.')}</p>}
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={activateConfirm.isOpen}
+        tone="primary"
+        confirmLabel="Activate"
+        title="Activate offering"
+        description={`Activate ${activateConfirm.target?.title ?? 'this offering'}? Classrooms can then be assigned to it, and students in those classrooms get access to the course.`}
+        loading={activateConfirm.pending}
+        error={activateConfirm.error}
+        onCancel={activateConfirm.cancel}
+        onConfirm={() => { void activateConfirm.run(offering => activateOffering.mutateAsync(offering.id)); }}
+      />
+
+      <ConfirmDialog
+        open={deactivateConfirm.isOpen}
+        confirmLabel="Deactivate"
+        title="Deactivate offering"
+        description={`Return ${deactivateConfirm.target?.title ?? 'this offering'} to draft? Students will lose course access through its classrooms until it is activated again. Classroom rosters and learning history are kept.`}
+        loading={deactivateConfirm.pending}
+        error={deactivateConfirm.error}
+        onCancel={deactivateConfirm.cancel}
+        onConfirm={() => { void deactivateConfirm.run(offering => deactivateOffering.mutateAsync(offering.id)); }}
+      >
+        {deactivateConfirm.target && cannotReactivateNow(deactivateConfirm.target) && <p className="text-sm text-warn">{cannotReactivateNow(deactivateConfirm.target)}</p>}
+      </ConfirmDialog>
     </main>
   );
 }
 
-function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: ApiOffering; activating: boolean; onEdit: () => void; onActivate: () => void }) {
+function OfferingRow({ offering, actionsPending, onEdit, onActivate, onDeactivate }: {
+  offering: ApiOffering;
+  actionsPending: boolean;
+  onEdit: () => void;
+  onActivate: () => void;
+  onDeactivate: () => void;
+}) {
   const active = offering.status === 'active';
   const ended = isOfferingEnded(offering);
+  const draft = offering.status === 'draft';
   const blocker = activationBlocker(offering);
   const blockerId = `offering-${offering.id}-activation`;
   const note = offeringAssignmentNote(offering);   // same rules as the classroom selector
@@ -349,6 +389,7 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold text-ink">{offering.title}</h3>
+          {offering.courseVersion !== undefined && <p className="text-xs text-ink-muted">Course version {offering.courseVersion}</p>}
           <span data-testid="offering-status" className={ended ? 'rounded-full bg-sunken px-2.5 py-1 text-xs font-semibold text-ink-muted' : active ? 'rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-strong' : 'rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold text-ink-muted'}>
             {offeringStatusLabel(offering)}
           </span>
@@ -377,15 +418,20 @@ function OfferingRow({ offering, activating, onEdit, onActivate }: { offering: A
         </div>
       </div>
       <div className="flex items-center gap-2">
-        {!active && (
-          <>
-            <Button size="sm" variant="secondary" icon={<PencilIcon className="h-3.5 w-3.5" />} onClick={onEdit}>
-              Edit
-            </Button>
-            <Button size="sm" icon={<CheckCircle2Icon className="h-3.5 w-3.5" />} loading={activating} disabled={blocker !== null} aria-describedby={blocker ? blockerId : undefined} onClick={onActivate}>
-              Activate
-            </Button>
-          </>
+        {(active || draft) && (
+          <Button size="sm" variant="secondary" icon={<PencilIcon className="h-3.5 w-3.5" />} disabled={actionsPending} onClick={onEdit}>
+            Edit
+          </Button>
+        )}
+        {draft && (
+          <Button size="sm" icon={<CheckCircle2Icon className="h-3.5 w-3.5" />} disabled={actionsPending || blocker !== null} aria-describedby={blocker ? blockerId : undefined} onClick={onActivate}>
+            Activate
+          </Button>
+        )}
+        {active && (
+          <Button size="sm" variant="secondary" disabled={actionsPending} onClick={onDeactivate}>
+            Deactivate
+          </Button>
         )}
       </div>
     </div>

@@ -4,6 +4,21 @@ export interface LifecycleDb {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
 }
 
+export function courseVersionRequired(action: string): ConflictException {
+  return new ConflictException({
+    code: 'COURSE_VERSION_LOCKED',
+    message: `${action} requires an editable draft. Create a new course version to preserve existing offerings.`,
+  });
+}
+
+/** Shared course details and materials follow the version. Offering and classroom settings have their own lifecycle. */
+export function assertCourseVersionWritable(course: { status: string; curriculum_locked: boolean }, action: string): void {
+  if (course.status === 'archived') {
+    throw new ConflictException(`${action} is not allowed because this course is archived.`);
+  }
+  if (course.curriculum_locked) throw courseVersionRequired(action);
+}
+
 export interface DeliveryEvidence {
   activeEnrollments: number;
   activeOfferings: number;
@@ -51,30 +66,19 @@ export async function deliveryEvidence(db: LifecycleDb, courseId: string): Promi
   return rows[0] ?? { activeEnrollments: 0, activeOfferings: 0, activeClassrooms: 0, progressRows: 0, attemptRows: 0 };
 }
 
-export async function courseStatus(db: LifecycleDb, courseId: string): Promise<string | null> {
-  const rows = await db.$queryRaw<{ status: string }[]>`
-    SELECT status FROM public.learning_courses WHERE id=${courseId}::uuid`;
-  return rows[0]?.status ?? null;
+export async function assertCourseMaterialWritable(db: LifecycleDb, courseId: string, action: string): Promise<string | undefined> {
+  const [course] = await db.$queryRaw<{ status: string; curriculum_locked: boolean }[]>`
+    SELECT status, curriculum_locked FROM public.learning_courses WHERE id=${courseId}::uuid`;
+  if (course) assertCourseVersionWritable(course, action);
+  return course?.status;
 }
 
-/** Archived courses are frozen even for cosmetic edits. */
-export async function assertCourseNotArchived(db: LifecycleDb, courseId: string, action: string): Promise<void> {
-  if ((await courseStatus(db, courseId)) === 'archived') {
-    throw new ConflictException(`${action} is not allowed because this course is archived.`);
-  }
-}
-
-/** Archived courses are frozen; published courses with learner delivery only accept additives never destructive edits. */
 export async function assertCurriculumMutable(db: LifecycleDb, courseId: string, action: string): Promise<void> {
-  const status = await courseStatus(db, courseId);
-  if (status === 'archived') throw new ConflictException(`${action} is not allowed because this course is archived.`);
+  const status = await assertCourseMaterialWritable(db, courseId, action);
   if (status !== 'published') return;
   const evidence = await deliveryEvidence(db, courseId);
   if (evidence.activeEnrollments + evidence.progressRows + evidence.attemptRows === 0) return;
-  throw new ConflictException(
-    `${action} is not allowed because this published course already has learner delivery. ` +
-    'Create a new course version instead of changing content learners are progressing through.',
-  );
+  throw courseVersionRequired(action);
 }
 
 export interface PublishLessonRow {

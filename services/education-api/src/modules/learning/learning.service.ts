@@ -14,7 +14,8 @@ import { ProgressionService, QualifiedProgramVersionHandoff } from "./progressio
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
-import { assertLessonOrderMutable, assertCurriculumMutable, curriculumDeliverability, deliveryEvidence, undeliverableLessons } from "./course-lifecycle";
+import { assertLessonOrderMutable, assertCurriculumMutable, assertCourseVersionWritable, curriculumDeliverability, deliveryEvidence, undeliverableLessons } from "./course-lifecycle";
+import { lockCourseVersion, noNewerCourseRelease } from './course-versions';
 
 const requiredTitle = (value: string, label: string): string => {
   const title = value.trim();
@@ -121,12 +122,45 @@ export class LearningService {
 
   async updateGlobalCourse(user: AuthenticatedUser, courseId: string, input: { title?: string; description?: string; level?: string; tags?: string[]; prerequisiteCourseIds?: string[] }) {
     const existing = await this.authorCourse(user, courseId);
+    const descriptionOnly = input.description !== undefined && input.title === undefined
+      && input.level === undefined && input.tags === undefined && input.prerequisiteCourseIds === undefined;
+    if (!descriptionOnly || existing.status === 'archived') {
+      assertCourseVersionWritable(existing, 'Changing course details');
+    }
     const academic = await this.courseAcademicData(courseId, existing.organization_id, input);
-    return this.prisma.learning_courses.update({ where: { id: courseId }, data: {
+    return this.prisma.learning_courses.update({ where: { id: courseId, status: { not: 'archived' } }, data: {
       ...academic,
       ...(input.title === undefined ? {} : { title: requiredTitle(input.title, 'Course title') }),
       ...(input.description === undefined ? {} : { description: input.description.trim() }),
     } });
+  }
+
+  async createCourseVersion(user: AuthenticatedUser, courseId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const requested = await lockCourseVersion(tx, courseId);
+      if (!requested || !this.scope.canAuthorOrganization(user, requested.organization_id)) {
+        throw new NotFoundException('Course was not found.');
+      }
+      if (requested.status !== 'published') throw new ConflictException('Start a new version from a published course.');
+      const rootId = requested.version_root_id ?? requested.id;
+      const latest = await tx.learning_courses.findFirstOrThrow({
+        where: { OR: [{ id: rootId }, { version_root_id: rootId }] },
+        orderBy: { version_number: 'desc' },
+      });
+      if (latest.status === 'draft') return latest;
+      const source = await tx.learning_courses.findFirstOrThrow({
+        where: { OR: [{ id: rootId }, { version_root_id: rootId }], status: 'published' },
+        orderBy: { version_number: 'desc' },
+      });
+      await tx.learning_courses.update({ where: { id: source.id }, data: { curriculum_locked: true } });
+      const draft = await tx.learning_courses.create({ data: {
+        version_root_id: rootId, version_number: latest.version_number + 1, created_by: user.vistaUserId,
+        organization_id: source.organization_id, level_id: source.level_id, tags: source.tags,
+        prerequisite_course_ids: source.prerequisite_course_ids, title: source.title, description: source.description,
+      } });
+      await tx.$queryRaw`SELECT public.copy_course_curriculum(${source.id}::uuid, ${draft.id}::uuid) AS copied`;
+      return draft;
+    }, { timeout: 30_000 });
   }
 
   /**
@@ -139,9 +173,7 @@ export class LearningService {
    */
   async publishCourse(user: AuthenticatedUser, courseId: string) {
     return runCourseSyncTransaction(this.prisma, async (tx) => {
-      const courses = await tx.$queryRaw<Array<{ id: string; status: string; organization_id: string | null }>>`
-        SELECT id, status, organization_id FROM public.learning_courses WHERE id=${courseId}::uuid FOR NO KEY UPDATE`;
-      const course = courses[0];
+      const course = await lockCourseVersion(tx, courseId);
       // Publishing is narrower than authoring: only holders of learning.course.publish (Instructors) for that school, or a System Administrator for global courses.
       if (!course || !this.scope.canPublishOrganization(user, course.organization_id)) throw new NotFoundException('Course was not found.');
       if (course.status === 'archived') throw new ConflictException('An archived course cannot be published.');
@@ -158,7 +190,9 @@ export class LearningService {
       const own = await tx.$queryRaw<Array<{ prerequisite_course_ids: string[] }>>`SELECT prerequisite_course_ids FROM public.learning_courses WHERE id=${courseId}::uuid`;
       const prerequisiteIssues = await prerequisiteProblems(tx, own[0]?.prerequisite_course_ids ?? [], course.organization_id, true);
       if (prerequisiteIssues.length) throw new ConflictException(`This course cannot be published yet: ${prerequisiteIssues.join(' ')}`);
-      const published = await tx.learning_courses.update({ where: { id: courseId }, data: { status: 'published' } });
+      const published = await tx.learning_courses.update({ where: { id: courseId }, data: {
+        status: 'published', ...(course.version_root_id || course.has_offering ? { curriculum_locked: true } : {}),
+      } });
       if (!this.enrollmentDelivery) throw new ConflictException('Enrollment synchronization is not configured.');
       const enrollmentSync = await this.enrollmentDelivery.synchronizeCourseIn(tx, courseId);
       return { ...published, enrollmentSync };
@@ -175,15 +209,18 @@ export class LearningService {
 
   async archiveCourse(user: AuthenticatedUser, courseId: string) {
     await this.authorCourse(user, courseId);
-    const evidence = await deliveryEvidence(this.prisma, courseId);
-    if (evidence.activeEnrollments > 0 || evidence.activeOfferings > 0 || evidence.activeClassrooms > 0) {
-      throw new ConflictException(
-        'This course still has active delivery. Archive classrooms and deactivate offerings before archiving it.',
-      );
-    }
-    const dependents = await publishedDependents(this.prisma, courseId);
-    if (dependents.length) throw new ConflictException(`This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Remove it from their prerequisites first.`);
-    return this.prisma.learning_courses.update({ where: { id: courseId }, data: { status: 'archived' } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockCourseVersion(tx, courseId);
+      const evidence = await deliveryEvidence(tx, courseId);
+      if (evidence.activeEnrollments > 0 || evidence.activeOfferings > 0 || evidence.activeClassrooms > 0) {
+        throw new ConflictException(
+          'This course still has active delivery. Archive classrooms and deactivate offerings before archiving it.',
+        );
+      }
+      const dependents = await publishedDependents(tx, courseId);
+      if (dependents.length) throw new ConflictException(`This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Remove it from their prerequisites first.`);
+      return tx.learning_courses.update({ where: { id: courseId }, data: { status: 'archived' } });
+    });
   }
 
   async createCourseLesson(user: AuthenticatedUser, courseId: string, input: { title: string; content?: Record<string, unknown> }) {
@@ -195,8 +232,7 @@ export class LearningService {
 
   async updateCourseLesson(user: AuthenticatedUser, lessonId: string, input: { title?: string; content?: Record<string, unknown>; expectedContent?: Record<string, unknown> }) {
     const lesson = await this.prisma.learning_lessons.findUnique({ where: { id: lessonId } }); if (!lesson) throw new NotFoundException('Lesson was not found.'); const course = await this.authorCourse(user, lesson.course_id);
-    if (course.status === 'archived') throw new ConflictException('An archived course cannot change curriculum.');
-    // Titles are cosmetic; lesson body content is meaning-bearing for enrolled learners.
+    assertCourseVersionWritable(course, 'Changing lesson details');
     if (input.content !== undefined) await assertCurriculumMutable(this.prisma, lesson.course_id, 'Changing lesson content');
     if (input.content !== undefined && (input.content === null || typeof input.content !== 'object' || Array.isArray(input.content))) throw new BadRequestException('Lesson content must be an object.');
     if (input.expectedContent !== undefined && (input.expectedContent === null || typeof input.expectedContent !== 'object' || Array.isArray(input.expectedContent))) throw new BadRequestException('expectedContent must be an object.');
@@ -272,6 +308,7 @@ export class LearningService {
     const search = page.q?.trim() || null;
     const rows = await this.prisma.$queryRaw<CourseRow[]>`
       SELECT DISTINCT c.id,c.title,c.description,c.status,c.created_at,c.updated_at,c.organization_id AS "organizationId",
+        c.version_number, c.curriculum_locked, (${noNewerCourseRelease}) AS "latestRelease",
         lv.code AS level,lv.title AS "levelLabel",c.tags,c.prerequisite_course_ids AS "prerequisiteCourseIds"
       FROM public.learning_courses c
       LEFT JOIN public.learning_levels lv ON lv.id=c.level_id
@@ -311,8 +348,8 @@ export class LearningService {
    * an enrolled course), so a student is never locked out of delivered content by a configuration mistake.
    */
   async learningPath(user: AuthenticatedUser) {
-    const rows = await this.prisma.$queryRaw<Array<{ id: string; title: string; description: string | null; level: string | null; levelLabel: string | null; ordinal: number | null; tags: string[]; prerequisiteCourseIds: string[]; totalLessons: bigint; completedLessons: bigint }>>`
-      SELECT c.id,c.title,c.description,lv.code AS level,lv.title AS "levelLabel",lv.ordinal,c.tags,c.prerequisite_course_ids AS "prerequisiteCourseIds",
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; version_root_id: string | null; title: string; description: string | null; level: string | null; levelLabel: string | null; ordinal: number | null; tags: string[]; prerequisiteCourseIds: string[]; totalLessons: bigint; completedLessons: bigint }>>`
+      SELECT c.id,c.version_root_id,c.title,c.description,lv.code AS level,lv.title AS "levelLabel",lv.ordinal,c.tags,c.prerequisite_course_ids AS "prerequisiteCourseIds",
         (SELECT count(*) FROM public.learning_lessons l WHERE l.course_id=c.id) AS "totalLessons",
         (SELECT count(*) FROM public.learning_lessons l JOIN public.learning_lesson_progress p ON p.lesson_id=l.id AND p.learner_user_id=${user.vistaUserId}::uuid AND p.status='completed' WHERE l.course_id=c.id) AS "completedLessons"
       FROM public.learning_courses c LEFT JOIN public.learning_levels lv ON lv.id=c.level_id
@@ -325,12 +362,19 @@ export class LearningService {
         WHERE e.course_id=c.id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')
       ORDER BY COALESCE(lv.ordinal, 99), c.created_at`;
     const wanted = [...new Set(rows.flatMap((row) => row.prerequisiteCourseIds))].filter((id) => !rows.some((row) => row.id === id));
-    const outside = wanted.length ? await this.prisma.$queryRaw<{ id: string; title: string }[]>`SELECT id,title FROM public.learning_courses WHERE id=ANY(${wanted}::uuid[]) AND status='published'` : [];
-    const titles = new Map([...rows.map((row) => [row.id, row.title] as const), ...outside.map((row) => [row.id, row.title] as const)]);
-    const done = new Map(rows.map((row) => [row.id, Number(row.totalLessons) > 0 && Number(row.completedLessons) >= Number(row.totalLessons)]));
+    const outside = wanted.length ? await this.prisma.$queryRaw<{ id: string; title: string; version_root_id: string | null }[]>`
+      SELECT id,title,version_root_id FROM public.learning_courses WHERE id=ANY(${wanted}::uuid[]) AND status='published'` : [];
+    const prerequisites = new Map([...rows, ...outside].map((row) => [row.id, row]));
     const courses = rows.map((row) => {
       const total = Number(row.totalLessons); const completed = Number(row.completedLessons);
-      const unmet = row.prerequisiteCourseIds.filter((id) => done.get(id) !== true).map((id) => ({ id, title: titles.get(id) ?? 'Another course', enrolled: done.has(id) }));
+      const unmet = row.prerequisiteCourseIds.flatMap((id) => {
+        const prerequisite = prerequisites.get(id);
+        const root = prerequisite?.version_root_id ?? id;
+        const matching = rows.filter((item) => item.id !== row.id && (item.version_root_id ?? item.id) === root);
+        return matching.some((item) => Number(item.totalLessons) > 0 && item.completedLessons >= item.totalLessons)
+          ? []
+          : [{ id, title: prerequisite?.title ?? 'Another course', enrolled: matching.length > 0 }];
+      });
       const complete = total > 0 && completed >= total;
       const state = complete ? 'completed' : unmet.length ? 'locked' : completed > 0 ? 'in_progress' : 'available';
       return { id: row.id, title: row.title, description: row.description, level: row.level, levelLabel: row.levelLabel, tags: row.tags, totalLessons: total, completedLessons: completed,
@@ -348,6 +392,7 @@ export class LearningService {
     const authoredOrgs=this.scope.authoringOrganizationIds(user);
     const rows=await this.prisma.$queryRaw<CourseRow[]>`
       SELECT c.id,c.title,c.description,c.status,c.created_at,c.updated_at,c.organization_id AS "organizationId",
+        c.version_number, c.curriculum_locked, (${noNewerCourseRelease}) AS "latestRelease",
         lv.code AS level,lv.title AS "levelLabel",c.tags,c.prerequisite_course_ids AS "prerequisiteCourseIds"
       FROM public.learning_courses c
       LEFT JOIN public.learning_levels lv ON lv.id=c.level_id
@@ -740,6 +785,10 @@ export class LearningService {
       const curriculum=dto.challengeId?(await tx.$queryRaw<{allowed_blocks:unknown;constraints:Record<string,unknown>}[]>`
         SELECT allowed_blocks,constraints FROM public.learning_assignments
         WHERE challenge_id=${dto.challengeId}::uuid AND constraints->>'kind'='symbolic_program'
+          AND (lesson_id=${dto.lessonId}::uuid OR NOT EXISTS (
+            SELECT 1 FROM public.learning_lessons l JOIN public.learning_courses co ON co.id=l.course_id
+            WHERE l.id=${dto.lessonId}::uuid AND co.version_root_id IS NOT NULL
+          ))
         ORDER BY created_at ASC LIMIT 1`)?.[0]:undefined;
       // A challenge authored by an instructor carries its own toolbox and target in tabletop_config (no curriculum assignment exists for it).
       const authored=dto.challengeId&&!curriculum?(await tx.$queryRaw<{tabletop_config:{allowedBlocks?:unknown;target?:{arm:string;x:number;y:number;z:number}|null}|null}[]>`SELECT tabletop_config FROM public.learning_challenges WHERE id=${dto.challengeId}::uuid`)?.[0]?.tabletop_config:undefined;
@@ -749,8 +798,8 @@ export class LearningService {
       const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(dto.language==='python' ? { language: 'python' } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
       const assignments=await tx.$queryRaw<{id:string}[]>`
         WITH created AS (
-          INSERT INTO public.learning_assignments(lesson_id,challenge_id,title,instructions,allowed_blocks,constraints)
-          VALUES(${dto.lessonId}::uuid,${dto.challengeId??null}::uuid,${dto.title},${dto.instructions??""},${JSON.stringify(allowedBlocks)}::jsonb,${JSON.stringify(constraints)}::jsonb) RETURNING id
+          INSERT INTO public.learning_assignments(lesson_id,challenge_id,title,instructions,allowed_blocks,constraints,classroom_authored)
+          VALUES(${dto.lessonId}::uuid,${dto.challengeId??null}::uuid,${dto.title},${dto.instructions??""},${JSON.stringify(allowedBlocks)}::jsonb,${JSON.stringify(constraints)}::jsonb,true) RETURNING id
         ), copied AS (
           INSERT INTO public.learning_rubric_criteria(assignment_id,ordinal,title,description,max_points)
           SELECT (SELECT id FROM created),rc.ordinal,rc.title,rc.description,rc.max_points
@@ -920,5 +969,19 @@ export class LearningService {
   async assertAttemptWritable(user:AuthenticatedUser,id:string){const r=await this.prisma.$queryRaw<{classroom_id:string}[]>`SELECT ca.classroom_id FROM public.learning_assignment_attempts a JOIN public.learning_classroom_assignments ca ON ca.id=a.classroom_assignment_id WHERE a.id=${id}::uuid AND a.learner_user_id=${user.vistaUserId}::uuid`;if(!r[0])throw new NotFoundException("Attempt was not found.");await this.scope.assertStudentClassroomAccess(user,r[0].classroom_id,{requireActiveEnrollment:true});}
   async assignmentTitleForAttempt(user:AuthenticatedUser,id:string){await this.myAttempt(user,id);const r=await this.prisma.$queryRaw<{title:string}[]>`SELECT a.title FROM public.learning_assignment_attempts at JOIN public.learning_classroom_assignments ca ON ca.id=at.classroom_assignment_id JOIN public.learning_assignments a ON a.id=ca.assignment_id WHERE at.id=${id}::uuid AND at.learner_user_id=${user.vistaUserId}::uuid`;return r[0]?.title??null;}
 }
-export interface CourseRow { id:string; title:string; description:string|null; status:string; created_at:Date; updated_at:Date; level?:string|null; levelLabel?:string|null; tags?:string[]; prerequisiteCourseIds?:string[]; }
+export interface CourseRow {
+  id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  created_at: Date;
+  updated_at: Date;
+  version_number: number;
+  curriculum_locked: boolean;
+  latestRelease: boolean;
+  level?: string | null;
+  levelLabel?: string | null;
+  tags?: string[];
+  prerequisiteCourseIds?: string[];
+}
 export interface ClassroomRow { id:string; organization_id:string; offering_id:string; name:string; code:string; description:string|null; capacity:number|null; status:string; created_at:Date; updated_at:Date; }
