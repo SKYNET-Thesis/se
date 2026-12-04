@@ -548,7 +548,7 @@ export function CourseBuilder() {
           await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
           setBanner({ tone: 'ok', text: 'Course archived.' });
         }}
-        onOpenAssessment={(id) => {
+        onOpenAuthoring={(id) => {
           void qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
           requestLeave(`${COURSES_HOME}/${id}?tab=curriculum`);
         }}

@@ -399,7 +399,7 @@ export function AdminCourses() {
           setError(null);
           setNotice('Course archived successfully.');
         }}
-        onOpenAssessment={(id) => { void refresh(); openBuilder(id); }}
+        onOpenAuthoring={(id) => { void refresh(); openBuilder(id); }}
       />
 
       {selected && (

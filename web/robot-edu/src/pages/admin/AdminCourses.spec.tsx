@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   publishGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
   preparePrerequisiteAssessment: vi.fn(),
+  createCourseVersion: vi.fn(),
+  courseArchiveOptions: vi.fn(),
   lessons: vi.fn(),
   sections: vi.fn(),
 }));
@@ -35,6 +37,8 @@ vi.mock('../../lib/api', async (importOriginal) => {
       publishGlobalCourse: api.publishGlobalCourse,
       archiveGlobalCourse: api.archiveGlobalCourse,
       preparePrerequisiteAssessment: api.preparePrerequisiteAssessment,
+      createCourseVersion: api.createCourseVersion,
+      courseArchiveOptions: api.courseArchiveOptions,
       lessons: api.lessons,
     },
     curriculumApi: {
@@ -69,6 +73,7 @@ describe('AdminCourses', () => {
     root = createRoot(container);
     Object.values(api).forEach((mock) => (mock as ReturnType<typeof vi.fn>).mockReset());
     api.courses.mockResolvedValue({ items: mockCourses, total: 3, page: 1, pageSize: 100 });
+    api.courseArchiveOptions.mockResolvedValue({ hasReferences: false });
     api.lessons.mockResolvedValue([]);
     api.sections.mockResolvedValue([]);
 
@@ -169,6 +174,7 @@ describe('AdminCourses', () => {
 
     api.archiveGlobalCourse.mockResolvedValue({ ...mockCourses[1], status: 'archived' });
     await act(async () => { buttonByText('Archive', 1).click(); });
+    await tick();
     await act(async () => { dialogButton('Archive course')?.click(); });
     await tick();
     expect(api.archiveGlobalCourse.mock.calls).toEqual([['course-2', 'test-admin-token']]);
@@ -181,6 +187,7 @@ describe('AdminCourses', () => {
   ])('shows the archive rejection in the confirmation dialog: %s', async (reason) => {
     api.archiveGlobalCourse.mockRejectedValue(new Error(reason));
     await act(async () => { buttonByText('Archive', 1).click(); });
+    await tick();
     expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
     await act(async () => { dialogButton('Archive course')?.click(); });
     await tick();
@@ -193,6 +200,7 @@ describe('AdminCourses', () => {
     api.archiveGlobalCourse.mockRejectedValue(new ApiError(409, 'Another course requires this prerequisite.', 'COURSE_ARCHIVE_PREREQUISITE'));
     api.preparePrerequisiteAssessment.mockResolvedValue({ id: 'replacement-1' });
     await act(async () => { buttonByText('Archive', 1).click(); });
+    await tick();
     await act(async () => { dialogButton('Archive course')?.click(); });
     await tick();
     expect(dialogButton('Create replacement assessment')).toBeDefined();
@@ -200,6 +208,32 @@ describe('AdminCourses', () => {
     await tick();
     expect(api.preparePrerequisiteAssessment.mock.calls).toEqual([['course-2', 'test-admin-token']]);
     expect(location()).toBe('/admin/courses/replacement-1?tab=curriculum');
+  });
+
+  it.each([
+    ['Remove from prerequisites', 'Remove and archive', 'remove'],
+    ['Use latest published replacement', 'Replace and archive', 'replace'],
+  ])('confirms the prerequisite change before archiving via %s', async (choice, confirmation, mode) => {
+    api.courseArchiveOptions.mockResolvedValue({ hasReferences: true });
+    api.archiveGlobalCourse.mockResolvedValueOnce({ ...mockCourses[1], status: 'archived' });
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    await tick();
+    await act(async () => { dialogButton(choice)?.click(); });
+    expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+    await act(async () => { dialogButton(confirmation)?.click(); });
+    await tick();
+    expect(api.archiveGlobalCourse).toHaveBeenLastCalledWith('course-2', 'test-admin-token', mode);
+  });
+
+  it('opens a replacement course draft in the Course Builder', async () => {
+    api.courseArchiveOptions.mockResolvedValue({ hasReferences: true });
+    api.createCourseVersion.mockResolvedValue({ id: 'course-v2' });
+    await act(async () => { buttonByText('Archive', 1).click(); });
+    await tick();
+    await act(async () => { dialogButton('Create replacement course')?.click(); });
+    await tick();
+    expect(api.createCourseVersion).toHaveBeenCalledWith('course-2', 'test-admin-token');
+    expect(location()).toBe('/admin/courses/course-v2?tab=curriculum');
   });
 
   it('Create Course navigates to the full-page Course Builder and never opens a modal', async () => {

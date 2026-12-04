@@ -16,6 +16,7 @@ import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
 import { runCourseSyncTransaction } from "./course-sync-transaction";
 import { assertLessonOrderMutable, assertCurriculumMutable, assertCourseVersionWritable, courseContentProblem, deliveryEvidence } from "./course-lifecycle";
 import { lockCourseVersion, noNewerCourseRelease } from './course-versions';
+import { planPrerequisiteRetirement, type PrerequisiteRetirement } from './course-retirement';
 
 const requiredTitle = (value: string, label: string): string => {
   const title = value.trim();
@@ -209,7 +210,15 @@ export class LearningService {
     return this.enrollmentDelivery.synchronizeCourse(courseId);
   }
 
-  async archiveCourse(user: AuthenticatedUser, courseId: string) {
+  async courseArchiveOptions(user: AuthenticatedUser, courseId: string) {
+    await this.authorCourse(user, courseId);
+    const [options] = await this.prisma.$queryRaw<Array<{ hasReferences: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM public.learning_courses
+        WHERE status <> 'archived' AND ${courseId}::uuid = ANY(prerequisite_course_ids)) AS "hasReferences"`;
+    return options;
+  }
+
+  async archiveCourse(user: AuthenticatedUser, courseId: string, prerequisites?: PrerequisiteRetirement) {
     await this.authorCourse(user, courseId);
     return this.prisma.$transaction(async (tx) => {
       const version = await lockCourseVersion(tx, courseId);
@@ -223,13 +232,19 @@ export class LearningService {
         throw new ConflictException('Published courses still rely on this replacement assessment. Update their prerequisites before archiving it.');
       }
       const dependents = await publishedDependents(tx, courseId);
-      if (dependents.length && !(await replacementAssessmentReady(tx, courseId))) throw new ConflictException({
+      if (!prerequisites && dependents.length && !(await replacementAssessmentReady(tx, courseId))) throw new ConflictException({
         code: 'COURSE_ARCHIVE_PREREQUISITE',
-        message: `This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Remove the prerequisite or publish and open the replacement assessment at the affected schools first.`,
+        message: `This course is a prerequisite of ${dependents.map((item) => `"${item.title}"`).join(', ')}. Choose how to handle these prerequisites before archiving.`,
       });
-      return tx.learning_courses.update({ where: { id: courseId }, data: {
-        status: 'archived', ...(dependents.length ? { curriculum_locked: true } : {}),
+      const updates = prerequisites ? await planPrerequisiteRetirement(tx, courseId, prerequisites,
+        (organizationId) => this.scope.canAuthorOrganization(user, organizationId)) : [];
+      const archived = await tx.learning_courses.update({ where: { id: courseId }, data: {
+        status: 'archived', ...(dependents.length || updates.length ? { curriculum_locked: true } : {}),
       } });
+      for (const update of updates) {
+        await tx.learning_courses.update({ where: { id: update.id }, data: { prerequisite_course_ids: update.prerequisiteCourseIds } });
+      }
+      return archived;
     });
   }
 

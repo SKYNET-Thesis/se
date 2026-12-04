@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   createGlobalCourse: vi.fn(),
   updateGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
+  courseArchiveOptions: vi.fn(),
   publishGlobalCourse: vi.fn(),
   createCourseVersion: vi.fn(),
   lessons: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>();
   return {
     ...actual,
-    catalogApi: { ...actual.catalogApi, course: api.course, coursePrerequisiteOptions: api.coursePrerequisiteOptions, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
+    catalogApi: { ...actual.catalogApi, course: api.course, coursePrerequisiteOptions: api.coursePrerequisiteOptions, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, courseArchiveOptions: api.courseArchiveOptions, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
     curriculumApi: { ...actual.curriculumApi, sections: api.sections },
     learningMediaApi: { ...actual.learningMediaApi, list: api.mediaList },
   };
@@ -61,6 +62,7 @@ describe('CourseBuilder', () => {
     Object.values(api).forEach((mock) => mock.mockReset());
     api.course.mockResolvedValue(existing);
     api.coursePrerequisiteOptions.mockResolvedValue([]);
+    api.courseArchiveOptions.mockResolvedValue({ hasReferences: false });
     api.lessons.mockResolvedValue(lessons);
     api.sections.mockResolvedValue(sections);
     api.mediaList.mockResolvedValue([]);
@@ -351,6 +353,7 @@ describe('CourseBuilder', () => {
       await waitFor(() => expect(button('Archive course', panel('Settings')!)).toBeDefined());
       await act(async () => { button('Archive course', panel('Settings')!)!.click(); });
       expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+      await waitFor(() => expect(button('Archive course', document.querySelector('[role="dialog"]') as HTMLElement)?.disabled).toBe(false));
       await act(async () => { button('Archive course', document.querySelector('[role="dialog"]') as HTMLElement)!.click(); });
       await waitFor(() => expect(api.archiveGlobalCourse).toHaveBeenCalledWith('course-1', 'admin-token'));
     });

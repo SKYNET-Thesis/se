@@ -146,6 +146,8 @@ jobs:
         run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261205_python_robot_executions.sql
       - name: Apply staged prerequisite assessment migration to the disposable runner database
         run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261206_prerequisite_replacement_assessment.sql
+      - name: Apply staged prerequisite retirement migration to the disposable runner database
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261207_retire_course_prerequisites.sql
       - name: Install backend dependencies
         working-directory: services/education-api
         run: npm ci
