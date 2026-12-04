@@ -60,6 +60,14 @@ def snapshot(url: str) -> dict:
     return {"ledger": ledger, "inventory": inv, "preview": preview(url)}
 
 
+# The ONLY functions the runtime role may execute (exact signatures), reviewed in the course-versioning migration. They are SECURITY INVOKER (runs with the caller's own table
+# privileges, so it adds no data capability the role does not already have), pins its search_path, validates source/draft ownership itself, and must carry
+# an ACL of exactly {owner, runtime role}: no PUBLIC, anon, authenticated or service_role. Any other function EXECUTE for the runtime role still fails.
+ALLOWED_RUNTIME_FUNCTIONS = ("copy_course_curriculum(source_course uuid, draft_course uuid)", "remap_course_content(body jsonb, ids jsonb)")
+_ALLOWED_SIGNATURES_SQL = "ARRAY[" + ",".join("'" + sig + "'" for sig in ALLOWED_RUNTIME_FUNCTIONS) + "]::text[]"
+_FUNCTION_SIGNATURE_SQL = "(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')')"
+
+
 def runtime_allowlist(root: Path) -> set[str]:
     """The frozen table allowlist declared by migration L (parsed from its SQL, so the verifier cannot drift from the migration)."""
     sql = (root / L_VERSION_FILE).read_text()
@@ -166,7 +174,13 @@ def runtime_grants_sql(root: Path, extension: dict[str, set[str]] | None = None)
         )
       ) sequence_differences),
       'function_grants_outside_allowlist',(SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-        CROSS JOIN LATERAL aclexplode(p.proacl) a WHERE n.nspname='public' AND a.grantee=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}') AND a.privilege_type='EXECUTE'),
+        CROSS JOIN LATERAL aclexplode(p.proacl) a WHERE n.nspname='public' AND a.grantee=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}') AND a.privilege_type='EXECUTE'
+          AND NOT ({_FUNCTION_SIGNATURE_SQL} = ANY({_ALLOWED_SIGNATURES_SQL}))),
+      'allowlisted_function_acl_violations',(SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='public' AND {_FUNCTION_SIGNATURE_SQL} = ANY({_ALLOWED_SIGNATURES_SQL}) AND (
+          p.proacl IS NULL OR p.prosecdef OR NOT COALESCE(p.proconfig::text LIKE '%search_path=%', false)
+          OR NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}') AND a.privilege_type='EXECUTE')
+          OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee NOT IN (p.proowner, (SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}'))))),
       'runtime_role_owns_objects',(SELECT count(*) FROM pg_shdepend sd WHERE sd.refobjid=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}') AND sd.deptype='o'),
       'unexpected_role_memberships',(SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='{RUNTIME_ROLE}'),
       'runtime_role_inherit',COALESCE((SELECT rolinherit FROM pg_roles WHERE rolname='{RUNTIME_ROLE}'),true),
@@ -273,6 +287,8 @@ def verify(url: str, pre: dict, root: Path | None = None, scope_name: str = "M",
           f"{grants['sequence_missing_or_extra_privileges']} sequence(s) differ")
     check("runtime role has no function EXECUTE grants", grants["function_grants_outside_allowlist"] == 0,
           f"{grants['function_grants_outside_allowlist']} function(s) accessible")
+    check("the allowlisted runtime functions (copy_course_curriculum, remap_course_content) have exactly the reviewed ACL, is SECURITY INVOKER and pins search_path",
+          grants["allowlisted_function_acl_violations"] == 0, f"{grants['allowlisted_function_acl_violations']} violation(s)")
     check("runtime role owns no database objects", grants["runtime_role_owns_objects"] == 0)
     check("runtime role has no role memberships", grants["unexpected_role_memberships"] == 0)
     check("runtime role is NOINHERIT and LOGIN", not grants["runtime_role_inherit"] and grants["runtime_role_login"])
@@ -280,7 +296,8 @@ def verify(url: str, pre: dict, root: Path | None = None, scope_name: str = "M",
     effective = base.query(url, f"""SELECT json_build_object(
       'sequences',(SELECT COALESCE(json_agg(c.relname ORDER BY c.relname),'[]'::json) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='public' AND CASE WHEN c.relkind='S' THEN has_sequence_privilege('{RUNTIME_ROLE}',c.oid,'USAGE,SELECT,UPDATE') ELSE false END),
-      'explicit_function_grants',(SELECT count(*) FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE a.grantee=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}')),
+      'explicit_function_grants',(SELECT count(*) FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE a.grantee=(SELECT oid FROM pg_roles WHERE rolname='{RUNTIME_ROLE}')
+          AND NOT ({_FUNCTION_SIGNATURE_SQL} = ANY({_ALLOWED_SIGNATURES_SQL}))),
       'sensitive_schemas_usable',(SELECT COALESCE(json_agg(n.nspname ORDER BY n.nspname),'[]'::json) FROM pg_namespace n
           WHERE n.nspname = ANY(ARRAY[{",".join(repr(x) for x in SENSITIVE_SCHEMAS)}]) AND has_schema_privilege('{RUNTIME_ROLE}',n.nspname,'USAGE')),
       'database_create',has_database_privilege('{RUNTIME_ROLE}',current_database(),'CREATE'),

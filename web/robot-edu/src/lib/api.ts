@@ -65,7 +65,7 @@ export interface ApiLearningPath {
   recommendedNext: { id: string; title: string; level: string | null; reason: string } | null;
   levels: Array<{ code: string; label: string; total: number; completed: number }>;
 }
-export interface ApiCourse { organizationId?: string | null; levelLabel?: string | null; tags?: string[]; prerequisiteCourseIds?: string[]; enrollmentSync?: ApiEnrollmentSync; id: string; title: string; description: string | null; status: string; label?: string | null; level?: string | null; recommendedGrades?: string | null; learningOutcome?: string | null; competencies?: Array<{ code: string; title: string }>; }
+export interface ApiCourse { version_number?: number; curriculum_locked?: boolean; latestRelease?: boolean; organizationId?: string | null; levelLabel?: string | null; tags?: string[]; prerequisiteCourseIds?: string[]; enrollmentSync?: ApiEnrollmentSync; id: string; title: string; description: string | null; status: string; label?: string | null; level?: string | null; recommendedGrades?: string | null; learningOutcome?: string | null; competencies?: Array<{ code: string; title: string }>; }
 export interface ApiCollection<T> { items: T[]; page: number; pageSize: number; total?: number; }
 
 export type LessonProgressStatus = "completed" | "current" | "available" | "locked" | "in_progress";
@@ -333,6 +333,7 @@ export interface ApiOffering {
   status: string;
   courseId?: string;
   courseTitle?: string;
+  courseVersion?: number;
   academicTerm?: string | null;
   academicYear?: number | null;
   classrooms?: number;
@@ -608,8 +609,9 @@ export const educationAdminApi = {
   reactivateClassroom: (organizationId:string,classroomId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/reactivate`,token,'POST'),
   assignClassroomOffering: (organizationId:string,classroomId:string,offeringId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/offering`,token,'PUT',{offeringId}),
   createCourseOffering: (organizationId:string, token:string, body:{courseId:string;code:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings`,token,'POST',body),
-  updateCourseOffering: (organizationId:string, offeringId:string, token:string, body:{code?:string;title?:string;academicTerm?:string;academicYear?:number;startAt?:string;endAt?:string;enrollmentOpenAt?:string;enrollmentCloseAt?:string;maxStudents?:number}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}`,token,'PATCH',body),
+  updateCourseOffering: (organizationId:string, offeringId:string, token:string, body:{code?:string;title?:string;academicTerm?:string;academicYear?:number|null;startAt?:string|null;endAt?:string|null;enrollmentOpenAt?:string|null;enrollmentCloseAt?:string|null;maxStudents?:number|null}) => apiRequest<ApiOffering>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}`,token,'PATCH',body),
   activateCourseOffering: (organizationId:string, offeringId:string, token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}/activate`,token,'POST'),
+  deactivateCourseOffering: (organizationId:string, offeringId:string, token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/course-offerings/${offeringId}/deactivate`,token,'POST'),
   existingStudentCodes: (organizationId:string,token:string,codes:string[]) => apiRequest<{ existing: string[] }>(`/education-admin/organizations/${organizationId}/user-imports/existing-student-codes`,token,'POST',{ codes }),
   importUsers: (organizationId:string,token:string,body:ApiRecord) => apiRequest<ApiSchoolImportResult>(`/education-admin/organizations/${organizationId}/user-imports`,token,'POST',body),
   issueStudentPasswordRecovery: (organizationId:string,studentId:string,token:string) => apiRequest<ApiStudentPasswordRecoveryCode>(`/education-admin/organizations/${organizationId}/students/${studentId}/password-recovery`,token,'POST'),
@@ -661,6 +663,7 @@ export const catalogApi = {
   createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
   publishGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/publish`,token,'POST'),
+  createCourseVersion: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/versions`,token,'POST'),
   /** Idempotent, all-or-nothing retry that enrolls the members of every active classroom of a published course. */
   syncCourseEnrollments: (courseId:string,token:string) => apiRequest<ApiEnrollmentSync>(`/admin/courses/${courseId}/enrollments/sync`,token,'POST'),
   archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),

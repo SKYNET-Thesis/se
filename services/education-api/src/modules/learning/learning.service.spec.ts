@@ -650,8 +650,9 @@ describe('LearningService global catalog lifecycle', () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'course-1', organization_id: null, status: 'published' });
     const query = jest.fn().mockResolvedValue([{ activeEnrollments: 3, progressRows: 0, attemptRows: 0 }]);
     const update = jest.fn();
+    const tx = { learning_courses: { update }, $queryRaw: query };
     const service = new LearningService(
-      { learning_courses: { findUnique: findFirst, update }, $queryRaw: query } as never,
+      { learning_courses: { findUnique: findFirst }, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
       { isSystemAdministrator: jest.fn().mockReturnValue(true), authoringOrganizationIds: jest.fn().mockReturnValue([]), canAuthorOrganization: jest.fn().mockImplementation((_u: unknown, org: string | null) => org === null) } as never,
     );
 
@@ -663,8 +664,9 @@ describe('LearningService global catalog lifecycle', () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'course-1', organization_id: null, status: 'published' });
     const query = jest.fn().mockResolvedValue([{ activeEnrollments: 0, activeOfferings: 1, activeClassrooms: 0, progressRows: 0, attemptRows: 0 }]);
     const update = jest.fn();
+    const tx = { learning_courses: { update }, $queryRaw: query };
     const service = new LearningService(
-      { learning_courses: { findUnique: findFirst, update }, $queryRaw: query } as never,
+      { learning_courses: { findUnique: findFirst }, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
       { isSystemAdministrator: jest.fn().mockReturnValue(true), authoringOrganizationIds: jest.fn().mockReturnValue([]), canAuthorOrganization: jest.fn().mockImplementation((_u: unknown, org: string | null) => org === null) } as never,
     );
 
@@ -674,10 +676,11 @@ describe('LearningService global catalog lifecycle', () => {
 
   it('refuses to archive a course that a published course lists as its prerequisite', async () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'course-1', organization_id: null, status: 'published' });
-    const query = jest.fn().mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 0, attemptRows: 0 }]).mockResolvedValue([{ id: 'course-2', title: 'SO-101 Intermediate' }]);
+    const query = jest.fn().mockResolvedValueOnce([{ id: 'course-1' }]).mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 0, attemptRows: 0 }]).mockResolvedValue([{ id: 'course-2', title: 'SO-101 Intermediate' }]);
     const update = jest.fn();
+    const tx = { learning_courses: { update }, $queryRaw: query };
     const service = new LearningService(
-      { learning_courses: { findUnique: findFirst, update }, $queryRaw: query } as never,
+      { learning_courses: { findUnique: findFirst }, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
       { isSystemAdministrator: jest.fn().mockReturnValue(true), authoringOrganizationIds: jest.fn().mockReturnValue([]), canAuthorOrganization: jest.fn().mockReturnValue(true) } as never,
     );
     await expect(service.archiveCourse(systemAdmin as never, 'course-1')).rejects.toThrow(/prerequisite of "SO-101 Intermediate"/);
@@ -686,10 +689,11 @@ describe('LearningService global catalog lifecycle', () => {
 
   it('archives a published course once no active enrollment remains', async () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'course-1', organization_id: null, status: 'published' });
-    const query = jest.fn().mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 4, attemptRows: 2 }]).mockResolvedValue([]); // delivery evidence, then no published dependents
+    const query = jest.fn().mockResolvedValueOnce([{ id: 'course-1' }]).mockResolvedValueOnce([{ activeEnrollments: 0, progressRows: 4, attemptRows: 2 }]).mockResolvedValue([]);
     const update = jest.fn().mockResolvedValue({ id: 'course-1', status: 'archived' });
+    const tx = { learning_courses: { update }, $queryRaw: query };
     const service = new LearningService(
-      { learning_courses: { findUnique: findFirst, update }, $queryRaw: query } as never,
+      { learning_courses: { findUnique: findFirst }, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
       { isSystemAdministrator: jest.fn().mockReturnValue(true), authoringOrganizationIds: jest.fn().mockReturnValue([]), canAuthorOrganization: jest.fn().mockImplementation((_u: unknown, org: string | null) => org === null) } as never,
     );
 

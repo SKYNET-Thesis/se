@@ -96,7 +96,7 @@ export class SchoolAdminQueryService {
   async offerings(user: AuthenticatedUser, organizationId: string) {
     this.assertOrganizationPermission(user, organizationId, "education.classroom.read");
     return this.prisma.$queryRaw`SELECT o.id,o.code,COALESCE(o.title,c.title) AS title,o.status,
-      o.course_id AS "courseId",o.academic_term AS "academicTerm",o.academic_year AS "academicYear",
+      o.course_id AS "courseId",c.version_number AS "courseVersion",o.academic_term AS "academicTerm",o.academic_year AS "academicYear",
       o.start_at AS "startAt",o.end_at AS "endAt",
       o.enrollment_open_at AS "enrollmentOpenAt",o.enrollment_close_at AS "enrollmentCloseAt",
       o.max_students AS "maxStudents",
@@ -109,10 +109,11 @@ export class SchoolAdminQueryService {
   async publishedGlobalCourses(user: AuthenticatedUser, organizationId: string) {
     this.assertOrganizationPermission(user, organizationId, 'education.classroom.read');
     return this.prisma.$queryRaw`
-      SELECT id,title,description,created_at,updated_at
-      FROM public.learning_courses
-      WHERE status='published' AND (organization_id IS NULL OR organization_id=${organizationId}::uuid)
-      ORDER BY title`;
+      SELECT c.id,c.title,c.description,c.status,c.created_at,c.updated_at,c.version_number
+      FROM public.learning_courses c
+      WHERE c.status='published' AND (c.organization_id IS NULL OR c.organization_id=${organizationId}::uuid)
+        AND ${noNewerCourseRelease}
+      ORDER BY c.title`;
   }
 
   async memberCandidates(user: AuthenticatedUser, organizationId: string, classroomId: string, query: MemberCandidateQueryDto) {
@@ -157,3 +158,4 @@ export class SchoolAdminQueryService {
     if (!membership?.permissions.includes(permission)) throw new NotFoundException("Organization was not found.");
   }
 }
+import { noNewerCourseRelease } from '../learning/course-versions';

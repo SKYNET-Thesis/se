@@ -37,8 +37,10 @@ export class LearningMediaService {
   private async authorAsset(user: AuthenticatedUser, mediaId: string, states: string[] = ['ready']) {
     const author = this.assertAuthor(user);
     const rows = await this.prisma.$queryRaw<Array<{ id: string; course_id: string; organization_id: string | null; object_key: string; original_filename: string; mime_type: string; size_bytes: number; status: string; created_at: Date; archived_at: Date | null }>>`
-      SELECT m.id,m.course_id,c.organization_id,m.object_key,m.original_filename,m.mime_type,m.size_bytes::int AS size_bytes,m.status,m.created_at,m.archived_at
+      SELECT m.id,m.course_id,c.organization_id,COALESCE(src.object_key,m.object_key) AS object_key,
+        m.original_filename,m.mime_type,m.size_bytes::int AS size_bytes,m.status,m.created_at,m.archived_at
       FROM public.learning_media_assets m JOIN public.learning_courses c ON c.id=m.course_id
+      LEFT JOIN public.learning_media_assets src ON src.id=m.source_asset_id
       WHERE m.id=${mediaId}::uuid AND ((c.organization_id IS NULL AND ${author.admin}) OR c.organization_id = ANY(${author.orgs}::uuid[])) AND m.status=ANY(${states}::text[])`;
     if (!rows[0]) throw new NotFoundException('Learning media was not found.');
     return rows[0];
@@ -142,10 +144,12 @@ export class LearningMediaService {
   async activityUrl(user: AuthenticatedUser, activityId: string, mediaId: string) {
     const isAdmin = this.scope.isSystemAdministrator(user);
     const activities = await this.prisma.$queryRaw<Array<{ id: string; type: string; course_id: string; lesson_id: string; classroom_id: string | null; media_id: string; object_key: string; original_filename: string; mime_type: string }>>`
-      SELECT a.id,a.type,l.course_id,l.id AS lesson_id,cl.id AS classroom_id,m.id AS media_id,m.object_key,m.original_filename,m.mime_type
+      SELECT a.id,a.type,l.course_id,l.id AS lesson_id,cl.id AS classroom_id,m.id AS media_id,
+        COALESCE(src.object_key,m.object_key) AS object_key,m.original_filename,m.mime_type
       FROM public.learning_activities a JOIN public.learning_sections s ON s.id=a.section_id
       JOIN public.learning_lessons l ON l.id=s.lesson_id
       JOIN public.learning_media_assets m ON m.id=${mediaId}::uuid AND m.course_id=l.course_id AND m.status='ready' AND m.archived_at IS NULL
+      LEFT JOIN public.learning_media_assets src ON src.id=m.source_asset_id
       LEFT JOIN public.learning_course_offerings o ON o.course_id=l.course_id AND o.status='active'
       LEFT JOIN public.learning_classrooms cl ON cl.offering_id=o.id AND cl.status='active'
       LEFT JOIN public.learning_enrollments e ON e.course_id=l.course_id AND e.offering_id=o.id AND e.classroom_id=cl.id

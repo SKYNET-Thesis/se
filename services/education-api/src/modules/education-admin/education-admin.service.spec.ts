@@ -9,7 +9,6 @@ const baseUser = {
 
 describe("EducationAdminService organization boundaries", () => {
   const queryRaw = jest.fn();
-  const findOffering = jest.fn();
   const createClassroom = jest.fn();
   const findClassroom = jest.fn();
   const transaction = jest.fn();
@@ -18,9 +17,9 @@ describe("EducationAdminService organization boundaries", () => {
   const supabaseAdmin = { invite: jest.fn() };
   const studentProvisioning = { provision: jest.fn() };
   const synchronizeIfDeliverable = jest.fn().mockResolvedValue([]);
-  const service = new EducationAdminService({ $queryRaw: queryRaw, $transaction: transaction, learning_course_offerings: { findFirst: findOffering }, learning_classroom_robot_allocations: { findUnique: jest.fn().mockResolvedValue(null) }, learning_classrooms: { create: createClassroom, findFirst: findClassroom }, memberships: { findFirst: jest.fn() }, learning_classroom_members: { upsert: jest.fn() } } as never, scope as never, supabaseAdmin as never, studentProvisioning as never, { synchronizeIfDeliverable } as never);
+  const service = new EducationAdminService({ $queryRaw: queryRaw, $transaction: transaction, learning_classroom_robot_allocations: { findUnique: jest.fn().mockResolvedValue(null) }, learning_classrooms: { findFirst: findClassroom }, memberships: { findFirst: jest.fn() }, learning_classroom_members: { upsert: jest.fn() } } as never, scope as never, supabaseAdmin as never, studentProvisioning as never, { synchronizeIfDeliverable } as never);
 
-  beforeEach(() => { queryRaw.mockReset(); transactionQueryRaw.mockReset().mockResolvedValue([{ id: "allocation-a", classroom_id: "class-a", robot_id: "robot-a" }]); transaction.mockReset().mockImplementation(async (callback) => callback({ $queryRaw: transactionQueryRaw })); findOffering.mockReset(); createClassroom.mockReset(); findClassroom.mockReset().mockResolvedValue({ id: "class-a", organization_id: "school-a" }); scope.isSystemAdministrator.mockReset().mockReturnValue(false); });
+  beforeEach(() => { queryRaw.mockReset(); transactionQueryRaw.mockReset().mockResolvedValue([{ id: "allocation-a", classroom_id: "class-a", robot_id: "robot-a" }]); transaction.mockReset().mockImplementation(async (callback) => callback({ $queryRaw: transactionQueryRaw, learning_classrooms: { create: createClassroom } })); createClassroom.mockReset(); findClassroom.mockReset().mockResolvedValue({ id: "class-a", organization_id: "school-a" }); scope.isSystemAdministrator.mockReset().mockReturnValue(false); });
 
   it("allows a school administrator to read members in the organization carrying the permission", async () => {
     queryRaw.mockResolvedValue([]);
@@ -53,27 +52,25 @@ describe("EducationAdminService organization boundaries", () => {
   });
 
   it("creates a classroom only in the authorized organization and only from its offering", async () => {
-    findOffering.mockResolvedValue({ id: "offering-a" });
+    transactionQueryRaw.mockResolvedValue([{ id: "offering-a" }]);
     createClassroom.mockResolvedValue({ id: "class-a", organization_id: "school-a" });
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.manage"] }] };
     await expect(service.createClassroom(user, "school-a", { offeringId: "offering-a", name: "Class A", code: "A" })).resolves.toMatchObject({ id: "class-a" });
-    expect(findOffering).toHaveBeenCalledWith({
-      where: { id: "offering-a", organization_id: "school-a", status: "active", learning_courses: { is: { status: "published", OR: [{ organization_id: null }, { organization_id: "school-a" }] } } },
-      select: { id: true },
-    });
+    expect(transactionQueryRaw.mock.calls[0].slice(1)).toEqual(["offering-a", "school-a"]);
+    expect(transactionQueryRaw.mock.calls[0][0].join(" ")).toContain("FOR SHARE OF o");
     await expect(service.createClassroom(user, "school-b", { offeringId: "offering-a", name: "Class B", code: "B" })).rejects.toBeInstanceOf(NotFoundException);
     expect(createClassroom).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a classroom built on an inactive or unpublished offering", async () => {
-    findOffering.mockResolvedValue(null);
+    transactionQueryRaw.mockResolvedValue([]);
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.manage"] }] };
     await expect(service.createClassroom(user, "school-a", { offeringId: "offering-a", name: "Class A", code: "A" })).rejects.toBeInstanceOf(NotFoundException);
     expect(createClassroom).not.toHaveBeenCalled();
   });
 
   it("rejects a whitespace-only classroom name or code", async () => {
-    findOffering.mockResolvedValue({ id: "offering-a" });
+    transactionQueryRaw.mockResolvedValue([{ id: "offering-a" }]);
     createClassroom.mockResolvedValue({ id: "class-a", organization_id: "school-a" });
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.manage"] }] };
     await expect(service.createClassroom(user, "school-a", { offeringId: "offering-a", name: "   ", code: "A" })).rejects.toBeInstanceOf(BadRequestException);

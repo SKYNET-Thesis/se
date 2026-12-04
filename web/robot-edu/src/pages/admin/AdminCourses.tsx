@@ -341,7 +341,7 @@ export function AdminCourses() {
                           <p className="font-semibold text-ink group-hover:text-accent transition-colors">
                             {course.title}
                           </p>
-                          <p className="text-2xs font-mono text-ink-subtle mt-0.5">{course.id}</p>
+                          <p className="text-xs text-ink-subtle mt-0.5">Version {course.version_number ?? 1}</p>
                         </button>
                       </td>
                       <td className="px-4 py-4 max-w-sm">
@@ -401,6 +401,7 @@ export function AdminCourses() {
 
       {selected && (
         <MediaAssetLibraryModal
+          readOnly={Boolean(selected.curriculum_locked) || selected.status === 'archived'}
           open={mediaLibraryOpen}
           onClose={() => setMediaLibraryOpen(false)}
           courseId={selected.id}
