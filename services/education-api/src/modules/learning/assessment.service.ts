@@ -335,7 +335,9 @@ export class AssessmentService {
     return (rows??[]).map((row)=>{const stored=row.provenance as {runtimeAdapterMode?:string|null;simulationVerified?:boolean|null}|null;return {...row,executionProvenance:classifyExecution({executionMode:String(row.executionMode),runtimeMode:stored?.runtimeAdapterMode??null,simulationVerified:stored?.simulationVerified??null})};});
   }
   private detail(submissionId:string, db:Pick<PrismaService,"$queryRaw">=this.prisma){return db.$queryRaw<Record<string,unknown>[]>`
-    SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,s.origin,
+    SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,s.origin,s.reflection AS "submittedReflection",
+      COALESCE((SELECT json_agg(json_build_object('id',lr.id,'experimentId',lr.experiment_id,'promptText',lr.prompt_text,'responseText',lr.response_text,'createdAt',lr.created_at) ORDER BY lr.created_at,lr.id)
+        FROM public.learning_reflections lr WHERE lr.submission_id=s.id AND lr.learner_user_id=s.learner_user_id),'[]'::json) AS "submissionReflections",
       (SELECT json_build_object('id',att.id,'attemptNumber',att.attempt_number,'gradingReleasedAt',att.grading_released_at) FROM public.learning_assignment_attempts att WHERE att.id=s.attempt_id) AS attempt,
       u.full_name,u.email,la.title AS assignment_title,(SELECT ch.title FROM public.learning_challenges ch WHERE ch.id=la.challenge_id) AS challenge_title,
       CASE WHEN pv.id IS NULL THEN NULL ELSE json_build_object('id',pv.id,'versionNumber',pv.version_number,'workspaceJson',COALESCE(s.submitted_workspace,pv.workspace_json),'robotProgram',COALESCE(s.submitted_program,pv.robot_program),'snapshotSource',CASE WHEN s.submitted_program IS NOT NULL AND s.submitted_workspace IS NOT NULL THEN 'submission' ELSE 'version' END,'validationResult',pv.validation_result,'changeSummary',pv.change_summary,'createdAt',pv.created_at) END AS program_version,

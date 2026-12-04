@@ -6,6 +6,7 @@ import { ProgressionProjection } from "../dto/course-path.dto";
 import { ProgressionService } from "../progression.service";
 import { SymbolicEvaluationPreparationService } from "./symbolic-evaluation-preparation.service";
 import { SymbolicRuleEvaluatorService } from "./symbolic-rule-evaluator.service";
+import { SUBMIT_TRANSACTION_OPTIONS } from "../programming.service";
 
 export interface SymbolicEvaluationResponse {
   id: string; experimentId: string; programVersionId: string; versionNumber?: number; evaluatorVersion: string;
@@ -19,6 +20,17 @@ export interface SymbolicEvaluationResponse {
   lesson?: { id: string; title: string; ordinal: number; courseId: string; courseTitle: string };
   feedback?: { summary: string; messages: string[]; code?: string; message?: string };
   evidence?: { experimentId: string; evaluationId: string; programVersionId: string; versionNumber?: number };
+}
+
+/** Wording of a passed run, from the kinds of rules that were checked; no lesson or course is assumed. */
+function passSummary(rules: ReadonlyArray<{ type: string }>, metrics: unknown): string {
+  const has = (...types: string[]) => rules.some((rule) => types.includes(rule.type));
+  if (has("object_in_target_zone")) return "You successfully placed the object inside the target zone. Simulation passed.";
+  if (has("object_grasped", "object_lifted", "object_released")) return "You successfully grasped, lifted, and released the object. Simulation passed.";
+  if (has("preview_target_match")) return "Target A reached successfully. Simulation passed.";
+  const counts = metrics as { ruleCount?: number; passedRuleCount?: number } | null | undefined;
+  const total = counts?.ruleCount ?? rules.length;
+  return total > 0 ? `${counts?.passedRuleCount ?? total} of ${total} checks passed. Simulation passed.` : "Simulation passed.";
 }
 
 /** Append-only persistence for completed deterministic symbolic evidence. */
@@ -64,15 +76,9 @@ export class SymbolicEvaluationService {
       const robotState = prepared.schematic.finalState;
       const objectState = prepared.schematic.finalState.objectState ?? null;
       const failedRules = (preview.rules || []).filter((rule) => !rule.passed);
-      const isPickAndPlace = prepared.ruleSet.rules.some((r) => r.type === "object_in_target_zone");
-      const isManipulation = prepared.ruleSet.rules.some((r) => r.type === "object_grasped" || r.type === "object_lifted" || r.type === "object_released");
       const feedback = {
         summary: passed
-          ? isPickAndPlace
-            ? "You successfully placed the object inside the target zone. Course 1 simulation challenge complete."
-            : isManipulation
-            ? "You successfully grasped, lifted, and released the object. Simulation passed."
-            : "Target A reached successfully. Simulation passed."
+          ? passSummary(prepared.ruleSet.rules, preview.metrics)
           : (failedRules[0]?.message || "The robot program did not complete the required task."),
         messages: (preview.rules || []).map((rule) => rule.message || rule.reason),
       };
@@ -105,7 +111,7 @@ export class SymbolicEvaluationService {
         })
         : { completedLessonId: null, newlyUnlockedLessonIds: [] };
       return { ...response, versionNumber, attemptId: prepared.attemptId, status, taskState, robotState, objectState, feedback, evidence: resultEvidence, progression };
-    });
+    }, SUBMIT_TRANSACTION_OPTIONS); // same progression work as the final submit, so the same limits
   }
 
   async own(user: AuthenticatedUser, evaluationId: string): Promise<SymbolicEvaluationResponse> {
@@ -148,16 +154,10 @@ export class SymbolicEvaluationService {
     const robotState = row.output_snapshot?.finalState ?? row.result_snapshot?.robotState ?? null;
     const objectState = row.output_snapshot?.finalState?.objectState ?? row.result_snapshot?.objectState ?? null;
     const rules = Array.isArray(row.rule_results) ? row.rule_results : [];
-    const isPickAndPlace = rules.some((r: any) => r.type === "object_in_target_zone");
-    const isManipulation = rules.some((r: any) => r.type === "object_grasped" || r.type === "object_lifted" || r.type === "object_released");
     const failedRule = rules.find((r: any) => !r.passed);
     const feedback = row.result_snapshot?.feedback ?? {
       summary: passed
-        ? isPickAndPlace
-          ? "You successfully placed the object inside the target zone. Course 1 simulation challenge complete."
-          : isManipulation
-          ? "You successfully grasped, lifted, and released the object. Simulation passed."
-          : "Target A reached successfully. Simulation passed."
+        ? passSummary(rules as Array<{ type: string }>, row.metrics)
         : (failedRule?.message || "The robot program did not complete the required task."),
       messages: rules.map((r: any) => r.message || r.reason),
       code: failedRule?.code,

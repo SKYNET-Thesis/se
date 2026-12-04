@@ -32,7 +32,16 @@ describe('apiErrorFromBody (F14)', () => {
     expect(unavailable.message).toBe('The service is temporarily unavailable. Please try again shortly.');
     expect(unavailable.message).not.toMatch(/migration|D03/);
     expect(unavailable.code).toBe('STAGE2_MISSING');
-    expect(apiErrorFromBody(500, { statusCode: 500, title: 'An unexpected error occurred.' }).message).toMatch(/temporarily unavailable/);
+  });
+
+  it.each([502, 503, 504])('says the service is unavailable for %s', (status) => {
+    expect(apiErrorFromBody(status, null).message).toBe('The service is temporarily unavailable. Please try again shortly.');
+  });
+
+  it.each([500, 501, 505])('reports %s as an unexpected error, without calling the service unavailable or leaking server text', (status) => {
+    const error = apiErrorFromBody(status, { statusCode: status, message: 'Transaction already closed: prisma P2028', code: 'X' });
+    expect(error.message).toBe('Something went wrong because of an unexpected error. Please try again.');
+    expect([error.status, error.code]).toEqual([status, 'X']);
   });
 
   it.each([

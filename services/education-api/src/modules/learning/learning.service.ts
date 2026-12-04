@@ -337,7 +337,8 @@ export class LearningService {
         progressPercent: total ? Math.round((completed / total) * 100) : 0, state, unmetPrerequisites: unmet,
         lockedReason: unmet.length ? `Complete ${unmet.map((item) => item.title).join(' and ')} first${unmet.some((item) => !item.enrolled) ? ' (ask your school to enroll you if it is not in your list)' : ''}.` : null };
     });
-    const recommended = courses.find((course) => course.state === 'in_progress') ?? courses.find((course) => course.state === 'available') ?? null;
+    const withContent = courses.filter((course) => course.totalLessons > 0); // a course without lessons has nothing to continue
+    const recommended = withContent.find((course) => course.state === 'in_progress') ?? withContent.find((course) => course.state === 'available') ?? null;
     return { courses, recommendedNext: recommended ? { id: recommended.id, title: recommended.title, level: recommended.level, reason: recommended.state === 'in_progress' ? 'Continue where you left off.' : 'Next course on your path.' } : null,
       levels: (['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as AcademicLevel[]).map((code) => ({ code, label: LEVEL_LABELS[code], total: courses.filter((c) => c.level === code).length, completed: courses.filter((c) => c.level === code && c.state === 'completed').length })) };
   }

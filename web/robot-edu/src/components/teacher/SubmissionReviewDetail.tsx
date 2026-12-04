@@ -14,6 +14,7 @@ import { inputClasses } from '../ui/Field';
 import { formatBytes } from '../submission/submissionState';
 import { AttachmentLoadError } from '../submission/AttachmentLoadError';
 import { EvidenceCard, Meta } from './EvidenceCard';
+import { WrittenAnswers } from './WrittenAnswers';
 
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
 
@@ -108,7 +109,6 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
   const verdict = evaluationPresentation(item.symbolic_evaluation);
   const totals = scoreTotals(criteria, points);
   const history = attemptHistory(allSubmissions, item);
-  const reflections = item.experiments.map((experiment) => experiment.demonstration?.reflection).filter((value): value is NonNullable<typeof value> => Boolean(value));
   const rubricReady = criteria.length === 0 || (isRubricComplete(criteria, points) && Boolean(item.assessment));   // D-06: every criterion graded (and saved) before release
   const canRelease = !released && !dirty && rubricReady && Boolean(item.assessment || item.feedback.length) && !release.isPending;
   const mutationError = assess.error ?? sendFeedback.error ?? release.error;
@@ -177,7 +177,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
         </Card>
 
         <Card title="Submitted answers">
-          {reflections.length ? <ul className="space-y-3">{reflections.map((reflection, index) => <li key={index} className="text-sm"><p className="text-xs font-semibold text-ink-subtle">{reflection.prompt}</p><p className="mt-0.5 text-ink">{reflection.response || 'No response recorded.'}</p></li>)}</ul> : <p className="text-sm text-ink-muted">No written answers or reflections were submitted with this attempt.</p>}
+          <WrittenAnswers item={item} />
         </Card>
 
         <Card title="Attempt history">

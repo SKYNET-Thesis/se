@@ -29,7 +29,7 @@ vi.mock('../lib/api', async (importOriginal) => {
   };
 });
 
-import { MyLearning } from './MyLearning';
+import { isCourseCompleted, MyLearning } from './MyLearning';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -387,5 +387,34 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     await renderRoute();
 
     expect(container.textContent).toContain('No assigned learning');
+  });
+});
+
+describe('F02d — a course without published modules', () => {
+  const empty: Parameters<typeof isCourseCompleted>[0] = { course: { ...course1Path.course, id: 'empty-uuid', title: 'Empty Course' }, progressPercent: 0, currentLessonId: null, lessons: [] };
+  let container: HTMLDivElement; let root: Root;
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    mocks.sessionState = { session: { access_token: 'tok', user: { id: 'u1' } }, loading: false, sessionRevision: 0 };
+    mocks.coursePaths.mockReset().mockResolvedValue([empty]);
+    mocks.quizzes.mockReset().mockResolvedValue([]);
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); });
+
+  it('is never counted as completed', () => {
+    expect(isCourseCompleted(empty)).toBe(false);
+    expect(isCourseCompleted({ ...empty, progressPercent: 100 })).toBe(false);
+    expect(isCourseCompleted(completedCoursePath as unknown as Parameters<typeof isCourseCompleted>[0])).toBe(true);
+  });
+
+  it('shows "No content yet" without a progress bar or a completion claim', async () => {
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><MyLearning /></MemoryRouter></QueryClientProvider>); });
+    for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Empty Course');
+    expect(container.textContent).toContain('No content yet');
+    expect(container.textContent).not.toContain('All available modules completed');
+    expect(container.textContent).not.toContain('modules completed');
+    expect(container.textContent).not.toContain('Review Course');
+    expect(container.querySelector('[aria-label="Empty Course progress"]')).toBeNull();
   });
 });

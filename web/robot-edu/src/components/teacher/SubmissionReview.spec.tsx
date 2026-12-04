@@ -152,6 +152,38 @@ describe('SubmissionReviewDetail', () => {
   });
 });
 
+describe('SubmissionReviewDetail written answers (F03)', () => {
+  const open = async (over: Record<string, unknown>) => {
+    mocks.submission.mockResolvedValue(detail(over));
+    await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    return container.querySelector('section[aria-label="Submitted answers"]')?.textContent ?? '';
+  };
+
+  it('shows the answer written with the submission, after assessment and about a demonstration, each labelled once', async () => {
+    const text = await open({
+      submittedReflection: 'I tested twice before submitting.',
+      submissionReflections: [
+        { id: 'r1', experimentId: null, promptText: 'What would you change?', responseText: 'A shorter wait.', createdAt: '2026-11-14T01:00:00Z' },
+        { id: 'r2', experimentId: 'exp-1', promptText: 'What did the robot observe?', responseText: 'The cube moved.', createdAt: '2026-11-15T01:00:00Z' },
+      ],
+      experiments: [
+        { id: 'exp-1', executionMode: 'schematic', status: 'succeeded', events: [], artifacts: [], demonstration: { id: 'd1', status: 'success', segments: [], datasets: [], reflection: { prompt: 'What did the robot observe?', response: 'The cube moved.', createdAt: '2026-11-15T01:00:00Z' } } },
+        { id: 'exp-2', executionMode: 'schematic', status: 'succeeded', events: [], artifacts: [], demonstration: { id: 'd2', status: 'success', segments: [], datasets: [], reflection: { prompt: 'Older prompt', response: 'Older demonstration note.', createdAt: '2026-11-12T01:00:00Z' } } },
+      ],
+    });
+    expect(text).toContain('Written when submitting'); expect(text).toContain('I tested twice before submitting.');
+    expect(text).toContain('Written after assessment'); expect(text).toContain('A shorter wait.');
+    expect(text).toContain('Robot demonstration'); expect(text).toContain('Older demonstration note.');
+    expect(text.split('The cube moved.')).toHaveLength(2);
+    expect(text).toContain('2026');
+    expect(text).not.toContain('No written answers or reflections');
+  });
+
+  it('says there is nothing only when every source is empty', async () => {
+    expect(await open({ submittedReflection: null, submissionReflections: [] })).toContain('No written answers or reflections were submitted with this attempt.');
+  });
+});
+
 describe('TeacherSubmissions list', () => {
   it('shows summary counts and no grading fields until a submission is opened', async () => {
     mocks.teachingClassrooms.mockResolvedValue([{ id: 'c1', name: 'Robotics Class A', student_count: 2 }]);

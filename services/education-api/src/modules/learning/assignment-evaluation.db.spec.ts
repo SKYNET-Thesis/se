@@ -104,4 +104,14 @@ describeDb('real PostgreSQL assignment evaluation and submission details', () =>
     await db.learning_submissions.update({ where: { id: legacy.id }, data: { status: 'submitted', submitted_at: new Date() } });
     expect(await assessment.instructorSubmission(f.teacher, legacy.id)).toMatchObject({ attempt: null });
   });
+
+  it('returns the reflections of that submission to the reviewer (F03)', async () => {
+    const f = await submitted();
+    const opened = await f.open();
+    await programming.submit(f.student, opened.attempt.id, { programVersionId: opened.version.id, reflection: 'At submit.' });
+    const row = await db.learning_submissions.findFirstOrThrow({ where: { attempt_id: opened.attempt.id } });
+    expect(await assessment.instructorSubmission(f.teacher, row.id)).toMatchObject({ submittedReflection: 'At submit.', submissionReflections: [] });
+    await db.learning_reflections.create({ data: { submission_id: row.id, learner_user_id: f.s.user.id, prompt_key: 'k', prompt_text: 'What changed?', response_text: 'The wait.' } });
+    expect(await assessment.instructorSubmission(f.teacher, row.id)).toMatchObject({ submissionReflections: [{ experimentId: null, promptText: 'What changed?', responseText: 'The wait.' }] });
+  });
 });

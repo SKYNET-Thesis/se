@@ -29,8 +29,9 @@ export const MY_LEARNING_TABS: TabConfig[] = [
 export function isCourseCompleted(coursePath: CoursePathResponse): boolean {
   const completedLessons = coursePath.lessons.filter((l) => l.status === 'completed').length;
   const totalLessons = coursePath.lessons.length;
+  if (totalLessons === 0) return false; // a course without content cannot be completed
   return (
-    (!coursePath.currentLessonId && completedLessons === totalLessons && totalLessons > 0) ||
+    (!coursePath.currentLessonId && completedLessons === totalLessons) ||
     coursePath.progressPercent === 100
   );
 }
@@ -251,9 +252,10 @@ export function MyLearning() {
                                 {coursePath.course.title}
                               </h2>
                             </div>
-                            <Badge tone="accent">{coursePath.progressPercent}%</Badge>
+                            {totalLessons > 0 ? <Badge tone="accent">{coursePath.progressPercent}%</Badge> : <Badge tone="neutral">No content yet</Badge>}
                           </div>
 
+                          {totalLessons === 0 ? <p className="mt-5 text-sm text-ink-muted">This course has no published modules.</p> : <>
                           <div className="mt-5 space-y-2">
                             <div className="flex items-center justify-between text-sm text-ink-muted">
                               <span>
@@ -283,9 +285,10 @@ export function MyLearning() {
                               </p>
                             )}
                           </div>
+                          </>}
 
                           <div className="mt-6 flex flex-wrap items-center gap-3">
-                            {coursePath.currentLessonId ? (
+                            {totalLessons === 0 ? null : coursePath.currentLessonId ? (
                               <Button
                                 variant="primary"
                                 onClick={() =>

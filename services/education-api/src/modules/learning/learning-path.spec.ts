@@ -31,4 +31,12 @@ describe("student learning path", () => {
     expect((await service([row("b", "Basics", "BEGINNER", 1, 3, 3)]).learningPath(user)).recommendedNext).toBeNull();
     expect((await service([]).learningPath(user)).courses).toEqual([]);
   });
+
+  it("never recommends or completes a course without lessons, also as a prerequisite", async () => {
+    const result = await service([row("e", "Empty", "BEGINNER", 1, 0, 0), row("n", "Needs Empty", "INTERMEDIATE", 2, 3, 0, ["e"]), row("f", "Filled", "ADVANCED", 3, 2, 0)]).learningPath(user);
+    expect(result.courses.map((c) => [c.id, c.state, c.totalLessons])).toEqual([["e", "available", 0], ["n", "locked", 3], ["f", "available", 2]]);
+    expect(result.recommendedNext).toMatchObject({ id: "f" });
+    expect(result.levels[0]).toMatchObject({ total: 1, completed: 0 });
+    expect((await service([row("e", "Empty", "BEGINNER", 1, 0, 0)]).learningPath(user)).recommendedNext).toBeNull();
+  });
 });

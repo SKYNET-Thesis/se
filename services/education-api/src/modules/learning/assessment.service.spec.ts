@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { AssessmentService } from "./assessment.service";
+import { LearningScopeService } from "./learning-scope.service";
 
 const instructor = { authUserId:"auth-teacher",vistaUserId:"teacher-1",email:"teacher@vista.test",status:"active",systemRoleCodes:[],systemPermissions:[],memberships:[{id:"m-teacher",organizationId:"org-a",roleCode:"instructor",status:"active",permissions:["learning.work.review","learning.assessment.assess"]}] };
 const student = { authUserId:"auth-student",vistaUserId:"student-1",email:"student@vista.test",status:"active",systemRoleCodes:[],systemPermissions:[],memberships:[{id:"m-student",organizationId:"org-a",roleCode:"student",status:"active",permissions:["learning.work.write"]}] };
@@ -101,5 +102,46 @@ describe("AssessmentService M2D authorization", () => {
       queryRaw.mockReset().mockResolvedValueOnce([row]).mockResolvedValueOnce([{n:1}]).mockResolvedValueOnce([{id:"r1",submission_id:"submission-a",learner_user_id:"student-1",prompt_key:"post_submission",prompt_text:"What would you change?",response_text:"I would test the gripper first.",created_at:new Date()}]);
       await expect(service.createReflection(student,"submission-a",dto)).resolves.toMatchObject({id:"r1",submission_id:"submission-a"});
     });
+  });
+});
+
+describe("instructor-visible reflections (F03)", () => {
+  const row = { id: "submission-a", assignment_id: "assignment-a", learner_user_id: "student-1", program_id: "program-a", program_version_id: "version-a", classroom_id: "class-a" };
+  const sqlOf = (call: unknown[]) => (call[0] as string[]).join("?");
+  const reflections = [{ id: "r1", experimentId: null, promptText: "What changed?", responseText: "The wait.", createdAt: "2026-12-01T14:05:00Z" }];
+  const build = (queryRaw: jest.Mock) => new AssessmentService({ $queryRaw: queryRaw } as never, new LearningScopeService({ $queryRaw: queryRaw } as never));
+
+  it("returns both submission reflection sources to the classroom's reviewer, scoped to that submission's learner", async () => {
+    const queryRaw = jest.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([{ classroom_id: "class-a" }])
+      .mockResolvedValueOnce([{ id: "submission-a", submittedReflection: "At submit.", submissionReflections: reflections, program_version: null, symbolic_evaluation: null }])
+      .mockResolvedValueOnce([]);
+    await expect(build(queryRaw).instructorSubmission(instructor, "submission-a")).resolves.toMatchObject({ submittedReflection: "At submit.", submissionReflections: reflections });
+    expect(queryRaw.mock.calls[1]).toContainEqual(["learning.work.review"]);
+    const detailSql = sqlOf(queryRaw.mock.calls[2]);
+    expect(detailSql).toContain('s.reflection AS "submittedReflection"');
+    expect(detailSql).toContain("lr.submission_id=s.id AND lr.learner_user_id=s.learner_user_id");
+  });
+
+  it("passes an empty list through when nothing was written", async () => {
+    const queryRaw = jest.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([{ classroom_id: "class-a" }])
+      .mockResolvedValueOnce([{ id: "submission-a", submittedReflection: null, submissionReflections: [], program_version: null, symbolic_evaluation: null }]).mockResolvedValueOnce([]);
+    await expect(build(queryRaw).instructorSubmission(instructor, "submission-a")).resolves.toMatchObject({ submittedReflection: null, submissionReflections: [] });
+  });
+
+  it("answers 404 to an instructor of another class before reading any reflection", async () => {
+    const queryRaw = jest.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    await expect(build(queryRaw).instructorSubmission(instructor, "submission-a")).rejects.toBeInstanceOf(NotFoundException);
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let another student read them", async () => {
+    const other = { ...student, vistaUserId: "student-2" };
+    for (const read of ["mySubmission", "myReflections"] as const) {
+      const queryRaw = jest.fn().mockResolvedValueOnce([row]);
+      await expect(build(queryRaw)[read](other, "submission-a")).rejects.toBeInstanceOf(NotFoundException);
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+    }
+    const queryRaw = jest.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    await expect(build(queryRaw).instructorSubmission(other, "submission-a")).rejects.toBeInstanceOf(NotFoundException);
   });
 });

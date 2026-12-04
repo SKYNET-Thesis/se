@@ -17,6 +17,12 @@ import { SchemaCompatibilityService } from "./schema-compatibility.service";
 interface AttemptProgramRow { attempt_id: string; classroom_id: string; assignment_id: string; program_id: string | null; }
 export interface ProgramRow { id: string; owner_user_id: string; assignment_id: string | null; title: string; schema_version: number; workspace_json: unknown; robot_program: unknown; validation_result: unknown; }
 
+/**
+ * The final submit is one all-or-nothing transaction of up to 16 statements (submission, attempt, curriculum progression).
+ * Prisma's default 5 s limit is too short when each round trip to the database is slow.
+ */
+export const SUBMIT_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
+
 @Injectable()
 export class ProgrammingService {
   constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly progression?: ProgressionService, private readonly compat?: SchemaCompatibilityService, private readonly twinRevocation?: DigitalTwinRevocationService) {}
@@ -180,7 +186,7 @@ export class ProgrammingService {
         ? await this.progression.projectSymbolicPass(tx as never, user, { evaluationId: evaluation!.evaluationId as string, attemptId, programVersionId: dto.programVersionId, verdict: "passed" })
         : { completedLessonId: null, newlyUnlockedLessonIds: [] };
       return { ...submissions[0], evaluated, progression };
-    });
+    }, SUBMIT_TRANSACTION_OPTIONS);
     // NOTE: a final submission must NOT revoke the attempt in the Digital Twin. The authorized robot experiment (WF-03) runs on the SUBMITTED attempt, so a
     // permanent Twin revocation here made the Twin reject every simulation/physical telemetry frame of that run (403) and refuse its viewer. Viewers are
     // revoked when access really ends (classroom archived, student removed/suspended, organization disabled, allocation replaced/removed).
