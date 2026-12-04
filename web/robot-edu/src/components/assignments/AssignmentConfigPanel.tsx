@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { assignmentApi } from '../../lib/api';
 import { Button } from '../ui/Button';
+import { failed, saved, SaveNotice, type Notice } from '../ui/SaveNotice';
 import { LEVEL_LABEL, type AcademicLevel } from '../academic/LevelBadge';
 import { RUBRIC_TEMPLATES, templateRows } from '../../queries/rubricTemplates';
 
@@ -18,23 +19,23 @@ export function AssignmentConfigPanel({ classroomId, assignmentId, token, schedu
   const client = useQueryClient();
   const rubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId, token), enabled: Boolean(token) });
   const [rows, setRows] = useState<Row[]>([]);
-  const [rubricMsg, setRubricMsg] = useState<string | null>(null);
+  const [rubricMsg, setRubricMsg] = useState<Notice | null>(null);
   const [from, setFrom] = useState(toLocal(schedule?.availableFrom)); const [due, setDue] = useState(toLocal(schedule?.dueAt)); const [close, setClose] = useState(toLocal(schedule?.closeAt));
   const [attempts, setAttempts] = useState(schedule?.maxAttempts ? String(schedule.maxAttempts) : '');
-  const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
+  const [scheduleMsg, setScheduleMsg] = useState<Notice | null>(null);
   const dirty = useRef(false); // unsaved local edits must not be overwritten by a late or repeated server fetch
   useEffect(() => { if (rubric.data && !dirty.current) setRows(rubric.data.criteria.map((c) => ({ title: c.title, description: c.description ?? '', maxPoints: String(c.maxPoints), ...(c.descriptors ? { descriptors: c.descriptors } : {}) }))); }, [rubric.data]);
   const total = rows.reduce((sum, r) => sum + (Number(r.maxPoints) || 0), 0);
   const invalid = !rows.length || rows.some((r) => !r.title.trim() || !(Number(r.maxPoints) > 0) || (r.descriptors && r.descriptors.some((d) => !d.trim())));
   const saveRubric = useMutation({
     mutationFn: () => assignmentApi.replaceRubric(classroomId, assignmentId, token, rows.map((r) => ({ title: r.title.trim(), ...(r.description.trim() ? { description: r.description.trim() } : {}), maxPoints: Number(r.maxPoints), ...(r.descriptors ? { descriptors: r.descriptors.map((d) => d.trim()) } : {}) }))),
-    onSuccess: async () => { dirty.current = false; setRubricMsg('Rubric saved.'); await client.invalidateQueries({ queryKey: ['assignment-rubric', assignmentId] }); },
-    onError: (e) => setRubricMsg(e instanceof Error ? e.message : 'The rubric could not be saved.'),
+    onSuccess: async () => { dirty.current = false; setRubricMsg(saved('Rubric saved.')); await client.invalidateQueries({ queryKey: ['assignment-rubric', assignmentId] }); },
+    onError: (e) => setRubricMsg(failed(e, 'The rubric could not be saved.')),
   });
   const saveSchedule = useMutation({
     mutationFn: () => assignmentApi.updateSchedule(classroomId, assignmentId, token, { availableFrom: toIso(from), dueAt: toIso(due), closeAt: toIso(close), maxAttempts: attempts ? Number(attempts) : null }),
-    onSuccess: () => setScheduleMsg('Schedule saved.'),
-    onError: (e) => setScheduleMsg(e instanceof Error ? e.message : 'The schedule could not be saved.'),
+    onSuccess: () => setScheduleMsg(saved('Schedule saved.')),
+    onError: (e) => setScheduleMsg(failed(e, 'The schedule could not be saved.')),
   });
   const editable = rubric.data?.editable ?? false;
   const update = (i: number, patch: Partial<Row>) => { dirty.current = true; setRows((cur) => cur.map((r, idx) => (idx === i ? { ...r, ...patch } : r))); };
@@ -68,7 +69,7 @@ export function AssignmentConfigPanel({ classroomId, assignmentId, token, schedu
           {editable && <><Button size="sm" variant="secondary" disabled={rows.length >= 20} onClick={() => { dirty.current = true; setRows((cur) => [...cur, { title: '', description: '', maxPoints: '1' }]); }}>Add criterion</Button>
             <Button size="sm" disabled={invalid} loading={saveRubric.isPending} onClick={() => { setRubricMsg(null); saveRubric.mutate(); }}>Save rubric</Button></>}
         </div>
-        {rubricMsg && <p role="status" className="text-sm text-ink-muted">{rubricMsg}</p>}
+        <SaveNotice notice={rubricMsg} />
       </div>}
     </section>
     <AssignmentAcademicSection classroomId={classroomId} assignmentId={assignmentId} token={token} />
@@ -80,7 +81,7 @@ export function AssignmentConfigPanel({ classroomId, assignmentId, token, schedu
         <label className="text-sm">Closes<input className={field} type="datetime-local" value={close} onChange={(e) => setClose(e.target.value)} /></label>
         <label className="text-sm">Max attempts<input className={field} type="number" min={1} placeholder="Unlimited" value={attempts} onChange={(e) => setAttempts(e.target.value)} /></label>
       </div>
-      <div className="mt-2 flex items-center gap-3"><Button size="sm" loading={saveSchedule.isPending} onClick={() => { setScheduleMsg(null); saveSchedule.mutate(); }}>Save schedule</Button>{scheduleMsg && <p role="status" className="text-sm text-ink-muted">{scheduleMsg}</p>}</div>
+      <div className="mt-2 flex items-center gap-3"><Button size="sm" loading={saveSchedule.isPending} onClick={() => { setScheduleMsg(null); saveSchedule.mutate(); }}>Save schedule</Button><SaveNotice notice={scheduleMsg} /></div>
       <p className="mt-2 text-xs text-ink-muted">Students cannot start a new attempt before the opening time or after the closing time. Leave a field empty for no limit.</p>
     </section>
   </div>;
@@ -94,12 +95,12 @@ function AssignmentAcademicSection({ classroomId, assignmentId, token }: { class
   const client = useQueryClient();
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId, token), enabled: Boolean(token) });
   const [difficulty, setDifficulty] = useState(''); const [type, setType] = useState(''); const [method, setMethod] = useState(''); const [pass, setPass] = useState(''); const [objectives, setObjectives] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Notice | null>(null);
   useEffect(() => { const d = academic.data; if (!d) return; setDifficulty(d.difficulty ?? ''); setType(d.assignmentType ?? ''); setMethod(d.gradingMethod ?? ''); setPass(d.passScore === null ? '' : String(d.passScore)); setObjectives(d.learningObjectives.join('\n')); }, [academic.data]);
   const save = useMutation({
     mutationFn: () => assignmentApi.updateAcademic(classroomId, assignmentId, token, { difficulty: difficulty || null, assignmentType: type || null, gradingMethod: method || null, passScore: pass === '' ? null : Number(pass), learningObjectives: objectives.split('\n').map((line) => line.trim()).filter(Boolean) }),
-    onSuccess: async () => { setMessage('Academic settings saved.'); await client.invalidateQueries({ queryKey: ['assignment-academic', assignmentId] }); },
-    onError: (e) => setMessage(e instanceof Error ? e.message : 'The academic settings could not be saved.'),
+    onSuccess: async () => { setMessage(saved('Academic settings saved.')); await client.invalidateQueries({ queryKey: ['assignment-academic', assignmentId] }); },
+    onError: (e) => setMessage(failed(e, 'The academic settings could not be saved.')),
   });
   const hint = type === 'manual_final' || type === 'robot_lab' ? 'This type needs manual or mixed grading.' : difficulty === 'BEGINNER' ? 'Beginner assignments can be Blockly-only and need no robot or Digital Twin.' : difficulty === 'ADVANCED' ? 'Advanced assignments may use simulation or a Robot Lab and support manual grading.' : null;
   return <section aria-label="Academic settings">
@@ -111,7 +112,7 @@ function AssignmentAcademicSection({ classroomId, assignmentId, token }: { class
       <label className="text-sm">Pass score{academic.data?.maxScore ? ` (max ${academic.data.maxScore})` : ''}<input aria-label="Pass score" className={field} type="number" min={0} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
     </div>
     <label className="mt-3 block text-sm">Learning objectives (one per line)<textarea aria-label="Learning objectives" className={field} rows={3} value={objectives} onChange={(e) => setObjectives(e.target.value)} /></label>
-    <div className="mt-2 flex items-center gap-3"><Button size="sm" loading={save.isPending} onClick={() => { setMessage(null); save.mutate(); }}>Save academic settings</Button>{message && <p role="status" className="text-sm text-ink-muted">{message}</p>}</div>
+    <div className="mt-2 flex items-center gap-3"><Button size="sm" loading={save.isPending} onClick={() => { setMessage(null); save.mutate(); }}>Save academic settings</Button><SaveNotice notice={message} /></div>
     {hint && <p className="mt-2 text-xs text-ink-muted">{hint}</p>}
   </section>;
 }

@@ -2,15 +2,15 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&display=swap');
 
 .vista-home {
-  --vh-ground: #F7F6F3;
-  --vh-paper-2: #EFEEE9;
-  --vh-surface: #FFFFFF;
-  --vh-ink: #17191C;
-  --vh-muted: #5F646B;
-  --vh-deep: #15251F;
-  --vh-teal: #0D7369;
-  --vh-teal-hover: #095E56;
-  --vh-teal-on-deep: #A8DDD0;
+  --vh-ground: rgb(var(--canvas));
+  --vh-paper-2: rgb(var(--sunken));
+  --vh-surface: rgb(var(--surface));
+  --vh-ink: rgb(var(--ink));
+  --vh-muted: rgb(var(--ink-muted));
+  --vh-deep: rgb(var(--ink));
+  --vh-teal: rgb(var(--accent));
+  --vh-teal-hover: rgb(var(--accent-hover));
+  --vh-teal-on-deep: rgb(var(--ocean));
   --vh-line: rgba(21, 37, 31, 0.10);
   --vh-line-strong: rgba(21, 37, 31, 0.20);
   --vh-margin: clamp(20px, 3vw, 48px);
@@ -19,11 +19,11 @@
   --vh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* H4.2: the block-tab height on frames, and field tints taken from the Blockly block categories. */
   --vh-tab-h: 24px;
-  --vh-tint-student: #DCEAE5;
-  --vh-tint-teacher: #E9DFEF;
-  --vh-tint-school: #E3E7EC;
-  --vh-deep-2: #1E3A31;
-  --vh-on-deep-soft: #DCE5E0;
+  --vh-tint-student: rgb(var(--ocean));
+  --vh-tint-teacher: rgb(var(--highlight-soft));
+  --vh-tint-school: rgb(var(--accent-soft));
+  --vh-deep-2: rgb(var(--accent-hover));
+  --vh-on-deep-soft: rgb(var(--accent-soft));
   min-height: 100dvh;
   background: var(--vh-ground);
   color: var(--vh-ink);

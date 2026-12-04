@@ -44,7 +44,7 @@ export function SchoolCourses() {
     <section className="mt-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div><h2 className="text-2xl font-semibold tracking-[-.04em] text-ink">Organization courses</h2><p className="mt-1 text-sm text-ink-muted">{courses.isPending ? 'Loading courses…' : `${visibleCourses.length} course${visibleCourses.length === 1 ? '' : 's'} shown`}</p></div>
-        <label className="flex h-10 w-full items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink-muted sm:w-72"><SearchIcon className="h-4 w-4" /><span className="sr-only">Search courses</span><input value={search} onChange={event => setSearch(event.target.value)} className="w-full bg-transparent outline-none" placeholder="Search courses" /></label>
+        <label className="flex h-10 w-full items-center gap-2 rounded-md border border-line-input bg-surface px-3 text-sm text-ink-muted sm:w-72"><SearchIcon className="h-4 w-4" /><span className="sr-only">Search courses</span><input value={search} onChange={event => setSearch(event.target.value)} className="w-full bg-transparent outline-none" placeholder="Search courses" /></label>
       </div>
       {courses.isPending ? <CourseListSkeleton /> : visibleCourses.length === 0 ? <div className="mt-7"><EmptyState icon={<BookOpenIcon />} title={courses.data?.length ? 'No matching courses' : 'No organization courses'} description={courses.data?.length ? 'Try a different search.' : 'Courses created for your organization will appear here.'} /></div> : <div className="mt-6 grid gap-4 md:grid-cols-2">{visibleCourses.map(course => <CourseCard key={course.id} course={course} onEdit={() => { setError(null); setEditing(course); }} />)}</div>}
     </section>

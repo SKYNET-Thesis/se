@@ -94,3 +94,9 @@ E2E, PostgreSQL enrollment lifecycle suite, browsers-based UI verification.
    `DATABASE_MIGRATION_STATUS.md`.
 5. `tsc --noEmit` is not clean repo-wide, so type checking cannot be used as a
    gate yet.
+
+## Known web UI issues (recorded 2026-12-04, not fixed)
+
+- `/practice/:attemptId` at 1280px: `main` scrolls horizontally (scrollWidth 1116 vs clientWidth 1040) and the right column is cut off. Same measurement on `57ac6b3`, so it predates the brand color refresh.
+- `/login` at 1280px: the word "move." in the headline overlaps the robot image.
+- Vitest: `DownloadPage.spec.tsx` ("Coming soon") and `StudentAssignments.spec.tsx` test 15 (date format) fail, also on `57ac6b3`.

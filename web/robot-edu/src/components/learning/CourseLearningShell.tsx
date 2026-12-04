@@ -7,6 +7,7 @@ import { progressionApi, type CoursePathLesson, type LessonDetailResponse } from
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import {
   buildLessonActivitySections,
+  hasBuiltInContent,
   type LessonActivitySection,
 } from './lessonActivities';
 import { sessionExpandedState } from './CourseLearningState';
@@ -213,8 +214,12 @@ export function CourseLearningShell({
 
           <nav aria-label="Course modules" className="space-y-1">
             {lessons.map((item) => {
+              // Siblings are path summaries without activities; only the built-in course can be outlined without loading each module.
               const itemSections =
-                item.id === lessonId ? sections : buildLessonActivitySections(item);
+                item.id === lessonId ? sections : buildLessonActivitySections({ ...item, builtInContent: hasBuiltInContent(lesson) });
+              const emptyNote = item.id !== lessonId
+                ? 'Open this module to see its activities.'
+                : lesson.sectionSource ? 'No activities have been published in this module yet.' : 'Activities could not be loaded. Reload the page to try again.';
               return (
                 <LessonModuleNavItem
                   key={item.id}
@@ -224,6 +229,7 @@ export function CourseLearningShell({
                   expanded={Boolean(expandedModules[item.id])}
                   onToggle={() => toggleModule(item.id)}
                   sections={itemSections}
+                  emptyNote={emptyNote}
                   completedActivityIds={completedActivityIds}
                   activityId={item.id === lessonId ? activityId : undefined}
                   pathname={location.pathname}
@@ -253,6 +259,7 @@ function LessonModuleNavItem({
   expanded,
   onToggle,
   sections,
+  emptyNote,
   completedActivityIds,
   activityId,
   pathname,
@@ -263,6 +270,7 @@ function LessonModuleNavItem({
   expanded: boolean;
   onToggle: () => void;
   sections: LessonActivitySection[];
+  emptyNote: string;
   completedActivityIds?: string[];
   activityId?: string;
   pathname: string;
@@ -355,6 +363,8 @@ function LessonModuleNavItem({
                 <span>{lesson.lockReason.message}</span>
               </p>
             )}
+
+            {!locked && sections.length === 0 && <p className="px-2 py-1.5 text-ink-muted">{emptyNote}</p>}
 
             {sections.length > 0 && (
               <div className="space-y-5 pt-1">

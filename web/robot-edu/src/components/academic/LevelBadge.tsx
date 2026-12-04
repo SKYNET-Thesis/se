@@ -3,9 +3,9 @@ import type { ReactNode } from 'react';
 export type AcademicLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
 export const LEVEL_LABEL: Record<AcademicLevel, string> = { BEGINNER: 'Beginner', INTERMEDIATE: 'Intermediate', ADVANCED: 'Advanced' };
 const LEVEL_STYLE: Record<AcademicLevel, string> = {
-  BEGINNER: 'border-[#b8d9d3] bg-[#effaf7] text-[#116a5b]',
-  INTERMEDIATE: 'border-[#e6d3a3] bg-[#fdf6e3] text-[#8a5a00]',
-  ADVANCED: 'border-[#d9b8d3] bg-[#faf0f8] text-[#7a2d6d]',
+  BEGINNER: 'border-ok/30 bg-ok-soft text-ok',
+  INTERMEDIATE: 'border-warn/30 bg-warn-soft text-warn',
+  ADVANCED: 'border-accent/30 bg-accent-soft text-accent-ink',
 };
 export const isAcademicLevel = (value: unknown): value is AcademicLevel => value === 'BEGINNER' || value === 'INTERMEDIATE' || value === 'ADVANCED';
 

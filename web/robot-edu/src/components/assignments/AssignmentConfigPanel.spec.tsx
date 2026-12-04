@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AssignmentConfigPanel } from './AssignmentConfigPanel';
 
-const api = vi.hoisted(() => ({ getRubric: vi.fn(), replaceRubric: vi.fn(), updateSchedule: vi.fn() }));
+const api = vi.hoisted(() => ({ getRubric: vi.fn(), replaceRubric: vi.fn(), updateSchedule: vi.fn(), getAcademic: vi.fn(), updateAcademic: vi.fn() }));
 vi.mock('../../lib/api', () => ({ assignmentApi: api }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,6 +42,25 @@ describe('AssignmentConfigPanel', () => {
     expect(document.body.textContent).toContain('already been scored');
     expect(button('Save rubric')).toBeUndefined();
     expect(byLabel('Criterion 1 title').disabled).toBe(true);
+  });
+
+  it.each([
+    ['Save rubric', 'replaceRubric', 'Rubric saved.'],
+    ['Save schedule', 'updateSchedule', 'Schedule saved.'],
+    ['Save academic settings', 'updateAcademic', 'Academic settings saved.'],
+  ] as const)('%s announces a failure as an alert and a success as a status', async (label, method, success) => {
+    api.getRubric.mockResolvedValue(rubric());
+    api.getAcademic.mockResolvedValue({ difficulty: null, assignmentType: null, gradingMethod: null, passScore: null, maxScore: 10, learningObjectives: [] });
+    api[method].mockRejectedValueOnce(new Error('Server refused it.')).mockResolvedValueOnce({});
+    await mount();
+    const press = async () => { await act(async () => { button(label)!.click(); await new Promise((r) => setTimeout(r, 20)); }); await settle(); };
+    const message = (role: string, text: string) => [...document.querySelectorAll(`[role="${role}"]`)].find((el) => el.textContent === text);
+    await press();
+    expect(message('alert', 'Server refused it.')?.className).toContain('text-danger');
+    expect(message('status', 'Server refused it.')).toBeUndefined();
+    await press();
+    expect(message('status', success)?.className).toContain('text-ok');
+    expect(message('alert', 'Server refused it.')).toBeUndefined();
   });
 
   it('saves the schedule and shows the server validation error', async () => {
