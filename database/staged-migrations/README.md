@@ -21,3 +21,6 @@ Never edit a migration after it has been registered or applied.
 CI: the `Database Bootstrap` workflow applies staged SQL to its throw-away runner database only (after the manifest-pinned schema
 verification) with `scripts/apply_staged_migration_to_test_database.py`, so the database-backed integration tests exercise the final schema.
 That script refuses anything but a loopback `vista_test_*` database and files under this directory; it is not a release mechanism.
+
+The WF-03 execution table was promoted to the manifest as scope `AA` (`20261206_aa_python_robot_executions`); see
+[ROBOT_EXECUTIONS_DB_RELEASE_PLAN.md](../../docs/operations/ROBOT_EXECUTIONS_DB_RELEASE_PLAN.md).

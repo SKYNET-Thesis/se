@@ -351,6 +351,8 @@ jobs:
           VITE_SO101_3D_CLEARED: 'true'
           # Empty keeps the Digital Twin viewer off (the build then never contacts a Twin). Set the repository variable to wss://api.skynex.best/ws/twin to enable it.
           VITE_DIGITAL_TWIN_WS_URL: ${{ vars.PUBLIC_DIGITAL_TWIN_WS_URL }}
+          # WF-03 "Open VISTA Desktop" button. Unset keeps it disabled; set the repository variable to 'true' once a compatible Desktop release is installed.
+          VITE_VISTA_LAB_DEEP_LINK_ENABLED: ${{ vars.VITE_VISTA_LAB_DEEP_LINK_ENABLED }}
         run: |
           set -euo pipefail
           : "${VITE_SUPABASE_URL:?Missing PUBLIC_SUPABASE_URL}"
