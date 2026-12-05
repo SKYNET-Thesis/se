@@ -37,3 +37,17 @@ describe('StudentAssignmentDetail facts grid', () => {
     for (const cell of Array.from(grid.children)) expect((cell as HTMLElement).className).toMatch(/\bmin-w-0\b/);
   });
 });
+
+describe('StudentAssignmentDetail of a locked module', () => {
+  it('shows the server reason and offers no way to start the work', async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => String(url).includes('/attempts') ? json([]) : json({
+      id: 'ca1', title: 'Arm moves', lesson_title: 'Module 2', constraints: { language: 'python' }, available_from: null, close_at: null, due_at: null, max_attempts: 3, status: 'published',
+      lock_reason: 'Complete Module 1 before starting this lesson.' })));
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/my-learning/ca1']}><Routes><Route path="/my-learning/:classroomAssignmentId" element={<StudentAssignmentDetail />} /></Routes></MemoryRouter></QueryClientProvider>); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(container.textContent).toContain('Complete Module 1 before starting this lesson.');
+    expect(container.textContent).not.toContain('Open Python Lab');
+    const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Module locked');
+    expect(button?.disabled).toBe(true);
+  });
+});

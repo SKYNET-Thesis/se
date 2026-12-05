@@ -155,7 +155,7 @@ export function PythonLab() {
         <Button size="sm" variant="ghost" onClick={() => edit(STARTER_CODE)}>Reset to starter code</Button>
         <Button size="sm" variant="secondary" disabled title="Not from this page: a real run needs a submitted program, your instructor's approval and an Operator at the robot.">Run on real robot (unavailable)</Button>
         {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={cancel}>Cancel run</Button>}
-        <Button size="sm" variant="primary" onClick={run} loading={busy} disabled={busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || !source.trim() || (current ? isActive(current.state) : false)}>Run simulation</Button>
+        <Button size="sm" variant="primary" onClick={run} loading={busy} disabled={busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim() || (current ? isActive(current.state) : false)}>Run simulation</Button>
       </div>
       <div className={wide ? 'min-h-0 flex-1' : 'h-[24rem]'}>
         <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
@@ -222,6 +222,7 @@ export function PythonLab() {
         <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge>
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       </header>
+      {detail?.lock_reason && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">{detail.lock_reason}</div>}
       {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
       {error && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
       <div className="min-h-0 flex-1 overflow-auto">

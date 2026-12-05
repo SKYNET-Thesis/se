@@ -36,11 +36,25 @@ describe("LearningService assignment delivery", () => {
     expect(sql).toContain("c.status='active'");
   });
 
+  it('tells a learner why an assignment of a locked module cannot be worked on, and says nothing to the teacher', async () => {
+    const classroomSpy = jest.spyOn(LearningService.prototype as never, 'classroom' as never).mockResolvedValue(undefined as never);
+    const canManageClassroom = jest.fn().mockResolvedValue(false);
+    const assertPrerequisites = jest.fn().mockRejectedValue(new ConflictException({ code: 'PREREQUISITE_NOT_COMPLETED', message: 'Complete Module 1 before starting this lesson.' }));
+    const gated = new LearningService({ $queryRaw: queryRaw } as never, { canManageClassroom } as never, { assertPrerequisites } as never);
+    queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', lesson_id: 'lesson-2' }]);
+    await expect(gated.assignment(user as never, 'delivery-a')).resolves.toMatchObject({ lock_reason: 'Complete Module 1 before starting this lesson.' });
+    canManageClassroom.mockResolvedValue(true);
+    queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', lesson_id: 'lesson-2' }]);
+    await expect(gated.assignment(user as never, 'delivery-a')).resolves.toMatchObject({ lock_reason: null });
+    expect(assertPrerequisites).toHaveBeenCalledTimes(1);
+    classroomSpy.mockRestore();
+  });
+
   it('returns the grading rubric in the student-visible assignment payload (published deliveries only for learners)', async () => {
     const classroomSpy = jest.spyOn(service as never, 'classroom' as never).mockResolvedValue(undefined as never);
     (service as unknown as { scope: { canManageClassroom: jest.Mock } }).scope.canManageClassroom = jest.fn().mockResolvedValue(false);
     queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', rubric: [{ title: 'Clarity', maxPoints: 6 }] }]);
-    const result = await service.assignment(user as never, 'delivery-a') as { rubric: unknown[] };
+    const result = await service.assignment(user as never, 'delivery-a') as unknown as { rubric: unknown[] };
     expect(result.rubric).toHaveLength(1);
     const sql = (queryRaw.mock.calls[1][0] as TemplateStringsArray).join('?');
     expect(sql).toContain('learning_rubric_criteria');

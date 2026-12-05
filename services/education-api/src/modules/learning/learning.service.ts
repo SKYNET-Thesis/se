@@ -654,7 +654,18 @@ export class LearningService {
     const canManage = await this.scope.canManageClassroom(user, classroomId);
     const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,${visibleConstraints(canManage)},a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR (ca.status='published' AND EXISTS (SELECT 1 FROM public.learning_enrollments e JOIN public.learning_classroom_members cm ON cm.classroom_id=e.classroom_id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) JOIN public.learning_classrooms c ON c.id=e.classroom_id AND c.organization_id=m.organization_id WHERE e.classroom_id=ca.classroom_id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')))`;
     if (!assignment[0]) throw new NotFoundException("Assignment was not found.");
-    return assignment[0];
+    return { ...assignment[0], lock_reason: canManage ? null : await this.lockReason(user, assignment[0].lesson_id as string | undefined) };
+  }
+  /** Why a learner cannot work on this module yet (null when they can). */
+  private async lockReason(user: AuthenticatedUser, lessonId: string | undefined): Promise<string | null> {
+    if (!this.progression || !lessonId) return null;
+    try {
+      await this.progression.assertPrerequisites(this.prisma, user.vistaUserId, lessonId);
+      return null;
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      return (error.getResponse() as { message?: string }).message ?? error.message;
+    }
   }
   async deliveryOptions(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomAccess(user, classroomId);

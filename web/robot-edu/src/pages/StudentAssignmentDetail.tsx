@@ -49,7 +49,9 @@ export function StudentAssignmentDetail() {
   const kind = assignmentKind(item.constraints);
   const win = windowState(item);
   const max = item.max_attempts ?? null;
-  const action = nextAction(attempts, win, max);
+  // The server refuses runs and attempts for a locked module; the page says why instead of offering them.
+  const locked = item.lock_reason ?? null;
+  const action = locked ? { kind: 'blocked' as const, reason: 'Module locked' } : nextAction(attempts, win, max);
   // A Python practical is worked on in the Python Lab; the Lab creates the attempt when the student submits a run.
   const openAttempt = (attemptId: string) => navigate(kind === 'python' ? pythonLabAssignmentPath(classroomAssignmentId, attemptId) : `/practice/${attemptId}`, { state: { kind } });
   const proceed = () => {
@@ -68,7 +70,8 @@ export function StudentAssignmentDetail() {
     <h1 className="mt-2 text-3xl font-semibold text-ink">{item.title}</h1>
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
     <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
-    {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
+    {locked && <p role="note" className="mt-4 max-w-2xl rounded-md bg-warn-soft p-3 text-sm text-ink">{locked}</p>}
+    {!locked && requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
     {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
