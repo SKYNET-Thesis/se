@@ -135,13 +135,15 @@ jobs:
         shell: bash
         run: |
           python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
-          # WF-03 execution table: staged (feature off in every environment); its real-database tests need it.
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261205_python_robot_executions.sql
       # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (now released by scope Y) (exact-signature allowlist in the verifier).
       - name: Staged migration M tests (isolated path; none skipped)
         env:
           VISTA_STAGED_M_DATABASE_URL: ${{ env.MAIN_DB_URL }}
         run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged
+      # AFTER the released-schema privilege checks above (their table allowlist is exact): the WF-03 execution table is staged (feature off everywhere)
+      # and only its real-database tests need it.
+      - name: Apply the staged WF-03 table to the DISPOSABLE runner database (never a release)
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261205_python_robot_executions.sql
       - name: Install backend dependencies
         working-directory: services/education-api
         run: npm ci
