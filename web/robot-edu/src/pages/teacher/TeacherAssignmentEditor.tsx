@@ -57,6 +57,7 @@ export function TeacherAssignmentEditor() {
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
   const [pythonLab, setPythonLab] = useState(false);
+  const [requiresDesktop, setRequiresDesktop] = useState(false);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
@@ -70,6 +71,7 @@ export function TeacherAssignmentEditor() {
   const [leaveTo, setLeaveTo] = useState<{ notice?: string } | null>(null);
   const busy = useRef(false);
   const initial = useRef<AssignmentFormValues | null>(null);
+  const initialDesktop = useRef(false);
 
   const classrooms = useQuery({ queryKey: teacherLearningKeys.teachingClassrooms, queryFn: () => instructorApi.teachingClassrooms(token), enabled: Boolean(token) });
   const assignments = useQuery({ queryKey: teacherLearningKeys.assignments(classroomId), queryFn: () => assignmentApi.list(classroomId, token), enabled: Boolean(token && classroomId && existingMode) });
@@ -80,6 +82,8 @@ export function TeacherAssignmentEditor() {
   useEffect(() => {
     if (!existing) return;
     setLessonId(existing.lesson_id); setChallengeId(existing.challenge_id ?? ''); setTitle(existing.title); setInstructions(existing.instructions ?? '');
+    initialDesktop.current = (existing.constraints as { requiresDesktop?: boolean } | null | undefined)?.requiresDesktop === true;
+    setRequiresDesktop(initialDesktop.current);
     initial.current = { classroomId, lessonId: existing.lesson_id, challengeId: existing.challenge_id ?? '', title: existing.title, instructions: existing.instructions ?? '' };
   }, [existing, classroomId]);
 
@@ -89,7 +93,7 @@ export function TeacherAssignmentEditor() {
   const values: AssignmentFormValues = { classroomId, lessonId, challengeId, title, instructions };
   const errors = validateAssignmentForm(values);
   const dirty = !readOnly && (existingMode
-    ? Boolean(initial.current) && (title !== initial.current!.title || instructions !== initial.current!.instructions)
+    ? Boolean(initial.current) && (title !== initial.current!.title || instructions !== initial.current!.instructions || requiresDesktop !== initialDesktop.current)
     : Boolean(lessonId || title || instructions || challengeId));
   useUnsavedChangesWarning(dirty && !leaveTo);
   useEffect(() => { if (leaveTo) navigate('/teacher/assignments', { replace: true, state: leaveTo.notice ? { notice: leaveTo.notice } : undefined }); }, [leaveTo, navigate]);
@@ -99,6 +103,8 @@ export function TeacherAssignmentEditor() {
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
   // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
   const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
+  // VISTA Desktop has a workspace only for Python Lab and Blockly programming assignments.
+  const desktopSupported = isPython || (existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind === 'symbolic_program' : Boolean(challengeId));
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
@@ -125,8 +131,8 @@ export function TeacherAssignmentEditor() {
   /** Persists the draft once. A retry after a failed publish updates the same draft instead of creating a duplicate. */
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
-    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions)); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}) })) as { assignment_id: string };
+    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, desktopSupported ? requiresDesktop : undefined)); return draftId; }
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}), requiresDesktop: desktopSupported && requiresDesktop })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -229,6 +235,10 @@ export function TeacherAssignmentEditor() {
                 <li><strong className="font-medium text-ink">Attempts:</strong> students work in an attempt, run simulations as often as they like (a simulation never submits), and submit explicitly. A submission is final; a retry is a new attempt where the classroom delivery allows it.</li>
                 <li><strong className="font-medium text-ink">Attachments:</strong> optional evidence files, enabled per assignment below; you can download them while reviewing.</li>
               </ul>
+              {desktopSupported && (
+                <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={requiresDesktop} disabled={disabledAll} onChange={(event) => setRequiresDesktop(event.target.checked)} aria-label="Requires Desktop" />
+                  <span><strong>Requires Desktop</strong> — students see an “Open VISTA Desktop” button on this assignment and do the practical in the installed app.</span></label>
+              )}
               {existingMode && existing && assignmentId && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' && (
                 <AttachmentsToggle classroomId={classroomId} assignmentId={assignmentId} token={token} initial={Boolean((existing.constraints as { attachments?: { enabled?: boolean } } | null | undefined)?.attachments?.enabled)} />
               )}
