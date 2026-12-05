@@ -34,9 +34,9 @@ it('opens the shared school-scoped authoring routes and archives through the con
   try {
     await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter><SchoolCourses /></MemoryRouter></QueryClientProvider>); });
     await vi.waitFor(() => expect(links()).toEqual(expect.arrayContaining([
-      '/admin/courses/new?organizationId=school-1&tab=details',
-      '/admin/courses/robotics?organizationId=school-1&tab=curriculum',
-      '/admin/courses/robotics?organizationId=school-1&tab=details',
+      '/school/courses/new',
+      '/school/courses/robotics?tab=curriculum',
+      '/school/courses/robotics?tab=details',
     ])));
     expect(api.courses).toHaveBeenCalledWith('school-1', 'token');
     expect(host.textContent).toContain('Version 2');

@@ -88,6 +88,7 @@ export function App() {
                 <Route path="home-v2" element={<Navigate to="/" replace />} />
                 {/* Full-page workspace: deliberately outside AppShell so the editor owns the whole viewport. */}
                 <Route path="admin/courses/:courseId" element={<RequireSession><RequireRole roles={['admin', 'teacher', 'school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
+                <Route path="school/courses/:courseId" element={<RequireSession><RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
                 <Route element={<RequireSession><AppShell /></RequireSession>}>
                   <Route path="account" element={<AccountSettings />} />
                   <Route path="settings" element={<WebSettings />} />

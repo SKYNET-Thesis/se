@@ -26,14 +26,18 @@ export function SchoolCourses() {
     enabled: Boolean(organizationId && token),
   });
   const builderUrl = (id: string, tab: 'details' | 'curriculum') =>
-    `/admin/courses/${id}?${new URLSearchParams({ organizationId, tab })}`;
+    `/school/courses/${id}?tab=${tab}`;
+  const hasOtherActiveSchool = memberships.some(item => item.status === 'active' && item.organizationId !== organizationId);
+  const createUrl = hasOtherActiveSchool
+    ? `/school/courses/new?${new URLSearchParams({ organizationId })}`
+    : '/school/courses/new';
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: schoolAdminKeys.courses(organizationId) }),
     queryClient.invalidateQueries({ queryKey: ['admin', 'courses'] }),
   ]);
   return <main className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-9">
     <PageHeader eyebrow="School course catalog" title="Course Management" description="Manage the courses owned by your organization. An instructor publishes your drafts."
-      actions={courses.isSuccess && <Link className={buttonClasses('primary')} to={builderUrl('new', 'details')}>
+      actions={courses.isSuccess && <Link className={buttonClasses('primary')} to={createUrl}>
         <PlusIcon className="h-4 w-4" aria-hidden /> Create Course
       </Link>}
     />
