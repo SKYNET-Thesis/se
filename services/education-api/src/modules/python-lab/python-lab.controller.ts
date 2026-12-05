@@ -10,6 +10,7 @@ import { PythonLabSubmissionService } from "./python-lab-submission.service";
 
 export class CreatePythonJobDto {
   @IsUUID() organizationId!: string;
+  @IsOptional() @IsUUID() classroomAssignmentId?: string;
   @IsString() @MaxLength(40000) source!: string;
   @IsString() @MaxLength(80) idempotencyKey!: string;
   @IsOptional() @IsUUID() classroomId?: string;

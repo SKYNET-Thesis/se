@@ -20,10 +20,13 @@ export class PythonLabSubmissionService {
     const orgs = user.memberships.filter((m) => m.status === "active" && m.permissions.includes("learning.work.write")).map((m) => m.organizationId);
     if (!orgs.length) return [];
     return this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `SELECT ca.id AS "classroomAssignmentId", a.title, a.instructions, ca.due_at AS "dueAt", c.name AS "classroomName", c.organization_id AS "organizationId", ca.max_attempts AS "maxAttempts"
+      `SELECT ca.id AS "classroomAssignmentId", a.title, a.instructions, ca.due_at AS "dueAt", c.id AS "classroomId", c.name AS "classroomName", c.organization_id AS "organizationId", ca.max_attempts AS "maxAttempts",
+              l.id AS "lessonId", l.title AS "lessonTitle", l.course_id AS "courseId", course.title AS "courseTitle",
+              (SELECT aa.id FROM public.learning_assignment_attempts aa WHERE aa.classroom_assignment_id=ca.id AND aa.learner_user_id=$1::uuid AND aa.status='in_progress' ORDER BY aa.attempt_number DESC LIMIT 1) AS "attemptId"
        FROM public.learning_classroom_assignments ca
        JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language'='python'
        JOIN public.learning_lessons l ON l.id=a.lesson_id
+       JOIN public.learning_courses course ON course.id=l.course_id
        JOIN public.learning_classrooms c ON c.id=ca.classroom_id AND c.status='active'
        JOIN public.learning_course_offerings o ON o.id=c.offering_id AND o.course_id=l.course_id AND o.status='active'
        JOIN public.learning_enrollments e ON e.course_id=l.course_id AND e.offering_id=o.id AND e.classroom_id=c.id AND e.learner_user_id=$1::uuid AND e.status='active'
@@ -32,24 +35,29 @@ export class PythonLabSubmissionService {
   }
 
   async submit(user: AuthenticatedUser, jobId: string, dto: { classroomAssignmentId: string; reflection?: string }) {
-    const jobs = await this.prisma.$queryRawUnsafe<Array<{ id: string; organization_id: string; state: string; source_code: string; source_sha256: string; plan: unknown; result: Record<string, unknown> | null }>>(
-      `SELECT id, organization_id, state, source_code, source_sha256, plan, result FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid`, jobId, user.vistaUserId);
+    const jobs = await this.prisma.$queryRawUnsafe<Array<{ id: string; organization_id: string; classroom_id: string | null; state: string; source_code: string; source_sha256: string; plan: unknown; result: Record<string, unknown> | null }>>(
+      `SELECT id, organization_id, classroom_id, state, source_code, source_sha256, plan, result FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid`, jobId, user.vistaUserId);
     const job = jobs[0];
     if (!job) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
     // Fail closed BEFORE anything (including the idempotent replay): the learner needs an ACTIVE membership of the job's organization inside its validity window.
     if (!user.memberships.some((m) => m.organizationId === job.organization_id && m.status === "active" && m.permissions.includes("learning.work.write"))) {
       throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot submit Python programs in this organization." });
     }
+    const assignedContext = (job.result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext;
+    if (assignedContext?.classroomAssignmentId && assignedContext.classroomAssignmentId !== dto.classroomAssignmentId) {
+      throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "This simulation was created for a different assignment." });
+    }
     const existing = (job.result as { submission?: { submissionId?: string; attemptId?: string } } | null)?.submission;
     if (existing?.submissionId) return { ...existing, alreadySubmitted: true };
     if (job.state !== "COMPLETED" || !job.plan) throw new ConflictException({ code: "JOB_NOT_COMPLETED", message: "Only a completed simulation run can be submitted." });
-    const rows = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; language: string | null; title: string }>>(
-      `SELECT c.organization_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string }>>(
+      `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
        JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_classrooms c ON c.id=ca.classroom_id WHERE ca.id=$1::uuid`, dto.classroomAssignmentId);
     const target = rows[0];
     if (!target) throw new NotFoundException({ code: "ASSIGNMENT_NOT_FOUND", message: "Assignment was not found." });
     if (target.language !== "python") throw new ConflictException({ code: "NOT_A_PYTHON_ASSIGNMENT", message: "This assignment does not take Python programs." });
     if (target.organization_id !== job.organization_id) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "This run belongs to another organization." });
+    if (job.classroom_id && target.classroom_id !== job.classroom_id) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "This run belongs to another classroom." });
     // Claim the submission of this job exactly once (a double click or a retry cannot create a second attempt/submission).
     const claimed = await this.prisma.$executeRawUnsafe(
       `UPDATE public.python_lab_jobs SET result = COALESCE(result,'{}'::jsonb) || '{"submission":{"state":"pending"}}'::jsonb, updated_at=now() WHERE id=$1::uuid AND state='COMPLETED' AND (result->'submission') IS NULL`, jobId);
@@ -65,6 +73,11 @@ export class PythonLabSubmissionService {
           robotProgram: { schemaVersion: 1, kind: "so101_plan", planVersion: "1.0", steps: (job.plan as { steps: unknown[] }).steps },
         }) as { id: string };
         programId = program.id;
+      } else {
+        await this.programming.updateProgram(user, programId, {
+          workspaceJson: { language: "python", jobId: job.id, sourceSha256: job.source_sha256, source: job.source_code },
+          robotProgram: { schemaVersion: 1, kind: "so101_plan", planVersion: "1.0", steps: (job.plan as { steps: unknown[] }).steps },
+        });
       }
       const version = await this.programming.createVersion(user, programId, { changeSummary: `Python Lab run ${job.id.slice(0, 8)} (simulation passed)` }) as { id: string };
       const submission = await this.programming.submit(user, attempt.id, { programVersionId: version.id, reflection: dto.reflection }) as { id: string; attempt_id: string };

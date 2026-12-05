@@ -35,6 +35,7 @@ export const teacherLearningInvalidations = (classroomId: string) => [teacherLea
 export const teacherReviewInvalidations=(classroomId:string,submissionId:string)=>[teacherLearningKeys.submission(submissionId),teacherLearningKeys.submissions(classroomId)];
 
 export interface DraftAssignmentInput {
+  requiresDesktop?: boolean;
   lessonId: string;
   challengeId: string;
   title: string;
@@ -50,11 +51,12 @@ export function createDraftBody(input: DraftAssignmentInput) {
     title: input.title.trim(),
     instructions: input.instructions.trim(),
     ...(input.language === 'python' && !input.challengeId ? { language: 'python' as const } : {}),
+    ...(input.requiresDesktop && (input.language === 'python' || input.challengeId) ? { requiresDesktop: true } : {}),
   };
 }
 
-export function createUpdateBody(title: string, instructions: string) {
-  return { title: title.trim(), instructions: instructions.trim() };
+export function createUpdateBody(title: string, instructions: string, requiresDesktop?: boolean) {
+  return { title: title.trim(), instructions: instructions.trim(), ...(requiresDesktop === undefined ? {} : { requiresDesktop }) };
 }
 
 export function deliveryCourseTitle(options: Array<{ course_title: string }>) {

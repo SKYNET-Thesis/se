@@ -7,15 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LessonViewer } from './LessonViewer';
 import { ApiError, type LessonDetailResponse } from '../lib/api';
 
-const mocks = vi.hoisted(() => ({ session: { access_token: 'token', user: { id: 'student' } }, lessonDetail: vi.fn(), coursePath: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: { access_token: 'token', user: { id: 'student' } }, lessonDetail: vi.fn(), coursePath: vi.fn(), myLearning: vi.fn() }));
 vi.mock('../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: mocks.session, loading: false, sessionRevision: 0 }) }));
-vi.mock('../lib/api', async (original) => { const actual = await original<typeof import('../lib/api')>(); return { ...actual, catalogApi: { ...actual.catalogApi, lessonDetail: (...args: unknown[]) => mocks.lessonDetail(...args) }, progressionApi: { ...actual.progressionApi, coursePath: (...args: unknown[]) => mocks.coursePath(...args) } }; });
+vi.mock('../lib/api', async (original) => { const actual = await original<typeof import('../lib/api')>(); return { ...actual, catalogApi: { ...actual.catalogApi, lessonDetail: (...args: unknown[]) => mocks.lessonDetail(...args) }, progressionApi: { ...actual.progressionApi, coursePath: (...args: unknown[]) => mocks.coursePath(...args) }, learnerApi: { ...actual.learnerApi, myLearning: (...args: unknown[]) => mocks.myLearning(...args) } }; });
 
 const lesson: LessonDetailResponse = { id: 'lesson-2', course_id: 'course-1', course_title: 'Robotics Fundamentals', title: 'Move the Robot', ordinal: 2, status: 'current', progressPercent: 0, lockReason: null, prerequisites: [], objectives: [], created_at: '', activeAttempt: null, priorAttempt: null, qualification: null, content: { version: 1, summary: 'Learn deterministic motion sequencing.', learningObjectives: [], conceptSections: [{ title: 'Deterministic Sequencing', content: 'Robots execute one step at a time.' }], robotConcept: 'The robot interprets a target in its workspace.', taskPreview: 'Program the left arm to home, move to Target A, and wait.', estimatedMinutes: 20, safetyNotes: ['Keep the workspace clear.'], completionCriteria: 'Complete the target-position simulation.' }, assignment: { id: 'a2', classroomAssignmentId: 'ca2', title: 'Reach Target A', instructions: 'Build a safe sequence.', allowedBlocks: ['arm.select', 'home', 'preview.move_xyz', 'wait'], constraints: { kind: 'symbolic_program' } } };
 
 describe('LessonViewer activity-map boundary', () => {
   let root: Root; let container: HTMLDivElement;
-  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); mocks.lessonDetail.mockResolvedValue(lesson); mocks.coursePath.mockResolvedValue({ course: { level: 'BEGINNER' }, lessons: [] }); });
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); mocks.lessonDetail.mockResolvedValue(lesson); mocks.coursePath.mockResolvedValue({ course: { level: 'BEGINNER' }, lessons: [] }); mocks.myLearning.mockResolvedValue([]); });
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); });
   async function render() { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-2']}><Routes><Route path="/courses/:courseId/lessons/:lessonId" element={<LessonViewer />} /></Routes></MemoryRouter></QueryClientProvider>); }); await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); }); }
   it('renders an activity map rather than the instructional article', async () => {
@@ -113,5 +113,23 @@ describe('LessonViewer activity-map boundary', () => {
     mocks.lessonDetail.mockResolvedValue({ ...lesson, course_title: 'Advanced-sounding title' });
     await render();
     expect(container.textContent).not.toContain('Practice in Python Lab');
+  });
+  const row = (over: Record<string, unknown>) => ({ classroom_assignment_id: '11111111-1111-4111-8111-111111111111', lesson_id: 'lesson-2', title: 'Python practical', classroom_name: 'Class A', constraints: { language: 'python', requiresDesktop: true }, status: 'submitted', ...over });
+  it('lists the practical assignments of this module with their status, and the Desktop button only where required', async () => {
+    mocks.myLearning.mockResolvedValue([row({}), row({ classroom_assignment_id: '22222222-2222-4222-8222-222222222222', title: 'Web practical', constraints: { language: 'python' }, status: 'evaluated' }), row({ classroom_assignment_id: 'q', title: 'A quiz', constraints: { kind: 'knowledge_check' } }), row({ classroom_assignment_id: 'o', title: 'Other module', lesson_id: 'lesson-9' })]);
+    await render();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    const section = container.querySelector('section[aria-labelledby="practicals-heading"]')!;
+    expect(section.textContent).toContain('Submitted');
+    expect(section.textContent).toContain('Reviewed');
+    expect(section.textContent).not.toContain('A quiz');
+    expect(section.textContent).not.toContain('Other module');
+    expect(section.querySelectorAll('section[aria-label="VISTA Lab Station"]')).toHaveLength(1);
+  });
+  it('shows no practical section for a locked module', async () => {
+    mocks.lessonDetail.mockResolvedValueOnce({ ...lesson, status: 'locked', lockReason: { code: 'PREREQUISITE_NOT_COMPLETED', message: 'Complete Meet Your Robot first.' } });
+    mocks.myLearning.mockResolvedValue([row({})]);
+    await render();
+    expect(container.textContent).not.toContain('Python practical');
   });
 });

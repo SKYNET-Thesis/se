@@ -12,17 +12,16 @@ export function DesktopLabLauncher({ classroomAssignmentId }: { classroomAssignm
 
   if (!uri) return null;
   return <section aria-label="VISTA Lab Station" className="mt-6 rounded-xl border border-line bg-surface p-5">
-    <h2 className="text-base font-semibold text-ink">Have you installed VISTA Lab Station?</h2>
-    <p className="mt-1 text-sm text-ink-muted">Open this assigned Lab in the Desktop app. Sign in there with your VISTA account if prompted.</p>
+    <h2 className="text-base font-semibold text-ink">Mở VISTA Desktop</h2>
+    <p className="mt-1 text-sm text-ink-muted">Bài thực hành này yêu cầu VISTA Desktop. Ứng dụng sẽ mở đúng bài tập; hãy đăng nhập bằng tài khoản Student của bạn nếu được yêu cầu.</p>
     <div className="mt-4 flex flex-wrap gap-3">
-      <Link to={download} className="inline-flex min-h-11 items-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-ink hover:bg-sunken">Download VISTA Lab</Link>
       <button type="button" disabled={!enabled} onClick={() => {
         setShowHelp(false);
         window.location.href = uri;
         window.setTimeout(() => { if (document.visibilityState === 'visible') setShowHelp(true); }, 1800);
-      }} className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50">Open VISTA Lab</button>
+      }} className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50">Mở VISTA Desktop</button>
     </div>
-    {!enabled && <p role="status" className="mt-3 text-sm text-ink-muted">Opening from Web will be available when a compatible Desktop release is published.</p>}
-    {showHelp && <div role="status" className="mt-3 text-sm text-ink-muted">If the app did not open, <Link className="font-semibold text-accent-ink underline" to={download}>download VISTA Lab</Link> or try Open VISTA Lab again. Your assignment stays here.</div>}
+    {!enabled && <p role="status" className="mt-3 text-sm text-ink-muted">Cần cài hoặc cập nhật VISTA Desktop để mở bài từ Web. <Link className="font-semibold text-accent-ink underline" to={download}>Xem trang tải ứng dụng</Link>.</p>}
+    {showHelp && <div role="status" className="mt-3 text-sm text-ink-muted">Không mở được ứng dụng? Hãy <Link className="font-semibold text-accent-ink underline" to={download}>cài hoặc cập nhật VISTA Desktop</Link>, rồi thử lại. Bài tập vẫn ở trên Web.</div>}
   </section>;
 }
