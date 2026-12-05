@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "../identity/auth/authenticated-user.inte
 import type { AuthenticatedDevice } from "../devices/device-provisioning.service";
 import { LearningScopeService } from "../learning/learning-scope.service";
 import { PlanError, validatePlan } from "./python-plan";
+import { ownerPermits } from "../learning/robot-ownership";
 
 /** How long an Instructor approval stays valid for an Edge device to START. It never limits a run that has started. */
 export const START_WINDOW_SECONDS = 600;
@@ -53,7 +54,7 @@ export class RobotExecutionService {
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT s.id FROM public.classroom_lab_sessions s
       JOIN public.learning_classroom_robot_allocations al ON al.classroom_id=s.classroom_id AND al.robot_id=s.robot_id
-      JOIN public.org_entitlements e ON e.robot_id=s.robot_id AND e.organization_id=s.organization_id AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
+      JOIN public.org_entitlements e ON e.robot_id=s.robot_id AND e.organization_id=s.organization_id AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND ${ownerPermits("e")}
       JOIN public.robots r ON r.id=s.robot_id AND r.status='available'
       WHERE s.classroom_id=${classroomId}::uuid AND s.robot_id=${robotId}::uuid AND s.state='active' AND s.expires_at>now() LIMIT 1`;
     return rows[0]?.id ?? null;

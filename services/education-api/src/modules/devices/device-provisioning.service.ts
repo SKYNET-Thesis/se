@@ -4,6 +4,7 @@ import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { authMessage, enrollMessage, newSecret, parseEd25519PublicKey, sha256Hex, signDeviceToken, verifyDeviceToken, verifyEd25519, type DeviceTokenClaims } from "./device-crypto";
 import type { AuthChallengeDto, AuthTokenDto, EnrollCompleteDto, RegisterDeviceDto } from "./dto/device.dto";
+import { ownerPermits } from "../learning/robot-ownership";
 
 export const DEVICES_MANAGE_PERMISSION = "education.devices.manage";
 const ENROLL_NONCE_SECONDS = 300;
@@ -77,7 +78,8 @@ export class DeviceProvisioningService {
     if (dto.robotId) {
       const entitled = await this.prisma.$queryRaw<Array<{ id: string }>>`
         SELECT r.id FROM public.robots r JOIN public.org_entitlements e ON e.robot_id=r.id
-        WHERE r.id=${dto.robotId}::uuid AND e.organization_id=${organizationId}::uuid AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) LIMIT 1`;
+        WHERE r.id=${dto.robotId}::uuid AND e.organization_id=${organizationId}::uuid AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
+          AND r.status<>'retired' AND ${ownerPermits("e")} LIMIT 1`;
       if (!entitled[0]) throw new NotFoundException("Robot was not found for this organization.");
     }
     const id = randomUUID();

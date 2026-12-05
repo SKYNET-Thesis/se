@@ -79,7 +79,10 @@ describe("DigitalTwinScopeService", () => {
       // one authorization path: the SQL itself requires attempt ownership, in-progress status, allocation to the same classroom and a live entitlement
       const sql = (queryRaw.mock.calls[0][0] as TemplateStringsArray).join("?");
       for (const fragment of ["at.learner_user_id=", "at.status='in_progress'", "allocation.classroom_id=c.id", "entitlement.valid_from<=now()", "o.status='active'", "close_at"]) expect(sql).toContain(fragment);
-      expect(queryRaw.mock.calls[0].slice(1)).toEqual([robotId, attemptId, user.vistaUserId]);
+      // Composed SQL (the ownership rule) is passed as a Prisma.Sql fragment, not as a bound value.
+      const [bound, fragments] = [false, true].map((composed) => queryRaw.mock.calls[0].slice(1).filter((value: unknown) => (typeof value === "object") === composed));
+      expect(bound).toEqual([robotId, attemptId, user.vistaUserId]);
+      expect(fragments.map((fragment: { sql: string }) => fragment.sql).join()).toContain("owned.owner_organization_id<>entitlement.organization_id");
     });
 
     it("answers 404 for another student's, another school's, closed, unallocated or unentitled attempts and never signs a token", async () => {

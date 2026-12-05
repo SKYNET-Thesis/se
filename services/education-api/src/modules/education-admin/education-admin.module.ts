@@ -14,10 +14,12 @@ import { ClassroomStudentImportService } from "./classroom-student-import.servic
 import { StudentProvisioningService } from "./student-provisioning.service";
 import { RobotResourceController } from "./robot-resource.controller";
 import { RobotResourceService } from "./robot-resource.service";
+import { SchoolRobotController } from "./school-robot.controller";
+import { SchoolRobotService } from "./school-robot.service";
 import { StudentAuthController } from "./student-auth.controller";
 import { StudentAuthService } from "./student-auth.service";
 import { StudentAuthHttpsGuard } from "./student-auth-https.guard";
 import { StudentAuthRateLimitGuard } from "./student-auth-rate-limit.guard";
 
-@Module({ imports: [IdentityModule, LearningModule], controllers: [EducationAdminController, RobotResourceController, StudentAuthController, StaffAccountController], providers: [MailService, StaffAccountService, RobotResourceService, SchoolProfileService, OrganizationManagementService, EducationAdminService, SchoolAdminQueryService, SupabaseAdminService, StudentProvisioningService, ClassroomStudentImportService, StudentAuthService, StudentAuthHttpsGuard, StudentAuthRateLimitGuard] })
+@Module({ imports: [IdentityModule, LearningModule], controllers: [EducationAdminController, RobotResourceController, SchoolRobotController, StudentAuthController, StaffAccountController], providers: [MailService, StaffAccountService, RobotResourceService, SchoolRobotService, SchoolProfileService, OrganizationManagementService, EducationAdminService, SchoolAdminQueryService, SupabaseAdminService, StudentProvisioningService, ClassroomStudentImportService, StudentAuthService, StudentAuthHttpsGuard, StudentAuthRateLimitGuard] })
 export class EducationAdminModule {}
