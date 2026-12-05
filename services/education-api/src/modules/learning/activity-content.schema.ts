@@ -4,6 +4,8 @@ export type ReadingBlock =
   | { type: 'heading' | 'paragraph'; text: string }
   | { type: 'bullet_list' | 'numbered_list'; items: string[] }
   | { type: 'link'; text: string; url: string }
+  | { type: 'code'; text: string }
+  | { type: 'robot_api' }
   | { type: 'image'; mediaId: string; alt: string };
 
 export type ActivityContent =
@@ -44,6 +46,15 @@ export function validateActivityContent(type: string, raw: unknown): ActivityCon
       if (item.type === 'bullet_list' || item.type === 'numbered_list') {
         if (Object.keys(item).some((key) => !['type', 'items'].includes(key)) || !Array.isArray(item.items) || item.items.length > 100) throw new BadRequestException('Reading list is invalid.');
         return { type: item.type, items: item.items.map((entry) => text(entry, 'Reading list item', 2000)) };
+      }
+      if (item.type === 'code') {
+        if (Object.keys(item).some((key) => !['type', 'text'].includes(key))) throw new BadRequestException('Reading block contains unsupported fields.');
+        return { type: 'code', text: text(item.text, 'Code block', 10000) };
+      }
+      // The maintained Robot API reference is rendered by the Web; a lesson stores no copy of it.
+      if (item.type === 'robot_api') {
+        if (Object.keys(item).some((key) => key !== 'type')) throw new BadRequestException('Reading block contains unsupported fields.');
+        return { type: 'robot_api' };
       }
       if (item.type === 'link') {
         if (Object.keys(item).some((key) => !['type', 'text', 'url'].includes(key))) throw new BadRequestException('Reading link contains unsupported fields.');

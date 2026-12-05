@@ -1,3 +1,4 @@
+import { isPythonAssignment, pythonLabAssignmentPath } from '../lib/pythonLabModel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1044,6 +1045,10 @@ export function ActivityReader() {
 
   const openPracticeWorkspace = async () => {
     if (!session) return;
+    if (isPythonAssignment(lesson.assignment?.constraints) && lesson.assignment?.classroomAssignmentId) {
+      navigate(pythonLabAssignmentPath(lesson.assignment.classroomAssignmentId));
+      return;
+    }
     if (lesson.activeAttempt?.id) {
       navigate(`/practice/${lesson.activeAttempt.id}`);
       return;
@@ -1361,7 +1366,7 @@ export function ActivityReader() {
                     onClick={() => void openPracticeWorkspace()}
                     className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    Open practice workspace <ArrowRightIcon className="h-4 w-4" />
+                    {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                   </button>
                 </div>
               </section>
@@ -1407,7 +1412,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      Open simulation in workspace <ArrowRightIcon className="h-4 w-4" />
+                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1451,7 +1456,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      Review workspace
+                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Review workspace'}
                     </button>
                   </div>
                 </section>
@@ -1473,7 +1478,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      Open practice workspace <ArrowRightIcon className="h-4 w-4" />
+                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </section>
