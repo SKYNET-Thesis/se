@@ -50,4 +50,25 @@ class MujocoEngineTests(unittest.TestCase):
         r = self.e.simulate(plan(*[mv('elbow_flex', 40 if i % 2 == 0 else 0, 5) for i in range(20)]))
         self.assertLess(len(json.dumps(r)), 90_000)
 
+class TransitPath(unittest.TestCase):
+    """The follower's measured resting pose folds the arm on itself; moving from there to the plan's start must be collision free."""
+    REST = {'shoulder_pan.pos': -9.5, 'shoulder_lift.pos': -101.2, 'elbow_flex.pos': 96.2, 'wrist_flex.pos': 80.0, 'wrist_roll.pos': 85.5, 'gripper.pos': 1.1}
+
+    @classmethod
+    def setUpClass(cls):
+        from vista_edge.mujoco_engine import Engine, SimError
+        from vista_edge import executor as X
+        cls.engine, cls.error, cls.home = Engine(), SimError, X.HOME_POSE
+
+    def test_rest_to_start_and_back_to_zero_from_a_program_pose(self):
+        self.engine.check_path(self.REST, self.home)
+        self.engine.check_path({**self.home, 'shoulder_lift.pos': 20.0, 'elbow_flex.pos': -20.0}, self.home)
+
+    def test_a_path_into_the_arm_itself_is_refused(self):
+        folded = {**self.home, 'shoulder_lift.pos': -90.0, 'elbow_flex.pos': 90.0, 'wrist_flex.pos': 80.0, 'wrist_roll.pos': 85.5, 'shoulder_pan.pos': -9.5}
+        with self.assertRaises(self.error) as caught:
+            self.engine.check_path(self.home, folded)
+        self.assertEqual(caught.exception.code, 'APPROACH_COLLISION')
+
+
 if __name__ == '__main__': unittest.main()

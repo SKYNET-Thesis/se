@@ -15,8 +15,9 @@ class ActionRefused(ValueError):
         self.code = code
 
 
-def check_action(action, current=None, dt=None):
-    """`action`: {'<joint>.pos': degrees, 'gripper.pos': percent} for ALL joints. `current`/`dt` enable the relative speed check."""
+def check_action(action, current=None, dt=None, limits=None):
+    """`action`: {'<joint>.pos': degrees, 'gripper.pos': percent} for ALL joints. `current`/`dt` enable the relative speed check.
+    `limits` replaces the plan's joint range (used only for the executor's own transit between the arm's real pose and the plan's start)."""
     expected = {f'{j}.pos' for j in JOINT_LIMITS_DEG} | {'gripper.pos'}
     if not isinstance(action, dict) or set(action) != expected:
         raise ActionRefused('BAD_KEYS', 'action must contain exactly the six SO-101 joint targets')
@@ -25,7 +26,7 @@ def check_action(action, current=None, dt=None):
             raise ActionRefused('NOT_A_NUMBER', f'{key} is not a number')
         if not math.isfinite(value):
             raise ActionRefused('NOT_FINITE', f'{key} is NaN/Infinity')
-        lo, hi = GRIPPER_RANGE if key == 'gripper.pos' else JOINT_LIMITS_DEG[key[:-4]]
+        lo, hi = GRIPPER_RANGE if key == 'gripper.pos' else (limits or JOINT_LIMITS_DEG)[key[:-4]]
         if not lo <= value <= hi:
             raise ActionRefused('OUT_OF_RANGE', f'{key}={value} outside [{lo}, {hi}]')
     if current is not None:
@@ -54,29 +55,31 @@ class SafeFollower:
 
 class TrackedFollower:
     """For a real arm. Real servos lag the target, so speed is checked between successive TARGETS and the lag has its own limit.
-    `limits`: commissioned {joint: [min, max]}; `max_error`: largest allowed |measured - last target| in degrees."""
+    `limits`: the range of the student's program {joint: [min, max]}; `span`: the calibrated range, used only for transit moves;
+    `start`: the pose read just after torque came on (the first target is compared with it); `max_error`: largest allowed |measured - last target| in degrees."""
 
-    def __init__(self, driver, authorize, limits, max_speed, max_error):
-        self._driver, self._authorize, self._limits = driver, authorize, limits
+    def __init__(self, driver, authorize, limits, max_speed, max_error, span=None, start=None):
+        self._driver, self._authorize, self._limits, self._span = driver, authorize, limits, span or limits
         self._max_speed, self._max_error = max_speed, max_error
-        self._target = None
+        self._target = dict(start) if start is not None else None
 
-    def send_action(self, action, dt):
+    def send_action(self, action, dt, transit=False):
         if not self._authorize():
             raise ActionRefused('NOT_AUTHORIZED', 'hardware ownership/approval is not valid')
         measured = self._driver.get_observation()
         if self._target is None:
             self._target = dict(measured)
-        for joint, (low, high) in self._limits.items():
+        bounds = self._span if transit else self._limits
+        for joint, (low, high) in bounds.items():
             key = f'{joint}.pos'
             if not abs(measured[key] - self._target[key]) <= self._max_error:   # negated <= so a NaN reading stops the run
                 raise ActionRefused('TRACKING_ERROR', f'{joint} is not following its target')
             check_value = action.get(key)
             if not (isinstance(check_value, (int, float)) and low <= check_value <= high):
-                raise ActionRefused('OUT_OF_RANGE', f'{joint} target outside the commissioned range')
+                raise ActionRefused('OUT_OF_RANGE', f'{joint} target outside the allowed range')
             if not abs(action[key] - self._target[key]) / dt <= self._max_speed + 1e-9:
-                raise ActionRefused('TOO_FAST', f'{joint} target faster than the commissioned speed')
-        check_action(action)
+                raise ActionRefused('TOO_FAST', f'{joint} target faster than the allowed speed')
+        check_action(action, limits=bounds)
         sent = self._driver.send_action(action)
         self._target = dict(action)
         return sent
