@@ -1,7 +1,9 @@
 """Steps a validated SO-101 plan: Operator approval, STOP, timeout. A fake follower by default; a real arm only with a commissioning file.
 
-A driver that does not declare `is_fake` is refused unless the caller also passes the owner-written commissioning profile (commissioning.py) of that
-robot. The real path connects only AFTER the approval is consumed, never "jumps" to a start pose, and always disconnects (torque off) at the end.
+A driver that does not declare `is_fake` is refused unless the caller also passes the commissioning profile (commissioning.py) of that robot.
+The real path connects only AFTER the approval is consumed. It never assumes where the arm is: it reads the pose, moves slowly from there to the
+plan's start (all zeros), runs the plan, moves back to the pose it started from, and always disconnects (torque off). STOP, a fault or a timeout
+turns torque off where the arm is; there is no automatic return then.
 Student code never runs here; only the plain-data plan does.
 For the fake follower a joint that does not follow ends the run (`SafeFollower`); for a real arm `TrackedFollower` uses the commissioned limits.
 """
@@ -15,7 +17,11 @@ from . import plan as P
 from .guard import ActionRefused, SafeFollower, TrackedFollower
 
 DT = 0.05                    # 20 Hz
-START_TOLERANCE_DEG = 3.0    # the plan's speed check assumes it starts at home: never "jump" to get there
+START_TOLERANCE_DEG = 3.0    # fake follower only: it must be at the plan's start
+APPROACH_SPEED_DEG_S = 30.0  # transit between the arm's real pose and the plan's start
+GRIPPER_SPEED_PCT_S = 50.0
+MIN_TRANSIT_S = 2.0
+HOME_POSE = {**{f'{j}.pos': 0.0 for j in P.JOINT_LIMITS_DEG}, 'gripper.pos': 0.0}
 
 
 def plan_sha256(plan):
@@ -40,12 +46,11 @@ class Approval:
 
 def _targets(plan):
     """Yields (step_index, {joint.pos: value}) every DT seconds. Linear interpolation from the previous commanded pose."""
-    pose = {f'{j}.pos': 0.0 for j in P.JOINT_LIMITS_DEG}
-    pose['gripper.pos'] = 0.0
+    pose = dict(HOME_POSE)
     for index, step in enumerate(plan['steps']):
         end = dict(pose)
         if step['op'] == 'home':
-            duration, end = P.HOME_S, {k: 0.0 for k in pose}
+            duration, end = P.HOME_S, dict(HOME_POSE)
         elif step['op'] == 'wait':
             duration = step['seconds']
         else:
@@ -57,7 +62,28 @@ def _targets(plan):
         pose = end
 
 
-def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monotonic, sleep=time.sleep, timeout_s=P.MAX_TOTAL_S + 10, on_status=lambda s: None, commissioning=None):
+def end_pose(plan):
+    """The last commanded target of a validated plan."""
+    pose = dict(HOME_POSE)
+    for _, pose in _targets(plan):
+        pass
+    return pose
+
+
+def transit_seconds(start, goal, speed=APPROACH_SPEED_DEG_S):
+    joints = max(abs(goal[f'{j}.pos'] - start[f'{j}.pos']) for j in P.JOINT_LIMITS_DEG)
+    return max(MIN_TRANSIT_S, joints / speed, abs(goal['gripper.pos'] - start['gripper.pos']) / GRIPPER_SPEED_PCT_S)
+
+
+def transit(start, goal, speed=APPROACH_SPEED_DEG_S):
+    """Continuous joint-space move from `start` to `goal`, all joints together, no faster than `speed`."""
+    ticks = max(1, math.ceil(transit_seconds(start, goal, speed) / DT))
+    for k in range(1, ticks + 1):
+        yield {key: start[key] + (goal[key] - start[key]) * k / ticks for key in goal}
+
+
+def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monotonic, sleep=time.sleep, timeout_s=P.MAX_TOTAL_S + 10, on_status=lambda s: None, commissioning=None,
+                 path_check=None):
     """Returns a result dict; never raises for a refused or interrupted run. `stop` is anything with is_set() (threading.Event)."""
     fake = getattr(driver, 'is_fake', False) is True
     result = {'requestId': request_id, 'state': 'FAILED', 'code': None, 'stepsDone': 0, 'commands': 0, 'engine': 'fake-follower' if fake else 'so101-follower', 'physical': not fake}
@@ -80,27 +106,70 @@ def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monoton
             C.check_plan(valid, commissioning)
         if stop.is_set():
             return finish('STOPPED', 'STOP_REQUESTED')
+        if not fake and path_check is None:
+            return finish('FAILED', 'APPROACH_NOT_CHECKED')
         approval.consume(request_id, plan_sha256(valid))
         authorized = lambda: not approval.revoked and not stop.is_set()
+        speed = APPROACH_SPEED_DEG_S
         if fake:
             follower = SafeFollower(driver, authorized)
         else:
-            # torque comes on here, after the Operator's approval; the driver refuses a start pose away from home BEFORE enabling it
-            driver.connect(start_pose_tolerance_deg=START_TOLERANCE_DEG)
+            speed = min(commissioning.get('approachSpeedDegS', APPROACH_SPEED_DEG_S), commissioning['maxSpeedDegS'])
+            span = commissioning['calibrationSpanDeg']
+
+            def verify(present):
+                # before torque: the real pose is inside the calibrated range, and both transit moves are free of new self-collision
+                C.check_pose(present, commissioning)
+                path_check(present, HOME_POSE)
+                path_check(end_pose(valid), HOME_POSE)
+
+            # torque comes on here, after the Operator's approval; the driver runs `verify` on the pose it reads BEFORE enabling it
+            driver.connect(verify=verify)
             connected = True
-            follower = TrackedFollower(driver, authorized, commissioning['jointLimitsDeg'], P.MAX_SPEED_DEG_S, commissioning['maxTrackingErrorDeg'])
+            start = driver.get_observation()
+            follower = TrackedFollower(driver, authorized, commissioning['jointLimitsDeg'], commissioning['maxSpeedDegS'], commissioning['maxTrackingErrorDeg'],
+                                       span=span, start=start)
+            timeout_s += 2 * transit_seconds(start, HOME_POSE, speed) + transit_seconds(end_pose(valid), HOME_POSE, speed)
         on_status({**result, 'state': 'RUNNING'})
         started = clock()
-        for index, action in _targets(valid):
+
+        def halted():
             if stop.is_set() or approval.revoked:
                 return finish('STOPPED', 'STOP_REQUESTED')
             if not clock() - started < timeout_s:
                 return finish('TIMED_OUT', 'RUN_TIMEOUT')
+            return None
+
+        def move(actions, **kw):
+            for action in actions:
+                ended = halted()
+                if ended:
+                    return ended
+                follower.send_action(action, dt=DT, **kw)
+                result['commands'] += 1
+                sleep(DT)
+            return None
+
+        if not fake:
+            ended = move(transit(start, HOME_POSE, speed), transit=True)
+            if ended:
+                return ended
+        for index, action in _targets(valid):
+            ended = halted()
+            if ended:
+                return ended
             follower.send_action(action, dt=DT)
             result['commands'] += 1
             result['stepsDone'] = index
             sleep(DT)
         result['stepsDone'] = len(valid['steps'])
+        if not fake:
+            last = end_pose(valid)
+            for leg in ((last, HOME_POSE), (HOME_POSE, {key: start[key] for key in HOME_POSE})):
+                if leg[0] != leg[1]:
+                    ended = move(transit(leg[0], leg[1], speed), transit=True)
+                    if ended:
+                        return ended
         return finish('COMPLETED')
     except P.PlanError as error:
         return finish('FAILED', error.code)
