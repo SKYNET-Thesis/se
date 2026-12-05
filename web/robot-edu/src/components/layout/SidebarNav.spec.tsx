@@ -62,11 +62,14 @@ describe('SidebarNav role-based navigation', () => {
     expect(myLearningLink?.getAttribute('href')).toBe('/my-learning');
   });
 
-  it('routes School Admin courses to the organization course manager', async () => {
-    await renderNav('school_admin');
+  it('gives School Admins one Courses tab for the organization course manager', async () => {
+    await renderNav('school_admin', '/school/courses');
     const links = Array.from(container.querySelectorAll('a'));
-    const courseLink = links.find((l) => l.textContent?.trim() === 'Courses');
-    expect(courseLink?.getAttribute('href')).toBe('/school/courses');
+    const courseLinks = links.filter(link => /^(?:\/school)?\/courses$/.test(link.getAttribute('href') ?? ''));
+    expect(courseLinks).toHaveLength(1);
+    expect(courseLinks[0].textContent?.trim()).toBe('Courses');
+    expect(courseLinks[0].getAttribute('href')).toBe('/school/courses');
+    expect(courseLinks[0].getAttribute('aria-current')).toBe('page');
   });
 
   it('preserves Teacher navigation with Student catalogue pointing to /courses', async () => {

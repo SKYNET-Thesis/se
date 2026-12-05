@@ -84,6 +84,7 @@ describe('CourseBuilder', () => {
               <Route path="/admin/courses" element={<div data-testid="course-management">Course Management</div>} />
               <Route path="/school/courses" element={<div>School courses</div>} />
               <Route path="/admin/courses/:courseId" element={<CourseBuilder />} />
+              <Route path="/school/courses/:courseId" element={<CourseBuilder />} />
             </Routes>
             <LocationProbe />
           </MemoryRouter>
@@ -122,18 +123,27 @@ describe('CourseBuilder', () => {
   });
 
   describe('NEW COURSE mode', () => {
-    it('uses the dashboard school for draft creation and prerequisite choices, then returns to school courses', async () => {
+    const schoolId = '14000000-0000-4000-8000-000000000001';
+    it.each([
+      { entry: '/school/courses/new', organizationId: undefined },
+      { entry: `/school/courses/new?organizationId=${schoolId}`, organizationId: schoolId },
+      { entry: `/admin/courses/new?organizationId=${schoolId}&tab=details`, organizationId: schoolId },
+    ])('creates a school draft from $entry and opens it under school courses', async ({ entry, organizationId }) => {
       roleContext.role = 'school_admin';
-      const schoolId = '14000000-0000-4000-8000-000000000001';
       const created = { ...existing, id: 'school-course', title: 'School Robotics', organizationId: schoolId };
       api.createGlobalCourse.mockResolvedValue(created);
       api.course.mockResolvedValue(created);
-      await render(`/admin/courses/new?organizationId=${schoolId}`);
-      expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', undefined, schoolId);
+      await render(entry);
+      expect(selectedTab()).toBe('Course Details');
+      expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', undefined, organizationId);
       await type(titleInput(), created.title);
       await act(async () => { button('Create Draft')!.click(); });
-      expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', expect.objectContaining({ organizationId: schoolId }));
-      await waitFor(() => expect(location()).toBe(`/admin/courses/school-course?tab=curriculum&organizationId=${schoolId}`));
+      expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', {
+        title: created.title,
+        description: undefined,
+        ...(organizationId ? { organizationId } : {}),
+      });
+      await waitFor(() => expect(location()).toBe('/school/courses/school-course?tab=curriculum'));
       const back = container.querySelector<HTMLAnchorElement>('a[href="/school/courses"]');
       expect(back).not.toBeNull();
     });

@@ -40,14 +40,19 @@ const inputClass =
 
 /**
  * Full-page Course Builder. One workspace for creating and editing a course:
- * `/admin/courses/new` starts an unsaved draft form; `/admin/courses/:id?tab=…` opens an existing course.
+ * The admin and school course routes both use `new` for an unsaved draft and a course ID for a saved course.
  * Creating the draft only changes the route param, so this component (and everything mounted in it) stays alive.
  */
 export function CourseBuilder() {
   const { courseId = 'new' } = useParams<{ courseId: string }>();
   const isNew = courseId === 'new';
   const canPublish = useCanPublishCourses();
-  const coursesHome = useOptionalRole()?.role === 'school_admin' ? '/school/courses' : COURSES_HOME;
+  const role = useOptionalRole();
+  const isSchoolAdmin = role?.role === 'school_admin';
+  const coursesHome = isSchoolAdmin ? '/school/courses' : COURSES_HOME;
+  const schoolOrganizationId = isSchoolAdmin
+    ? role.memberships.find(item => item.roleCode === 'school_admin' && item.status === 'active')?.organizationId
+    : undefined;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedOrganizationId = searchParams.get('organizationId') || undefined;
   const navigate = useNavigate();
@@ -62,17 +67,13 @@ export function CourseBuilder() {
   });
   const course: ApiCourse | undefined = isNew ? undefined : courseQuery.data;
   const refreshCourseLists = () => {
-    const organizationId = course?.organizationId ?? requestedOrganizationId;
+    const organizationId = course?.organizationId ?? requestedOrganizationId ?? schoolOrganizationId;
     return Promise.all([
       qc.invalidateQueries({ queryKey: ['admin', 'courses'] }),
       ...(organizationId ? [qc.invalidateQueries({ queryKey: schoolAdminKeys.courses(organizationId) })] : []),
     ]);
   };
-  const builderPath = (id: string, tab: CourseBuilderTab) => {
-    const query = new URLSearchParams({ tab });
-    if (requestedOrganizationId) query.set('organizationId', requestedOrganizationId);
-    return `${COURSES_HOME}/${id}?${query}`;
-  };
+  const builderPath = (id: string, tab: CourseBuilderTab) => `${coursesHome}/${id}?tab=${tab}`;
   const isArchived = course?.status === 'archived';
   const [lockedCourseId, setLockedCourseId] = useState<string | null>(null);
   const [confirmVersion, setConfirmVersion] = useState(false);
