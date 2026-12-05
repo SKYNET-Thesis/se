@@ -97,6 +97,18 @@ touches Supabase or Production and is not a release gate. To reproduce its resul
 
 The course-versioning migrations (`20261205_y_course_versions`, `20261205_z_course_description_edits`) are part of the release manifest and ship as scope `Y`; a bootstrap applies them automatically.
 
+## Retiring course prerequisites
+
+Database Bootstrap CI applies the staged prerequisite migrations after the migration M checks. To exercise the archive flow and its PostgreSQL tests locally, apply them to the disposable database after `--verify-only`:
+
+```bash
+python3 scripts/apply_staged_migration_to_test_database.py --database-url "$VISTA_DEV_DATABASE_URL" database/staged-migrations/20261206_prerequisite_replacement_assessment.sql
+python3 scripts/apply_staged_migration_to_test_database.py --database-url "$VISTA_DEV_DATABASE_URL" database/staged-migrations/20261207_retire_course_prerequisites.sql
+```
+
+From the course list, confirm Archive. If a published course still references this prerequisite, choose **Create replacement assessment**. Add and publish the quiz questions and activity, publish the assessment course, and open self-enrollment in a classroom with a published quiz delivery at each school offering a dependent course. Then retry the archive. Previous course completion and a passing result on the replacement quiz both satisfy the prerequisite.
+
+The archive dialog also offers **Remove from prerequisites** and **Create replacement course**. Publish a replacement version and activate its offerings at the schools delivering dependent courses, then select **Use latest published replacement**. Removal and replacement require course-authoring permission for all affected draft and published courses and update the prerequisite references in the same transaction as the archive.
 
 ## Maintainers: registering a new release migration
 

@@ -6,6 +6,7 @@ import { Dialog } from '../ui/Dialog';
 import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { Field, inputClasses } from '../ui/Field';
 import { labSessionApi, type ApiLabRobot, type ApiLabSession } from '../../lib/api';
+import { labSessionKey } from '../../queries/schoolAdminQueries';
 
 /** User-facing robot states derived from authoritative server data. Connectivity, reservation, control ownership and safety are separate on the server. */
 const ROBOT_STATUS_LABEL: Record<string, string> = {
@@ -18,7 +19,6 @@ const ROBOT_STATUS_LABEL: Record<string, string> = {
   safety_blocked: 'Safety blocked — waiting for the runtime to confirm the stop',
   unavailable: 'Unavailable (not entitled or out of service)',
 };
-const key = (classroomId: string) => ['lab-session', classroomId] as const;
 const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
 
 function expiry(iso: string | null) {
@@ -39,9 +39,10 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
   const endConfirm = useConfirmAction<{ sessionId: string; robotName: string }>(message);
   const [reason, setReason] = useState('');
   const enabled = Boolean(classroomId && token);
-  const robots = useQuery({ queryKey: [...key(classroomId), 'robots'], queryFn: () => labSessionApi.robots(classroomId, token), enabled, refetchInterval: 15000 });
-  const sessions = useQuery({ queryKey: [...key(classroomId), 'sessions'], queryFn: () => labSessionApi.sessions(classroomId, token), enabled, refetchInterval: 15000 });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key(classroomId) });
+  const key = labSessionKey(classroomId);
+  const robots = useQuery({ queryKey: [...key, 'robots'], queryFn: () => labSessionApi.robots(classroomId, token), enabled, refetchInterval: 15000 });
+  const sessions = useQuery({ queryKey: [...key, 'sessions'], queryFn: () => labSessionApi.sessions(classroomId, token), enabled, refetchInterval: 15000 });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key });
   const run = useMutation({
     mutationFn: (action: () => Promise<unknown>) => action(),
     onSuccess: async () => { setError(null); await refresh(); },
@@ -49,6 +50,11 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
   });
   // Ending a session runs through its confirmation dialog; a failure stays in that dialog (open for a retry).
   const endSession = useMutation({ mutationFn: (sessionId: string) => labSessionApi.end(sessionId, token), onSuccess: async () => { setError(null); await refresh(); } });
+  const forceEnd = useMutation({
+    mutationFn: (target: ApiLabSession) => labSessionApi.forceEnd(target.id, token, reason.trim()),
+    onSuccess: async () => { setForceTarget(null); await refresh(); },
+  });
+  const closeForceEnd = () => { if (!forceEnd.isPending) setForceTarget(null); };
   const open = (sessions.data ?? []).filter((item) => item.state !== 'released');
   const sessionOf = (robot: ApiLabRobot) => open.find((item) => item.id === robot.labSessionId);
 
@@ -94,7 +100,7 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
                   {role === 'instructor' && mine && (session?.state === 'terminating' || session?.state === 'quarantined') ? (
                     <Button variant="secondary" disabled={run.isPending} onClick={() => run.mutate(() => labSessionApi.end(session.id, token))}>Retry release</Button>
                   ) : null}
-                  {role === 'school_admin' && mine && session ? <Button variant="secondary" onClick={() => { setReason(''); setForceTarget(session); }}>Force end…</Button> : null}
+                  {role === 'school_admin' && mine && session ? <Button variant="secondary" onClick={() => { forceEnd.reset(); setReason(''); setForceTarget(session); }}>Force end…</Button> : null}
                 </div>
               </div>
             </li>
@@ -103,22 +109,24 @@ export function LabSessionPanel({ classroomId, token, role }: { classroomId: str
       </ul>
       <Dialog
         open={Boolean(forceTarget)}
-        onClose={() => setForceTarget(null)}
+        onClose={closeForceEnd}
         title="Controlled force end"
         description="This uses the same safe termination as the Instructor's End: new student runs stop immediately, an active run is asked to stop, and the robot is released only after the runtime confirms it. It cannot override a physical safety state."
         footer={(
           <>
-            <Button variant="secondary" onClick={() => setForceTarget(null)}>Cancel</Button>
+            <Button variant="secondary" disabled={forceEnd.isPending} onClick={closeForceEnd}>Cancel</Button>
             <Button
               variant="primary"
-              disabled={reason.trim().length < 5 || run.isPending}
-              onClick={() => { const target = forceTarget; if (target) run.mutate(() => labSessionApi.forceEnd(target.id, token, reason.trim()), { onSuccess: () => setForceTarget(null) }); }}
+              disabled={reason.trim().length < 5}
+              loading={forceEnd.isPending}
+              onClick={() => { if (forceTarget) forceEnd.mutate(forceTarget); }}
             >Force end session</Button>
           </>
         )}
       >
+        {forceEnd.isError ? <p role="alert" className="mb-3 text-sm text-danger">{message(forceEnd.error)}</p> : null}
         <Field label="Reason (recorded in the audit trail)">
-          {(props) => <textarea {...props} className={inputClasses} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />}
+          {(props) => <textarea {...props} className={inputClasses} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} disabled={forceEnd.isPending} />}
         </Field>
       </Dialog>
       <ConfirmDialog open={endConfirm.isOpen} tone="danger" confirmLabel="End Lab Session" loading={endConfirm.pending} error={endConfirm.error}

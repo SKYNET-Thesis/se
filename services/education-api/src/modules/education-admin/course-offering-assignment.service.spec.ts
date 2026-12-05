@@ -48,8 +48,10 @@ describe('EducationAdminService course offering assignment', () => {
     expect(createOffering).not.toHaveBeenCalled();
   });
 
-  it('creates an active organization offering from a published global course or the school\'s own published course', async () => {
-    queryRaw.mockResolvedValue([{ id: 'course-1', status: 'published', title: 'Robotics', organization_id: null, curriculum_locked: true }]);
+  it('creates a draft organization offering from a published global course', async () => {
+    queryRaw.mockResolvedValueOnce([{ id: 'course-1', status: 'published', organization_id: null, curriculum_locked: true }])
+      .mockResolvedValueOnce([{ id: 'course-1', title: 'Robotics' }])
+      .mockResolvedValueOnce([{ id: 'lesson-1', publishedActivities: 1, legacyCourse: false }]);
     createOffering.mockResolvedValue({ id: 'offering-1', course_id: 'course-1', status: 'draft' });
     await expect((service as unknown as { createCourseOffering: Function }).createCourseOffering(admin, 'school-1', { courseId: 'course-1', code: 'R-101' }))
       .resolves.toMatchObject({ status: 'draft' });

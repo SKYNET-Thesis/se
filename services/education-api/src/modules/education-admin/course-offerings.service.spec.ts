@@ -58,15 +58,18 @@ describe("Course offerings", () => {
 
   describe("creation", () => {
     const dto = { courseId: "course-1", code: " FALL-1 ", title: " Fall class ", academicTerm: "Fall", academicYear: 2026 };
-    const version = { id: "course-1", title: "SO-101", status: "published", organization_id: null, curriculum_locked: true };
+    const version = { id: "course-1", status: "published", organization_id: null, curriculum_locked: true };
+    const mockOfferableCourse = () => queryRaw.mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([{ id: version.id, title: "SO-101" }])
+      .mockResolvedValueOnce([{ id: "lesson-1", publishedActivities: 1, legacyCourse: false }]);
     it("creates a DRAFT offering of a published course for the caller's school, trimming input and never copying content", async () => {
-      queryRaw.mockResolvedValue([version]); createOffering.mockResolvedValue({ id: "o1" });
+      mockOfferableCourse(); createOffering.mockResolvedValue({ id: "o1" });
       await service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto);
       expect(createOffering).toHaveBeenCalledWith({ data: expect.objectContaining({ organization_id: "school-a", course_id: "course-1", code: "FALL-1", title: "Fall class", status: "draft" }) });
       expect(Object.keys(createOffering.mock.calls[0][0].data)).not.toEqual(expect.arrayContaining(["lessons", "sections", "content"]));   // a reference to the course, not a copy
     });
     it("supports several offerings of one course: a second code for the same course and school is accepted", async () => {
-      queryRaw.mockResolvedValue([version]); createOffering.mockResolvedValue({ id: "o2" });
+      mockOfferableCourse(); mockOfferableCourse(); createOffering.mockResolvedValue({ id: "o2" });
       const caller = admin("school-a", ["education.classroom.manage"]);
       await service.createCourseOffering(caller, "school-a", { ...dto, code: "FALL-1" });
       await service.createCourseOffering(caller, "school-a", { ...dto, code: "SPRING-1" });
@@ -83,7 +86,7 @@ describe("Course offerings", () => {
       expect(queryRaw).not.toHaveBeenCalled(); expect(createOffering).not.toHaveBeenCalled();
     });
     it("reports a duplicate code in the same school as a conflict", async () => {
-      queryRaw.mockResolvedValue([version]); createOffering.mockRejectedValue({ code: "P2002" });
+      mockOfferableCourse(); createOffering.mockRejectedValue({ code: "P2002" });
       await expect(service.createCourseOffering(admin("school-a", ["education.classroom.manage"]), "school-a", dto)).rejects.toBeInstanceOf(ConflictException);
     });
     it("rejects stale course selections after a new release", async () => {

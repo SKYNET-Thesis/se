@@ -25,7 +25,7 @@ export class UpdateClassroomDto {
   @IsInt()
   @Min(1)
   @Max(10000)
-  capacity?: number;
+  capacity?: number | null;
 
   /** School opt-in: students of this school may enroll themselves (subject to capacity, prerequisites and an active, published offering). */
   @IsOptional()

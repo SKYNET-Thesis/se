@@ -23,7 +23,8 @@ import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
-import { assertCourseVersionWritable } from "../learning/course-lifecycle";
+import { prerequisiteAssessmentMissingForSchool } from "../learning/course-prerequisites";
+import { assertCourseVersionWritable, courseContentProblem } from "../learning/course-lifecycle";
 
 @Injectable()
 export class EducationAdminService {
@@ -166,11 +167,11 @@ export class EducationAdminService {
 
   async courses(user: AuthenticatedUser, organizationId: string) {
     await this.assertOrganizationCourseAuthor(user, organizationId);
-    return this.prisma.learning_courses.findMany({
-      where: { organization_id: organizationId },
-      select: { id: true, title: true, description: true, status: true, created_at: true, updated_at: true },
-      orderBy: { updated_at: "desc" },
-    });
+    return this.prisma.$queryRaw`
+      SELECT c.id,c.title,c.description,c.status,c.version_number,c.created_at,c.updated_at
+      FROM public.learning_courses c
+      WHERE c.organization_id = ${organizationId}::uuid AND ${noNewerCourseRelease}
+      ORDER BY c.updated_at DESC, c.id`;
   }
 
   async createCourseOffering(user: AuthenticatedUser, organizationId: string, dto: {
@@ -193,11 +194,19 @@ export class EducationAdminService {
         if (!version || version.status !== 'published' || (version.organization_id !== null && version.organization_id !== organizationId)) {
           throw new NotFoundException('Published course was not found.');
         }
+        if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+          throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+        }
         const [course] = await tx.$queryRaw<Array<{ id: string; title: string }>>`
           SELECT c.id, c.title FROM public.learning_courses c WHERE c.id=${version.id}::uuid AND ${noNewerCourseRelease}`;
         if (!course) throw new ConflictException({
           code: 'COURSE_VERSION_SUPERSEDED',
           message: 'A newer course version has been released. Choose the latest release.',
+        });
+        const contentProblem = await courseContentProblem(tx, course.id);
+        if (contentProblem) throw new ConflictException({
+          code: 'COURSE_CONTENT_INCOMPLETE',
+          message: `An offering cannot be created for this course yet. ${contentProblem}`,
         });
         if (!version.curriculum_locked) {
           await tx.learning_courses.update({ where: { id: course.id }, data: { curriculum_locked: true } });
@@ -275,6 +284,9 @@ export class EducationAdminService {
       // refusal leaves the offering and every enrollment untouched.
       assertOfferingNotEnded(offering.end_at, "Change its end date before activating it.");
       await this.assertCourseDeliverable(tx, offering.course_id, "activate the offering");
+      if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+        throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+      }
       const activated = await tx.learning_course_offerings.update({
         where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },

@@ -22,10 +22,33 @@ describeDb('course offerings (PostgreSQL)', () => {
     return organization;
   };
 
+  const publishedCourse = async (title: string, organizationId?: string) => {
+    const course = await db.learning_courses.create({ data: { title, status: 'published', organization_id: organizationId } });
+    const lesson = await db.learning_lessons.create({ data: { course_id: course.id, title: 'Lesson', ordinal: 1 } });
+    const section = await db.learning_sections.create({ data: { lesson_id: lesson.id, title: 'Section', ordinal: 1, status: 'published' } });
+    await db.learning_activities.create({ data: {
+      section_id: section.id, title: 'Reading', ordinal: 1, type: 'reading', status: 'published',
+      content_ref: { kind: 'lesson_content', key: 'summary' },
+      content: { version: 1, blocks: [{ type: 'paragraph', text: 'Course reading.' }] },
+    } });
+    return course;
+  };
+
+  it.each([false, true])('rejects an incomplete published course before locking it (has lesson: %s)', async (hasLesson) => {
+    const a = await school(randomUUID());
+    const course = await db.learning_courses.create({ data: { title: 'Incomplete', status: 'published' } });
+    if (hasLesson) await db.learning_lessons.create({ data: { course_id: course.id, title: 'Empty lesson', ordinal: 1 } });
+
+    await expect(service.createCourseOffering(manager(a.id), a.id, { courseId: course.id, code: 'INCOMPLETE' }))
+      .rejects.toMatchObject({ response: { code: 'COURSE_CONTENT_INCOMPLETE' } });
+    expect(await db.learning_course_offerings.count({ where: { course_id: course.id } })).toBe(0);
+    expect(await db.learning_courses.findUniqueOrThrow({ where: { id: course.id } })).toMatchObject({ curriculum_locked: false });
+  });
+
   it('lets two schools and one school (twice) each hold offerings of the same global course, without copying content', async () => {
     const s = randomUUID().slice(0, 8);
     const [a, b] = [await school(`a${s}`), await school(`b${s}`)];
-    const course = await db.learning_courses.create({ data: { title: `Global ${s}`, status: 'published' } });
+    const course = await publishedCourse(`Global ${s}`);
     const lessonsBefore = await db.learning_lessons.count({ where: { course_id: course.id } });
     const a1 = await service.createCourseOffering(manager(a.id), a.id, { courseId: course.id, code: 'FALL', title: 'Fall', academicTerm: 'Fall', academicYear: 2026, startAt: '2026-09-01T00:00:00.000Z', endAt: '2026-12-20T00:00:00.000Z', enrollmentOpenAt: '2026-08-01T00:00:00.000Z', enrollmentCloseAt: '2026-08-25T00:00:00.000Z', maxStudents: 37 });
     const a2 = await service.createCourseOffering(manager(a.id), a.id, { courseId: course.id, code: 'SPRING' });
@@ -46,7 +69,7 @@ describeDb('course offerings (PostgreSQL)', () => {
 
   it('counts classrooms per offering, and keeps classroom behaviour untouched', async () => {
     const s = randomUUID().slice(0, 8); const a = await school(`c${s}`);
-    const course = await db.learning_courses.create({ data: { title: `Counted ${s}`, status: 'published' } });
+    const course = await publishedCourse(`Counted ${s}`);
     const offering = await service.createCourseOffering(manager(a.id), a.id, { courseId: course.id, code: 'C1' }) as { id: string };
     await createClassroom(db, a.id, offering.id, `c1-${s}`); await createClassroom(db, a.id, offering.id, `c2-${s}`);
     const [listed] = await queries.offerings(manager(a.id), a.id) as Array<{ classrooms: number }>;
@@ -55,10 +78,10 @@ describeDb('course offerings (PostgreSQL)', () => {
 
   it('rejects a duplicate code in the same school, an unpublished course and another school\'s course; refuses outsiders', async () => {
     const s = randomUUID().slice(0, 8); const [a, b] = [await school(`d${s}`), await school(`e${s}`)];
-    const published = await db.learning_courses.create({ data: { title: `P ${s}`, status: 'published' } });
+    const published = await publishedCourse(`P ${s}`);
     const draft = await db.learning_courses.create({ data: { title: `D ${s}`, status: 'draft' } });
     const ownedByB = await db.learning_courses.create({ data: { title: `B ${s}`, status: 'published', organization_id: b.id } });
-    const ownedByA = await db.learning_courses.create({ data: { title: `A ${s}`, status: 'published', organization_id: a.id } });
+    const ownedByA = await publishedCourse(`A ${s}`, a.id);
     await service.createCourseOffering(manager(a.id), a.id, { courseId: published.id, code: 'DUP' });
     await expect(service.createCourseOffering(manager(a.id), a.id, { courseId: published.id, code: 'DUP' })).rejects.toBeInstanceOf(ConflictException);
     await expect(service.createCourseOffering(manager(a.id), a.id, { courseId: draft.id, code: 'X' })).rejects.toBeInstanceOf(NotFoundException);
@@ -70,7 +93,7 @@ describeDb('course offerings (PostgreSQL)', () => {
 
   it('stores offering metadata and refuses an inverted schedule on create and update (merged with the stored dates)', async () => {
     const s = randomUUID().slice(0, 8); const a = await school(`m${s}`);
-    const course = await db.learning_courses.create({ data: { title: `M ${s}`, status: 'published' } });
+    const course = await publishedCourse(`M ${s}`);
     const base = { courseId: course.id };
     await expect(service.createCourseOffering(manager(a.id), a.id, { ...base, code: 'BAD1', startAt: '2026-09-01T00:00:00Z', endAt: '2026-08-01T00:00:00Z' })).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.createCourseOffering(manager(a.id), a.id, { ...base, code: 'BAD2', enrollmentOpenAt: '2026-09-02T00:00:00Z', enrollmentCloseAt: '2026-09-01T00:00:00Z' })).rejects.toBeInstanceOf(BadRequestException);

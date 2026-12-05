@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classroomStudentImportInvalidations, eligibleRobotsEnabled, importInvalidations, memberInvalidations, robotInvalidations, schoolAdminEnabledQueries, schoolAdminKeys } from './schoolAdminQueries';
+import { classroomStudentImportInvalidations, eligibleRobotsEnabled, importInvalidations, labSessionKey, memberInvalidations, robotInvalidations, schoolAdminEnabledQueries, schoolAdminKeys } from './schoolAdminQueries';
 
 describe('School Admin query scoping', () => {
   it('scopes People keys by organization and filters', () => {
@@ -32,7 +32,7 @@ describe('School Admin query scoping', () => {
 
   it('does not invalidate People or offerings after Robot allocation', () => {
     const keys = robotInvalidations('org-a', 'class-a');
-    expect(keys).toEqual([schoolAdminKeys.classrooms('org-a'), schoolAdminKeys.robotResource('org-a', 'class-a')]);
+    expect(keys).toEqual([schoolAdminKeys.classrooms('org-a'), labSessionKey('class-a')]);
     expect(keys).not.toContainEqual(schoolAdminKeys.peopleRoot('org-a'));
     expect(keys).not.toContainEqual(schoolAdminKeys.offerings('org-a'));
   });

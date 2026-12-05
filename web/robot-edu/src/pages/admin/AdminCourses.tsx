@@ -17,6 +17,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { catalogApi, type ApiCourse } from '../../lib/api';
+import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
@@ -35,6 +36,7 @@ export function AdminCourses() {
   const qc = useQueryClient();
 
   const [selected, setSelected] = useState<ApiCourse | null>(null);
+  const [courseToArchive, setCourseToArchive] = useState<ApiCourse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -69,17 +71,6 @@ export function AdminCourses() {
       setSelected(updated);
       setError(null);
       setNotice(publishNotice(updated));
-    },
-    onError: (e) => setError(message(e)),
-  });
-
-  const archive = useMutation({
-    mutationFn: (id: string) => catalogApi.archiveGlobalCourse(id, token),
-    onSuccess: async (updated) => {
-      await refresh();
-      setSelected(updated);
-      setError(null);
-      setNotice('Course archived successfully.');
     },
     onError: (e) => setError(message(e)),
   });
@@ -382,9 +373,8 @@ export function AdminCourses() {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => archive.mutate(course.id)}
+                            onClick={() => setCourseToArchive(course)}
                             disabled={course.status === 'archived'}
-                            loading={archive.isPending && selected?.id === course.id}
                           >
                             Archive
                           </Button>
@@ -398,6 +388,19 @@ export function AdminCourses() {
           </div>
         </div>
       )}
+
+      <ArchiveCourseDialog
+        course={courseToArchive}
+        token={token}
+        onClose={() => setCourseToArchive(null)}
+        onArchived={async (updated) => {
+          await refresh();
+          setSelected(updated);
+          setError(null);
+          setNotice('Course archived successfully.');
+        }}
+        onOpenAuthoring={(id) => { void refresh(); openBuilder(id); }}
+      />
 
       {selected && (
         <MediaAssetLibraryModal

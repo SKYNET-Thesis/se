@@ -15,9 +15,11 @@ vi.mock('../../components/authoring/QuizAuthoringPanel', () => ({ QuizAuthoringP
 
 const api = vi.hoisted(() => ({
   course: vi.fn(),
+  coursePrerequisiteOptions: vi.fn(),
   createGlobalCourse: vi.fn(),
   updateGlobalCourse: vi.fn(),
   archiveGlobalCourse: vi.fn(),
+  courseArchiveOptions: vi.fn(),
   publishGlobalCourse: vi.fn(),
   createCourseVersion: vi.fn(),
   lessons: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>();
   return {
     ...actual,
-    catalogApi: { ...actual.catalogApi, course: api.course, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
+    catalogApi: { ...actual.catalogApi, course: api.course, coursePrerequisiteOptions: api.coursePrerequisiteOptions, createGlobalCourse: api.createGlobalCourse, updateGlobalCourse: api.updateGlobalCourse, archiveGlobalCourse: api.archiveGlobalCourse, courseArchiveOptions: api.courseArchiveOptions, publishGlobalCourse: api.publishGlobalCourse, createCourseVersion: api.createCourseVersion, lessons: api.lessons },
     curriculumApi: { ...actual.curriculumApi, sections: api.sections },
     learningMediaApi: { ...actual.learningMediaApi, list: api.mediaList },
   };
@@ -38,7 +40,8 @@ vi.mock('../../lib/api', async (importOriginal) => {
 vi.mock('../../contexts/SupabaseSessionContext', () => ({
   useSupabaseSession: () => ({ session: { access_token: 'admin-token', user: { email: 'admin@vista.io' } } }),
 }));
-vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ role: 'admin', loading: false, error: null }), useOptionalRole: () => ({ role: 'admin', loading: false, error: null, memberships: [] }) }));
+const roleContext = vi.hoisted(() => ({ role: 'admin', loading: false, error: null, memberships: [] }));
+vi.mock('../../contexts/RoleContext', () => ({ useRole: () => roleContext, useOptionalRole: () => roleContext }));
 
 const existing = { id: 'course-1', title: 'Dual-Arm Robotics Manipulation', description: 'Learn bimanual control.', status: 'draft' };
 const lessons = [{ id: 'l1', title: 'Introduction', ordinal: 1 }];
@@ -57,8 +60,11 @@ describe('CourseBuilder', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    roleContext.role = 'admin';
     Object.values(api).forEach((mock) => mock.mockReset());
     api.course.mockResolvedValue(existing);
+    api.coursePrerequisiteOptions.mockResolvedValue([]);
+    api.courseArchiveOptions.mockResolvedValue({ hasReferences: false });
     api.lessons.mockResolvedValue(lessons);
     api.sections.mockResolvedValue(sections);
     api.mediaList.mockResolvedValue([]);
@@ -76,6 +82,7 @@ describe('CourseBuilder', () => {
           <MemoryRouter initialEntries={[entry]}>
             <Routes>
               <Route path="/admin/courses" element={<div data-testid="course-management">Course Management</div>} />
+              <Route path="/school/courses" element={<div>School courses</div>} />
               <Route path="/admin/courses/:courseId" element={<CourseBuilder />} />
             </Routes>
             <LocationProbe />
@@ -100,7 +107,65 @@ describe('CourseBuilder', () => {
   const selectedTab = () => container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
   const panel = (label: string) => container.querySelector(`[role="tabpanel"][aria-label="${label}"]`) as HTMLElement | null;
 
+  it('uses the options for this course and lets the author replace an unavailable prerequisite', async () => {
+    api.course.mockResolvedValue({ ...existing, prerequisiteCourseIds: ['retired'] });
+    api.coursePrerequisiteOptions.mockResolvedValue([{ id: 'eligible', title: 'Robotics Basics', version_number: 2 }]);
+    api.updateGlobalCourse.mockResolvedValue({ ...existing, prerequisiteCourseIds: ['eligible'] });
+    await render('/admin/courses/course-1?tab=details');
+    await waitFor(() => expect(button('Remove unavailable prerequisites (1)')).toBeDefined());
+    expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', 'course-1', undefined);
+    await act(async () => { button('Remove unavailable prerequisites (1)')!.click(); });
+    const option = [...container.querySelectorAll('label')].find((label) => label.textContent === 'Robotics Basics (v2)');
+    await act(async () => { option!.querySelector('input')!.click(); });
+    await act(async () => { button('Save Changes')!.click(); });
+    expect(api.updateGlobalCourse).toHaveBeenCalledWith('course-1', 'admin-token', expect.objectContaining({ prerequisiteCourseIds: ['eligible'] }));
+  });
+
   describe('NEW COURSE mode', () => {
+    it('uses the dashboard school for draft creation and prerequisite choices, then returns to school courses', async () => {
+      roleContext.role = 'school_admin';
+      const schoolId = '14000000-0000-4000-8000-000000000001';
+      const created = { ...existing, id: 'school-course', title: 'School Robotics', organizationId: schoolId };
+      api.createGlobalCourse.mockResolvedValue(created);
+      api.course.mockResolvedValue(created);
+      await render(`/admin/courses/new?organizationId=${schoolId}`);
+      expect(api.coursePrerequisiteOptions).toHaveBeenCalledWith('admin-token', undefined, schoolId);
+      await type(titleInput(), created.title);
+      await act(async () => { button('Create Draft')!.click(); });
+      expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', expect.objectContaining({ organizationId: schoolId }));
+      await waitFor(() => expect(location()).toBe(`/admin/courses/school-course?tab=curriculum&organizationId=${schoolId}`));
+      const back = container.querySelector<HTMLAnchorElement>('a[href="/school/courses"]');
+      expect(back).not.toBeNull();
+    });
+
+    it('searches prerequisite titles and versions without clearing selected courses', async () => {
+      api.coursePrerequisiteOptions.mockResolvedValue([
+        { id: 'robotics', title: 'Robotics Basics', version_number: 2 },
+        { id: 'circuits', title: 'Circuits', version_number: 1 },
+      ]);
+      api.createGlobalCourse.mockResolvedValue({ ...existing, id: 'new-id' });
+      await render('/admin/courses/new');
+      const search = () => container.querySelector<HTMLInputElement>('[aria-label="Search prerequisite courses"]');
+      const prerequisite = (label: string) => [...container.querySelectorAll('label')]
+        .find((item) => item.textContent === label)?.querySelector<HTMLInputElement>('input');
+      await waitFor(() => expect(search()).not.toBeNull());
+
+      await type(search()!, '  ROBOTICS Version 2  ');
+      expect(prerequisite('Circuits (v1)')).toBeUndefined();
+      await act(async () => { prerequisite('Robotics Basics (v2)')!.click(); });
+      await type(search()!, 'no matching course');
+      expect(container.textContent).toContain('No prerequisite courses match your search.');
+      await type(search()!, 'v1');
+      expect(prerequisite('Circuits (v1)')).toBeDefined();
+      expect(prerequisite('Robotics Basics (v2)')).toBeUndefined();
+
+      await type(titleInput(), 'Robotics Applications');
+      await act(async () => { button('Create Draft')!.click(); });
+      await waitFor(() => expect(api.createGlobalCourse).toHaveBeenCalledWith('admin-token', expect.objectContaining({
+        prerequisiteCourseIds: ['robotics'],
+      })));
+    });
+
     it('renders the full-page workspace on Course Details, with no modal and the header controls', async () => {
       await render('/admin/courses/new');
       expect(builder()).not.toBeNull();
@@ -335,6 +400,7 @@ describe('CourseBuilder', () => {
       await waitFor(() => expect(button('Archive course', panel('Settings')!)).toBeDefined());
       await act(async () => { button('Archive course', panel('Settings')!)!.click(); });
       expect(api.archiveGlobalCourse).not.toHaveBeenCalled();
+      await waitFor(() => expect(button('Archive course', document.querySelector('[role="dialog"]') as HTMLElement)?.disabled).toBe(false));
       await act(async () => { button('Archive course', document.querySelector('[role="dialog"]') as HTMLElement)!.click(); });
       await waitFor(() => expect(api.archiveGlobalCourse).toHaveBeenCalledWith('course-1', 'admin-token'));
     });

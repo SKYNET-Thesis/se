@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
 import { CourseDiscoveryService } from './course-discovery.service';
+import { unmetCoursePrerequisitesSql } from './course-prerequisites';
 import { createClassroom, createDb, createWorld, describeDb, type Db, type World } from './db-test-support';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
+import { LearningScopeService } from './learning-scope.service';
+import { LearningService } from './learning.service';
 
 /**
  * Offering rules on student SELF-enrollment, against real PostgreSQL: the enrollment window, the student cap across every classroom of the
@@ -29,6 +33,64 @@ describeDb('Offering enrollment window and student cap (PostgreSQL)', () => {
   const enrolled = (courseId: string) => db.learning_enrollments.count({ where: { course_id: courseId, status: 'active' } });
   const refused = async (promise: Promise<unknown>) => { const error = await promise.then(() => null, (e: unknown) => e); expect(error).toBeInstanceOf(ConflictException); return (error as ConflictException).getResponse() as { code: string; message: string; reasonCodes: string[] }; };
   const hours = (h: number) => new Date(Date.now() + h * 3_600_000);
+
+  it('shows the newest version open for self-enrollment at the school and rejects a stale classroom link', async () => {
+    const world = await createWorld(db);
+    const revised = await db.learning_courses.create({ data: {
+      title: world.course.title, status: 'published', version_root_id: world.course.id, version_number: 2,
+    } });
+    const revisedOffering = await db.learning_course_offerings.create({ data: {
+      organization_id: world.org.id, course_id: revised.id, code: 'NEW-VERSION', status: 'active', enrollment_open_at: hours(2),
+    } });
+    const revisedRoom = await createClassroom(db, world.org.id, revisedOffering.id, 'NEW-VERSION');
+    await open(world.room.id);
+    await open(revisedRoom.id);
+    const learner = asUser(await student(world));
+    const courseIds = async () => (await service.catalog(learner, {})).items.map((item) => item.courseId);
+
+    expect(await courseIds()).toContain(world.course.id);
+    await db.learning_course_offerings.update({ where: { id: revisedOffering.id }, data: { enrollment_open_at: hours(-2) } });
+    expect(await courseIds()).toEqual([revised.id]);
+    await expect(service.enroll(learner, world.room.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.enroll(learner, revisedRoom.id)).resolves.toMatchObject({ courseId: revised.id });
+  });
+
+  it('requires a reachable prerequisite and counts its newer version even after the learner leaves its classroom', async () => {
+    const target = await createWorld(db);
+    const original = await db.learning_courses.create({ data: { title: 'Alpha', status: 'published' } });
+    const revised = await db.learning_courses.create({ data: {
+      title: 'Alpha', status: 'published', version_root_id: original.id, version_number: 2,
+    } });
+    await db.learning_lessons.create({ data: { course_id: original.id, ordinal: 1, title: 'Original lesson' } });
+    const lesson = await db.learning_lessons.create({ data: { course_id: revised.id, ordinal: 1, title: 'Revised lesson' } });
+    const prerequisiteOffering = await db.learning_course_offerings.create({ data: {
+      organization_id: target.org.id, course_id: revised.id, code: 'ALPHA-V2', status: 'active',
+    } });
+    const prerequisiteRoom = await createClassroom(db, target.org.id, prerequisiteOffering.id, 'ALPHA-V2');
+    await open(prerequisiteRoom.id);
+    await open(target.room.id);
+    await db.learning_courses.update({ where: { id: target.course.id }, data: { prerequisite_course_ids: [original.id] } });
+    const learner = asUser(await student(target));
+    const targetOption = async () => (await service.catalog(learner, {})).items.find((item) => item.classroomId === target.room.id);
+
+    expect(await targetOption()).toMatchObject({ eligible: false, reasonCodes: ['PREREQUISITE_NOT_MET'] });
+    await expect(service.enroll(learner, target.room.id)).rejects.toMatchObject({ response: { reasonCodes: ['PREREQUISITE_NOT_MET'] } });
+
+    await service.enroll(learner, prerequisiteRoom.id);
+    await db.learning_lesson_progress.update({
+      where: { learner_user_id_lesson_id: { learner_user_id: learner.vistaUserId, lesson_id: lesson.id } },
+      data: { status: 'completed', progress_percent: 100 },
+    });
+    await enrollments.revokeClassroomEnrollment(prerequisiteRoom.id, learner.vistaUserId);
+
+    expect(await targetOption()).toMatchObject({ eligible: true, prerequisites: [{ id: original.id, completed: true }] });
+    await expect(service.enroll(learner, target.room.id)).resolves.toMatchObject({ status: 'enrolled' });
+    const learning = new LearningService(db as never, new LearningScopeService(db as never));
+    const path = await learning.learningPath(learner);
+    expect(path.courses).toEqual([expect.objectContaining({ id: target.course.id, state: 'available', unmetPrerequisites: [] })]);
+    const unmet = unmetCoursePrerequisitesSql(Prisma.sql`${target.course.id}::uuid`, learner.vistaUserId, { mode: 'all' });
+    expect(await db.$queryRaw(Prisma.sql`SELECT ${unmet} AS prerequisites`)).toEqual([{ prerequisites: [] }]);
+  });
 
   it('refuses before the window opens and after it closes, with a code and a readable message, and creates nothing', async () => {
     const world = await createWorld(db); await open(world.room.id); const learner = await student(world);

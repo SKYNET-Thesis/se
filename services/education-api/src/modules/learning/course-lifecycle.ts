@@ -81,13 +81,13 @@ export async function assertCurriculumMutable(db: LifecycleDb, courseId: string,
   throw courseVersionRequired(action);
 }
 
-export interface PublishLessonRow {
+interface PublishLessonRow {
   id: string;
   publishedActivities: number;
   legacyCourse: boolean;
 }
 
-export async function curriculumDeliverability(db: LifecycleDb, courseId: string): Promise<PublishLessonRow[]> {
+async function curriculumDeliverability(db: LifecycleDb, courseId: string): Promise<PublishLessonRow[]> {
   return db.$queryRaw<PublishLessonRow[]>`
     SELECT l.id,
       (SELECT COUNT(*)::int
@@ -120,6 +120,14 @@ export async function courseReadiness(db: LifecycleDb, courseId: string): Promis
   const lessons = await curriculumDeliverability(db, courseId);
   const notReady = undeliverableLessons(lessons).length;
   return { ready: lessons.length > 0 && notReady === 0, modules: lessons.length, notReadyModules: notReady };
+}
+
+export async function courseContentProblem(db: LifecycleDb, courseId: string): Promise<string | null> {
+  const { modules, notReadyModules } = await courseReadiness(db, courseId);
+  if (!modules) return 'A course needs at least one lesson.';
+  return notReadyModules > 0
+    ? `Every lesson needs at least one published section with a published activity (${notReadyModules} lesson(s) are not deliverable).`
+    : null;
 }
 
 /**

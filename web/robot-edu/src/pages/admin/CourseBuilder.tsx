@@ -1,4 +1,5 @@
 import { CourseOfferingsPanel } from '../../components/authoring/CourseOfferingsPanel';
+import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
 import { CourseAcademicFields, sameAcademic, type AcademicValue } from '../../components/academic/CourseAcademicFields';
 import { isAcademicLevel } from '../../components/academic/LevelBadge';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -12,8 +13,10 @@ import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { NavDrawer } from '../../components/layout/NavDrawer';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
+import { useOptionalRole } from '../../contexts/RoleContext';
 import { ApiError, catalogApi, type ApiCourse } from '../../lib/api';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
+import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
 import { CanonicalCurriculumEditor, type CurriculumEditorActions } from './CanonicalCurriculumEditor';
 
 export type CourseBuilderTab = 'details' | 'curriculum' | 'media' | 'settings';
@@ -44,7 +47,9 @@ export function CourseBuilder() {
   const { courseId = 'new' } = useParams<{ courseId: string }>();
   const isNew = courseId === 'new';
   const canPublish = useCanPublishCourses();
+  const coursesHome = useOptionalRole()?.role === 'school_admin' ? '/school/courses' : COURSES_HOME;
   const [searchParams, setSearchParams] = useSearchParams();
+  const requestedOrganizationId = searchParams.get('organizationId') || undefined;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { session } = useSupabaseSession();
@@ -56,6 +61,18 @@ export function CourseBuilder() {
     enabled: !isNew && Boolean(token),
   });
   const course: ApiCourse | undefined = isNew ? undefined : courseQuery.data;
+  const refreshCourseLists = () => {
+    const organizationId = course?.organizationId ?? requestedOrganizationId;
+    return Promise.all([
+      qc.invalidateQueries({ queryKey: ['admin', 'courses'] }),
+      ...(organizationId ? [qc.invalidateQueries({ queryKey: schoolAdminKeys.courses(organizationId) })] : []),
+    ]);
+  };
+  const builderPath = (id: string, tab: CourseBuilderTab) => {
+    const query = new URLSearchParams({ tab });
+    if (requestedOrganizationId) query.set('organizationId', requestedOrganizationId);
+    return `${COURSES_HOME}/${id}?${query}`;
+  };
   const isArchived = course?.status === 'archived';
   const [lockedCourseId, setLockedCourseId] = useState<string | null>(null);
   const [confirmVersion, setConfirmVersion] = useState(false);
@@ -116,7 +133,11 @@ export function CourseBuilder() {
     (next: CourseBuilderTab) => {
       if (isNew && next !== 'details') return;
       setBanner(null);
-      setSearchParams({ tab: next }, { replace: true });
+      setSearchParams((current) => {
+        const params = new URLSearchParams(current);
+        params.set('tab', next);
+        return params;
+      }, { replace: true });
     },
     [isNew, setSearchParams],
   );
@@ -157,13 +178,13 @@ export function CourseBuilder() {
   // ---- Mutations ----
   const creatingRef = useRef(false);
   const create = useMutation({
-    mutationFn: (body: { title: string; description?: string; level?: string; tags?: string[]; prerequisiteCourseIds?: string[] }) => catalogApi.createGlobalCourse(token, body),
+    mutationFn: (body: Parameters<typeof catalogApi.createGlobalCourse>[1]) => catalogApi.createGlobalCourse(token, body),
     onSuccess: async (created) => {
       qc.setQueryData(courseDetailKey(created.id), created);
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+      await refreshCourseLists();
       setBanner({ tone: 'ok', text: 'Draft created. Add modules, lessons and activities in the Curriculum.' });
       // Same route element, new param: the workspace stays mounted and its state is kept.
-      navigate(`${COURSES_HOME}/${created.id}?tab=curriculum`, { replace: true });
+      navigate(builderPath(created.id, 'curriculum'), { replace: true });
     },
     onError: (e) => {
       creatingRef.current = false;
@@ -177,7 +198,7 @@ export function CourseBuilder() {
       setTitle(updated.title);
       setDescription(updated.description ?? '');
       setAcademic(academicOf(updated));
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+      await refreshCourseLists();
       setBanner({ tone: 'ok', text: 'Course details saved.' });
     },
     onError: (e) => {
@@ -185,23 +206,14 @@ export function CourseBuilder() {
       setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') });
     },
   });
-  const archive = useMutation({
-    mutationFn: () => catalogApi.archiveGlobalCourse(courseId, token),
-    onSuccess: async (updated) => {
-      qc.setQueryData(courseDetailKey(updated.id), updated);
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
-      setBanner({ tone: 'ok', text: 'Course archived.' });
-    },
-    onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not archive the course.') }),
-  });
   const newVersion = useMutation({
     mutationFn: (_tab: CourseBuilderTab) => catalogApi.createCourseVersion(courseId, token),
     onSuccess: async (draft, editingTab) => {
       setBanner(null);
       setCurriculumDirty(false);
       setSubmitted(false);
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
-      navigate(`${COURSES_HOME}/${draft.id}?tab=${editingTab === 'settings' ? 'curriculum' : editingTab}`);
+      await refreshCourseLists();
+      navigate(builderPath(draft.id, editingTab === 'settings' ? 'curriculum' : editingTab));
     },
     onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not create a course version.') }),
   });
@@ -210,7 +222,7 @@ export function CourseBuilder() {
     mutationFn: () => catalogApi.unpublishCourse(courseId, token),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: courseDetailKey(courseId) });
-      await qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+      await refreshCourseLists();
       setBanner({ tone: 'ok', text: 'Course returned to draft.' });
     },
     onError: (e) => setBanner({ tone: 'error', text: errorText(e, 'Could not unpublish the course.') }),
@@ -226,7 +238,13 @@ export function CourseBuilder() {
     if (isNew) {
       if (creatingRef.current || create.isPending) return; // create the draft exactly once
       creatingRef.current = true;
-      create.mutate({ title: title.trim(), description: description.trim() || undefined, ...(academic.level ? { level: academic.level } : {}), ...(academic.tags.length ? { tags: academic.tags } : {}), ...(academic.prerequisiteCourseIds.length ? { prerequisiteCourseIds: academic.prerequisiteCourseIds } : {}) });
+      create.mutate({
+        title: title.trim(), description: description.trim() || undefined,
+        ...(requestedOrganizationId ? { organizationId: requestedOrganizationId } : {}),
+        ...(academic.level ? { level: academic.level } : {}),
+        ...(academic.tags.length ? { tags: academic.tags } : {}),
+        ...(academic.prerequisiteCourseIds.length ? { prerequisiteCourseIds: academic.prerequisiteCourseIds } : {}),
+      });
     } else if (!save.isPending && detailsCanSave) {
       save.mutate({
         ...(versionLocked ? {} : { title: title.trim() }),
@@ -294,7 +312,7 @@ export function CourseBuilder() {
           </p>
           <div className="flex justify-center gap-2">
             <Button variant="secondary" onClick={() => void courseQuery.refetch()}>Try again</Button>
-            <Link to={COURSES_HOME} className="inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-medium text-white hover:bg-accent-hover">
+            <Link to={coursesHome} className="inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-medium text-white hover:bg-accent-hover">
               Back to Course Management
             </Link>
           </div>
@@ -351,8 +369,8 @@ export function CourseBuilder() {
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-3 sm:px-6">
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-ink-subtle">
             <Link
-              to={COURSES_HOME}
-              onClick={(e) => { if (!requestLeave(COURSES_HOME)) e.preventDefault(); }}
+              to={coursesHome}
+              onClick={(e) => { if (!requestLeave(coursesHome)) e.preventDefault(); }}
               className="rounded hover:text-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               Course Management
@@ -368,8 +386,8 @@ export function CourseBuilder() {
               </p>
             </div>
             <Link
-              to={COURSES_HOME}
-              onClick={(e) => { if (!requestLeave(COURSES_HOME)) e.preventDefault(); }}
+              to={coursesHome}
+              onClick={(e) => { if (!requestLeave(coursesHome)) e.preventDefault(); }}
               className="rounded text-xs font-medium text-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               ← Back to Course Management
@@ -454,7 +472,8 @@ export function CourseBuilder() {
                   </span>
                 </label>
 
-                <CourseAcademicFields value={academic} onChange={setAcademic} courseId={isNew ? undefined : courseId} disabled={readOnly} />
+                <CourseAcademicFields value={academic} onChange={setAcademic} courseId={isNew ? undefined : courseId}
+                  organizationId={isNew ? requestedOrganizationId : undefined} disabled={readOnly} />
 
                 {course && (course.label || course.level || course.recommendedGrades || course.learningOutcome || (course.competencies?.length ?? 0) > 0) && (
                   <dl className="grid gap-3 rounded-lg border border-line bg-sunken/30 p-4 text-sm sm:grid-cols-2" aria-label="Course metadata">
@@ -524,7 +543,7 @@ export function CourseBuilder() {
                   <div className="rounded-lg border border-danger/30 p-4">
                     <h4 className="text-sm font-semibold text-danger">Archive course</h4>
                     <p className="mt-1 text-xs text-ink-muted">Archived courses are frozen against curriculum changes and leave the catalog.</p>
-                    <Button className="mt-3" size="sm" variant="danger" disabled={isArchived || archive.isPending} loading={archive.isPending} onClick={() => setArchiveOpen(true)}>
+                    <Button className="mt-3" size="sm" variant="danger" disabled={isArchived} onClick={() => setArchiveOpen(true)}>
                       {isArchived ? 'Course is archived' : 'Archive course'}
                     </Button>
                   </div>
@@ -547,13 +566,20 @@ export function CourseBuilder() {
         onCancel={() => setConfirmVersion(false)}
         onConfirm={() => { setConfirmVersion(false); newVersion.mutate(tab); }}
       />
-      <ConfirmDialog
-        open={archiveOpen}
-        title="Archive this course?"
-        description="Archived courses are frozen against curriculum changes and removed from the catalog."
-        confirmLabel="Archive course"
-        onCancel={() => setArchiveOpen(false)}
-        onConfirm={() => { setArchiveOpen(false); archive.mutate(); }}
+      <ArchiveCourseDialog
+        course={archiveOpen ? course ?? null : null}
+        token={token}
+        onClose={() => setArchiveOpen(false)}
+        onArchived={async (updated) => {
+          qc.setQueryData(courseDetailKey(updated.id), updated);
+          await refreshCourseLists();
+          setBanner({ tone: 'ok', text: 'Course archived.' });
+        }}
+        onOpenAuthoring={(id) => {
+          void refreshCourseLists();
+          const href = builderPath(id, 'curriculum');
+          if (requestLeave(href)) navigate(href);
+        }}
       />
       <ConfirmDialog
         open={pendingLeave !== null}

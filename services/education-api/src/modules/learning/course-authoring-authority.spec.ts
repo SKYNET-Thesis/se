@@ -89,6 +89,15 @@ describe('school-scoped course authoring authority', () => {
     });
   });
 
+  it('uses the explicitly selected authoring school for a new course’s prerequisite picker', async () => {
+    const queryRaw = jest.fn().mockResolvedValue([{ id: 'prerequisite' }]);
+    const service = new LearningService({ $queryRaw: queryRaw } as never, scope);
+    await expect(service.coursePrerequisiteOptions(user(), undefined, SCHOOL_B)).rejects.toBeInstanceOf(NotFoundException);
+    expect(queryRaw).not.toHaveBeenCalled();
+    await expect(service.coursePrerequisiteOptions(user(), undefined, SCHOOL_A)).resolves.toEqual([{ id: 'prerequisite' }]);
+    expect(queryRaw.mock.calls[0]).toContain(SCHOOL_A);
+  });
+
   describe('QuestionBankService', () => {
     const lesson = (organizationId: string | null) => ({ id: 'l1', course_id: 'c1', learning_courses: { organization_id: organizationId } });
     const bank = (organizationId: string | null) => new QuestionBankService({

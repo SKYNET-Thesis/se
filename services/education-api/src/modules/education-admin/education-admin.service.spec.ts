@@ -206,6 +206,17 @@ describe("EducationAdminService role derivation and provisioning scope", () => {
       expect(findCourse).not.toHaveBeenCalled();
     });
 
+    it("lists current versions only for the school the author requested", async () => {
+      queryRaw.mockResolvedValue([{ id: 'course-a', version_number: 2 }]);
+      await expect(service.courses(schoolAdmin, 'school-b')).rejects.toBeInstanceOf(NotFoundException);
+      expect(queryRaw).not.toHaveBeenCalled();
+      await expect(service.courses(schoolAdmin, 'school-a')).resolves.toEqual([{ id: 'course-a', version_number: 2 }]);
+      const [query, organizationId] = queryRaw.mock.calls[0];
+      expect(query.join('')).toContain('c.organization_id =');
+      expect(query.join('')).toContain('c.version_number');
+      expect(organizationId).toBe('school-a');
+    });
+
     it("allows an assigned teacher to update classroom metadata but not an unassigned classroom", async () => {
       queryRaw.mockResolvedValueOnce([{ id: "member-a" }]).mockResolvedValueOnce([]);
       await expect(service.updateClassroom(teacher, "school-a", "class-a", { name: "Updated" }))
@@ -278,9 +289,12 @@ describe("EducationAdminService role derivation and provisioning scope", () => {
       { learning_classrooms: { findFirst: findClassroom, update } } as never,
       scope as never, {} as never, {} as never, {} as never,
     );
-    await expect(editService.updateClassroom({ ...schoolAdmin, memberships: [{ ...schoolAdmin.memberships[0], permissions: ['education.classroom.manage'] }] }, 'school-a', 'class-a', { name: 'Updated', description: 'New details', capacity: 30 }))
+    const admin = { ...schoolAdmin, memberships: [{ ...schoolAdmin.memberships[0], permissions: ['education.classroom.manage'] }] };
+    await expect(editService.updateClassroom(admin, 'school-a', 'class-a', { name: 'Updated', description: 'New details', capacity: 30 }))
       .resolves.toMatchObject({ name: 'Updated' });
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'class-a' }, data: expect.objectContaining({ name: 'Updated', description: 'New details', capacity: 30 }) }));
+    await editService.updateClassroom(admin, 'school-a', 'class-a', { description: '', capacity: null });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'class-a' }, data: { description: null, capacity: null } });
   });
 
   it("rejects an unsupported organization role", async () => {
