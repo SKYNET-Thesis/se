@@ -698,8 +698,8 @@ export const labSessionApi = {
   forceEnd: (sessionId:string,token:string,reason:string) => apiRequest<ApiLabSession>(`/lab-sessions/${sessionId}/force-end`,token,'POST',{reason,confirm:true}),
 };
 
-export interface ApiRobotRegistryItem { id:string; serialNo:string; name:string; modelName:string; firmwareVersion:string|null; status:'available'|'in_use'|'maintenance'|'retired'; ownerOrganizationId:string|null; notes:string|null; createdAt:string; activeEntitlements:number; allocations:number; openLabSessions:number; commissioned:boolean; }
-export interface ApiRobotDetail { id:string; serialNo:string; name:string; modelName:string; firmwareVersion:string|null; status:ApiRobotRegistryItem['status']; notes:string|null; commissioned:boolean; connectivity:string;
+export interface ApiRobotRegistryItem { id:string; serialNo:string; name:string; modelName:string; firmwareVersion:string|null; status:'available'|'in_use'|'maintenance'|'retired'; ownerOrganizationId:string|null; ownerOrganizationName?:string|null; ownership?:RobotOwnership; duplicateSerial?:boolean; notes:string|null; createdAt:string; activeEntitlements:number; allocations:number; openLabSessions:number; commissioned:boolean; }
+export interface ApiRobotDetail { id:string; serialNo:string; name:string; modelName:string; firmwareVersion:string|null; status:ApiRobotRegistryItem['status']; ownerOrganizationId?:string|null; ownerOrganizationName?:string|null; ownership?:RobotOwnership; notes:string|null; commissioned:boolean; connectivity:string;
   entitlements:Array<{id:string;organizationId:string;organizationName:string;validFrom:string;validTo:string|null;active:boolean}>;
   allocations:Array<{id:string;classroomId:string;classroomName:string;organizationId:string;organizationName:string;createdAt:string}>;
   openLabSessions:Array<{id:string;classroomId:string;state:string;expiresAt:string}>; }
@@ -707,10 +707,21 @@ export interface ApiRobotDetail { id:string; serialNo:string; name:string; model
 export const robotRegistryApi = {
   list: (token:string) => apiGet<ApiRobotRegistryItem[]>('/education-admin/robots',token),
   detail: (robotId:string,token:string) => apiGet<ApiRobotDetail>(`/education-admin/robots/${robotId}`,token),
-  create: (token:string,body:{serialNo:string;name:string;modelName?:string;firmwareVersion?:string;notes?:string}) => apiRequest<ApiRobotDetail>('/education-admin/robots',token,'POST',body),
-  update: (robotId:string,token:string,body:{name?:string;modelName?:string;firmwareVersion?:string;notes?:string;status?:'available'|'maintenance'|'retired'}) => apiRequest<ApiRobotDetail>(`/education-admin/robots/${robotId}`,token,'PATCH',body),
+  create: (token:string,body:{serialNo:string;name:string;modelName?:string;firmwareVersion?:string;notes?:string;ownerOrganizationId?:string}) => apiRequest<ApiRobotDetail>('/education-admin/robots',token,'POST',body),
+  update: (robotId:string,token:string,body:{name?:string;modelName?:string;firmwareVersion?:string;notes?:string}) => apiRequest<ApiRobotDetail>(`/education-admin/robots/${robotId}`,token,'PATCH',body),
   grantEntitlement: (robotId:string,token:string,organizationId:string,validTo?:string) => apiRequest<ApiRecord>(`/education-admin/robots/${robotId}/entitlements`,token,'POST',{organizationId,...(validTo?{validTo}:{})}),
-  revokeEntitlement: (robotId:string,entitlementId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/robots/${robotId}/entitlements/${entitlementId}`,token,'DELETE'),
+};
+export type RobotOwnership = 'unassigned'|'unconfirmed'|'assigned'|'conflict';
+export interface ApiSchoolRobot { id:string; serialNo:string; name:string; modelName:string; firmwareVersion:string|null; school:{id:string;name:string}; ownership:RobotOwnership; manageable:boolean;
+  adminState:'available'|'disabled'|'retired'; connectivity:'online'|'offline'|'unknown'; usage:'idle'|'allocated'|'in_lab_session'|'executing';
+  edgeDevices:Array<{id:string;name:string;status:string;lastSeenAt:string|null}>; allocations:Array<{classroomId:string;classroomName:string}>;
+  labSession:{id:string;classroomName:string;state:string;expiresAt:string}|null; }
+/** School Administrator: the school's own robots. Administrative status only; nothing here commands or stops a robot. */
+export const schoolRobotApi = {
+  list: (organizationId:string,token:string) => apiGet<ApiSchoolRobot[]>(`/education-admin/organizations/${organizationId}/robots`,token),
+  disable: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/disable`,token,'POST',{}),
+  reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
+  retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
 export const catalogApi = {
   createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),

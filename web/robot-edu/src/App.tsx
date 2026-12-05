@@ -20,6 +20,7 @@ const AskInstructor = lazy(() => import('./pages/AskInstructor').then((module) =
 const StudentQuestions = lazy(() => import('./pages/teacher/StudentQuestions').then((module) => ({ default: module.StudentQuestions })));
 const DeviceSupport = lazy(() => import('./pages/school/DeviceSupport').then((module) => ({ default: module.DeviceSupport })));
 const SupportInbox = lazy(() => import('./pages/admin/SupportInbox').then((module) => ({ default: module.SupportInbox })));
+const SchoolRobots = lazy(() => import('./pages/school/SchoolRobots').then((module) => ({ default: module.SchoolRobots })));
 const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
 const Practice = lazy(() => import('./pages/Practice').then((module) => ({ default: module.Practice })));
@@ -140,6 +141,7 @@ export function App() {
  <Route path="school/quizzes" element={<RequireRole roles={['school_admin']}><QuizDeliveries audience="school" /></RequireRole>} />
                   <Route path="school/courses" element={<RequireRole roles={['school_admin']}><SchoolCourses /></RequireRole>} />
                   <Route path="school/offerings" element={<RequireRole roles={['school_admin']}><SchoolOfferings /></RequireRole>} />
+                  <Route path="school/robots" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><SchoolRobots /></Suspense></RequireRole>} />
                   <Route path="school/devices" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><EdgeDevices /></Suspense></RequireRole>} />
                   <Route path="school/support" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><DeviceSupport /></Suspense></RequireRole>} />
                   <Route path="school/profile" element={<RequireRole roles={['school_admin']}><SchoolProfile /></RequireRole>} />

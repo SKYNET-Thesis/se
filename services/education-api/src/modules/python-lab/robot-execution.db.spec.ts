@@ -129,6 +129,19 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     delete process.env.ROBOT_PHYSICAL_EXECUTION_ENABLED;
   });
 
+  it('a robot owned by another school can neither be approved nor claimed, whatever this school still holds', async () => {
+    if (!present) return;
+    const w = await world(); await w.session();
+    const mine = await w.device(w.x.org.id);
+    const approved = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    const owner = await createWorld(db);
+    await db.robots.update({ where: { id: w.robot.id }, data: { owner_organization_id: owner.org.id } });
+    await expect(service.claim(mine, approved.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
+    await expect(service.approve(w.teacher, w.submission.id, { robotId: w.robot.id })).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
+    await db.robots.update({ where: { id: w.robot.id }, data: { owner_organization_id: w.x.org.id } });
+    await expect(service.claim(mine, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+  });
+
   it('is off unless the server enables it', async () => {
     const w = await world();
     delete process.env.ROBOT_EXECUTION_ENABLED;
