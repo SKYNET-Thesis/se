@@ -63,8 +63,8 @@ test.describe('Ordering, resilience and access lifecycle', () => {
     const student = await signIn(page, fixture, 'student');
     expect((await call(page, student, 'GET', '/author/challenges')).status).toBe(404);
     await signIn(page, fixture, 'instructor');
-    page.once('dialog', (d) => void d.accept());
     await renamed.getByRole('button', { name: `Delete Draft ${run} v2` }).click();
+    await page.getByRole('dialog', { name: `Delete Draft ${run} v2?` }).getByRole('button', { name: 'Delete challenge' }).click();   // in-app confirmation (F05)
     await expect(renamed).toHaveCount(0);
     expect(((await call(page, token, 'GET', '/author/challenges')).body as Array<{ title: string }>).some((c) => c.title.startsWith(`Draft ${run}`))).toBe(false);
   });

@@ -128,7 +128,7 @@ export class RobotScene {
 
   constructor(canvas: HTMLCanvasElement, rig: CameraRig, options: SceneOptions = {}) {
     this.canvas = canvas;
-    this.opts = { transparent: false, background: 0x0b0e10, stage: false, reducedMotion: false, lowPower: false, worker: false, precompile: false, stageFade: false, envWorker: false, exposure: 1.3, onQuality: () => undefined, onTooSlow: () => undefined, onContext: () => undefined, ...options };
+    this.opts = { transparent: false, background: 0x0b1023, stage: false, reducedMotion: false, lowPower: false, worker: false, precompile: false, stageFade: false, envWorker: false, exposure: 1.3, onQuality: () => undefined, onTooSlow: () => undefined, onContext: () => undefined, ...options };
     // Timings of each construction step (cheap; readable in the Performance panel and by the QA scripts).
     performance.mark('so101:construct');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.opts.lowPower, alpha: this.opts.transparent, powerPreference: 'high-performance' });
@@ -164,8 +164,8 @@ export class RobotScene {
     if (this.opts.envWorker && typeof OffscreenCanvas !== 'undefined') this.envReady = this.environmentFromWorker();
     else this.buildEnvironmentHere();
 
-    this.printed = new THREE.MeshStandardMaterial({ color: 0x4a4d50, metalness: 0.18, roughness: 0.5, emissive: 0x3fd1bc, emissiveIntensity: 0 });
-    this.servo = new THREE.MeshStandardMaterial({ color: 0x121517, metalness: 0.45, roughness: 0.38, emissive: 0x3fd1bc, emissiveIntensity: 0 });
+    this.printed = new THREE.MeshStandardMaterial({ color: 0x4a4d50, metalness: 0.18, roughness: 0.5, emissive: 0xc4e7e5, emissiveIntensity: 0 });
+    this.servo = new THREE.MeshStandardMaterial({ color: 0x121517, metalness: 0.45, roughness: 0.38, emissive: 0xc4e7e5, emissiveIntensity: 0 });
 
     // Product lighting: a warm-white key from the front left, a cool teal rim from behind, a low fill.
     this.key = new THREE.SpotLight(0xfff4e8, 52, 10, Math.PI / 5.5, 0.6, 1.5);
@@ -173,9 +173,9 @@ export class RobotScene {
     this.key.castShadow = !this.opts.lowPower;
     this.key.shadow.mapSize.set(1024, 1024);
     this.key.shadow.bias = -0.0004;
-    this.rim = new THREE.DirectionalLight(0xa6e9e0, 1.4);
+    this.rim = new THREE.DirectionalLight(0xc4e7e5, 1.4);
     this.rim.position.set(2.4, 1.8, -2.6);
-    this.fill = new THREE.HemisphereLight(0x9fb3b0, 0x050607, 0.35);
+    this.fill = new THREE.HemisphereLight(0xa3acc4, 0x050607, 0.35);
     this.scene.add(this.key, this.key.target, this.rim, this.fill, this.pivot);
 
     const floor = new THREE.Mesh(
@@ -203,7 +203,7 @@ export class RobotScene {
     const mm = 1 / 420;
     const group = new THREE.Group();
     const w = 600 * mm, d = 400 * mm;
-    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x15201d, roughness: 0.8, metalness: 0.05, transparent: this.opts.stageFade });
+    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x151d33, roughness: 0.8, metalness: 0.05, transparent: this.opts.stageFade });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, d), plateMaterial);
     plate.rotation.x = -Math.PI / 2; plate.position.y = 0.001; plate.receiveShadow = true;
     group.add(plate);
@@ -212,8 +212,8 @@ export class RobotScene {
     for (let y = 0; y <= 400; y += 50) lines.push(-w / 2, 0.002, (y - 200) * mm, w / 2, 0.002, (y - 200) * mm);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-    const gridMaterial = new THREE.LineBasicMaterial({ color: 0x3fd1bc, transparent: true, opacity: 0.16 });
-    const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x3fd1bc, transparent: true, opacity: 0.55 });
+    const gridMaterial = new THREE.LineBasicMaterial({ color: 0xc4e7e5, transparent: true, opacity: 0.16 });
+    const edgeMaterial = new THREE.LineBasicMaterial({ color: 0xc4e7e5, transparent: true, opacity: 0.55 });
     group.add(new THREE.LineSegments(geometry, gridMaterial));
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 0.0001, d)), edgeMaterial);
     edge.position.y = 0.003;
@@ -463,15 +463,15 @@ export class RobotScene {
       return material;
     };
     const lift = 3;
-    const axes = new THREE.LineBasicMaterial({ color: 0xc6cfcc, transparent: true, opacity: 0 });
+    const axes = new THREE.LineBasicMaterial({ color: 0xc4cbde, transparent: true, opacity: 0 });
     for (const end of [{ x: 640, y: 0, z: lift }, { x: 0, y: 430, z: lift }, { x: 0, y: 0, z: 200 }]) {
       const geometry = new THREE.BufferGeometry().setFromPoints([at({ x: 0, y: 0, z: lift }), at(end)]);
       group.add(new THREE.Line(geometry, axes));
     }
-    const x = line([{ x: 0, y: 0, z: lift }, { x: target.x, y: 0, z: lift }], 0x3fd1bc, true);
-    const y = line([{ x: target.x, y: 0, z: lift }, { x: target.x, y: target.y, z: lift }], 0x3fd1bc, true);
-    const z = line([{ x: target.x, y: target.y, z: lift }, target], 0x3fd1bc, true);
-    const marker = new THREE.MeshStandardMaterial({ color: 0xeef2f0, emissive: 0x3fd1bc, emissiveIntensity: 0.6, transparent: true, opacity: 0 });
+    const x = line([{ x: 0, y: 0, z: lift }, { x: target.x, y: 0, z: lift }], 0xc4e7e5, true);
+    const y = line([{ x: target.x, y: 0, z: lift }, { x: target.x, y: target.y, z: lift }], 0xc4e7e5, true);
+    const z = line([{ x: target.x, y: target.y, z: lift }, target], 0xc4e7e5, true);
+    const marker = new THREE.MeshStandardMaterial({ color: 0xeef1f8, emissive: 0xc4e7e5, emissiveIntensity: 0.6, transparent: true, opacity: 0 });
     const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.022, 24, 16), marker);
     sphere.position.copy(at(target));
     group.add(sphere);

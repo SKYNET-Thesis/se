@@ -49,10 +49,13 @@ test.describe.serial('Robot Resources, allocation and Classroom Lab Session', ()
     await expect(detail.getByText(/active · from/)).toBeVisible();
     await page.screenshot({ path: path.join(shots, 'lab-session-admin-entitlement.png'), fullPage: true });
     await detail.getByRole('button', { name: 'Revoke' }).click();
+    await page.getByRole('dialog', { name: /^Revoke .* entitlement/ }).getByRole('button', { name: 'Revoke entitlement' }).click();   // in-app confirmation (F05)
     await expect(detail.getByText(/ended · from/)).toBeVisible();
     await detail.getByRole('button', { name: 'Disable' }).click();
+    await page.getByRole('dialog', { name: /^Disable / }).getByRole('button', { name: 'Disable robot' }).click();
     await expect(detail.getByText(/Disabled \(maintenance\)/)).toBeVisible();
     await detail.getByRole('button', { name: 'Retire' }).click();
+    await page.getByRole('dialog', { name: /^Retire / }).getByRole('button', { name: 'Retire robot' }).click();
     await expect(detail.getByText(/Status: Retired/)).toBeVisible();
     // unauthorized users cannot reach management
     const schoolToken = await signIn(page, fixture, 'schoolAdmin');

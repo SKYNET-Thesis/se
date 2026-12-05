@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BotIcon, CircleCheckIcon, PlusIcon } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
+import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { educationAdminApi, type ApiRobotResource } from '../../lib/api';
 import { eligibleRobotsEnabled, robotInvalidations, schoolAdminKeys } from '../../queries/schoolAdminQueries';
 
@@ -16,12 +18,14 @@ export function ClassroomRobotAllocation({ organizationId, classroomId, token, c
   const [robotId, setRobotId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const removeConfirm = useConfirmAction<ApiRobotResource>((reason) => message(reason, 'Unable to remove the allocation.'));
   const queryClient = useQueryClient();
   const allocated = currentRobots ?? (currentRobot ? [currentRobot] : []);
   const robots = useQuery({ queryKey: schoolAdminKeys.eligibleRobots(organizationId, classroomId), queryFn: () => educationAdminApi.eligibleRobots(classroomId, token), enabled: eligibleRobotsEnabled(open, classroomId) });
   const refresh = () => Promise.all(robotInvalidations(organizationId, classroomId).map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   const allocate = useMutation({ mutationFn: (next: string) => educationAdminApi.allocateRobot(classroomId, token, next), onSuccess: async () => { setOpen(false); await refresh(); }, onError: (reason) => setError(message(reason, 'Unable to allocate robot resource.')) });
-  const remove = useMutation({ mutationFn: (id: string) => educationAdminApi.removeRobotAllocation(classroomId, token, id), onSuccess: async () => { setError(null); await refresh(); }, onError: (reason) => setError(message(reason, 'Unable to remove the allocation.')) });
+  // Errors of a removal are shown inside its confirmation dialog (see removeConfirm), so the dialog stays open for a retry.
+  const remove = useMutation({ mutationFn: (id: string) => educationAdminApi.removeRobotAllocation(classroomId, token, id), onSuccess: async () => { setError(null); await refresh(); } });
   const candidates = (robots.data ?? []).filter((robot) => robot.allocated !== true && !allocated.some((item) => item.id === robot.id));
   const selected = candidates.find((robot) => robot.id === robotId);
 
@@ -41,7 +45,7 @@ export function ClassroomRobotAllocation({ organizationId, classroomId, token, c
               <p className="mt-1 text-sm text-ink-muted">{robot.modelName} · {robot.serialNo}</p>
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2.5 py-1 text-xs font-semibold text-ok"><CircleCheckIcon className="h-3.5 w-3.5" />Allocated</p>
-                <Button variant="secondary" disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove ${robot.name} from this classroom? It cannot be removed while a Lab Session is open.`)) remove.mutate(robot.id); }}>Remove</Button>
+                <Button variant="secondary" disabled={remove.isPending} onClick={() => { setError(null); removeConfirm.open(robot); }}>Remove</Button>
               </div>
             </li>
           ))}
@@ -61,6 +65,11 @@ export function ClassroomRobotAllocation({ organizationId, classroomId, token, c
         {robots.isSuccess && candidates.length === 0 ? <p className="mt-3 text-sm text-ink-muted">No further eligible robot resource is currently entitled to this school.</p> : null}
         {selected ? <div className="mt-4 rounded-md bg-sunken p-3 text-sm"><p className="font-medium text-ink">{selected.name}</p><p className="mt-1 text-ink-muted">{selected.modelName} · {selected.serialNo}</p></div> : null}
       </Dialog>
+      <ConfirmDialog open={removeConfirm.isOpen} tone="danger" confirmLabel="Remove robot" loading={removeConfirm.pending} error={removeConfirm.error}
+        title={`Remove ${removeConfirm.target?.name ?? 'this robot'} from this classroom?`}
+        description="Instructors of this classroom can no longer start Lab Sessions on this robot. The robot, its history and its allocations to other classrooms are kept. A robot with an open Lab Session cannot be removed."
+        onCancel={removeConfirm.cancel}
+        onConfirm={() => void removeConfirm.run((robot) => remove.mutateAsync(robot.id))} />
     </section>
   );
 }

@@ -52,12 +52,15 @@ describe("EducationAdminService organization boundaries", () => {
   });
 
   it("creates a classroom only in the authorized organization and only from its offering", async () => {
-    transactionQueryRaw.mockResolvedValue([{ id: "offering-a" }]);
+    transactionQueryRaw.mockResolvedValueOnce([{ id: "offering-a", course_id: "course-a", end_at: null }]);
+    transactionQueryRaw.mockResolvedValueOnce([{ id: "m1", publishedActivities: 1, legacyCourse: false }]);   // F04: the course content is deliverable
     createClassroom.mockResolvedValue({ id: "class-a", organization_id: "school-a" });
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.manage"] }] };
     await expect(service.createClassroom(user, "school-a", { offeringId: "offering-a", name: "Class A", code: "A" })).resolves.toMatchObject({ id: "class-a" });
     expect(transactionQueryRaw.mock.calls[0].slice(1)).toEqual(["offering-a", "school-a"]);
     expect(transactionQueryRaw.mock.calls[0][0].join(" ")).toContain("FOR SHARE OF o");
+    expect(transactionQueryRaw.mock.calls[0][0].join(" ")).toContain("o.end_at");   // F01/F04: end date and course are read to refuse ended or unready offerings
+    expect(transactionQueryRaw.mock.calls[1].slice(1)).toEqual(["course-a"]);
     await expect(service.createClassroom(user, "school-b", { offeringId: "offering-a", name: "Class B", code: "B" })).rejects.toBeInstanceOf(NotFoundException);
     expect(createClassroom).toHaveBeenCalledTimes(1);
   });

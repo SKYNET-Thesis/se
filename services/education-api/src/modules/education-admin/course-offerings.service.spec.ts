@@ -26,6 +26,25 @@ describe("Course offerings", () => {
       expect(sql).toContain("o.organization_id=");
       expect(queryRaw.mock.calls[0][1]).toBe("school-a");                             // the organization id is the bound filter
     });
+    it("adds effectiveStatus and courseReady without changing the persisted status, and keeps ended offerings listed (F01/F04)", async () => {
+      queryRaw
+        .mockResolvedValueOnce([
+          { id: "ended", code: "E", status: "active", courseId: "c-ready", endAt: new Date("2020-06-30T00:00:00.000Z") },
+          { id: "current", code: "C", status: "active", courseId: "c-ready", endAt: new Date("2099-06-30T00:00:00.000Z") },
+          { id: "draft", code: "D", status: "draft", courseId: "c-empty", endAt: null },
+          { id: "old", code: "O", status: "archived", courseId: "c-ready", endAt: new Date("2020-06-30T00:00:00.000Z") },
+        ])
+        .mockResolvedValueOnce([{ id: "m1", publishedActivities: 1, legacyCourse: false }])   // c-ready
+        .mockResolvedValueOnce([]);                                                         // c-empty: no modules
+      const rows = await queries.offerings(admin("school-a", ["education.classroom.read"]), "school-a") as Array<Record<string, unknown>>;
+      expect(rows.map((row) => [row.id, row.status, row.effectiveStatus, row.courseReady])).toEqual([
+        ["ended", "active", "ended", true],
+        ["current", "active", "active", true],
+        ["draft", "draft", "draft", false],
+        ["old", "archived", "archived", true],
+      ]);
+      expect(queryRaw).toHaveBeenCalledTimes(3);   // one readiness read per distinct course
+    });
     it("refuses another school's administrator and a member without the read permission (404, no data)", async () => {
       await expect(Promise.resolve().then(() => queries.offerings(admin("school-b", ["education.classroom.read"]), "school-a"))).rejects.toBeInstanceOf(NotFoundException);
       await expect(Promise.resolve().then(() => queries.offerings(admin("school-a", ["education.members.read"]), "school-a"))).rejects.toBeInstanceOf(NotFoundException);

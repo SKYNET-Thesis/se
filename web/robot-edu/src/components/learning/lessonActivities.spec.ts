@@ -4,7 +4,7 @@ import type { LessonDetailResponse } from '../../lib/api';
 
 function lesson(overrides: Partial<LessonDetailResponse> = {}): LessonDetailResponse {
   return {
-    id: 'lesson-1', course_id: 'course-1', course_title: 'Robotics Fundamentals', title: 'Meet Your Robot', ordinal: 1,
+    id: 'lesson-1', course_id: 'course-1', course_title: 'Robotics Fundamentals', sectionSource: 'legacy', title: 'Meet Your Robot', ordinal: 1,
     content: {
       version: 1, summary: 'Safety foundations', learningObjectives: ['Understand the robot'], conceptSections: [{ title: 'Robot anatomy', content: 'Learn the parts.' }],
       robotConcept: 'A robot uses joints.', taskPreview: 'Complete the knowledge check.', estimatedMinutes: 15, safetyNotes: [], completionCriteria: 'Pass the check.', lessonType: 'knowledge_check',

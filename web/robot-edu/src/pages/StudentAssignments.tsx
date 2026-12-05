@@ -10,6 +10,7 @@ import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { learnerApi, type ApiMyLearning } from '../lib/api';
 import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
 import { requiresDesktopLab } from '../lib/desktopLabLink';
+import { assignmentKind } from '../components/submission/submissionState';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { cn } from '../utils/cn';
 
@@ -251,7 +252,7 @@ export function StudentAssignments() {
                                   variant="primary"
                                   onClick={() =>
                                     item.attempt_id
-                                      ? navigate(`/practice/${item.attempt_id}`)
+                                      ? navigate(`/practice/${item.attempt_id}`, { state: { kind: assignmentKind(item.constraints) } })
                                       : navigate(`/my-learning/${item.classroom_assignment_id}`)
                                   }
                                 >

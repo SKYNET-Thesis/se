@@ -23,8 +23,8 @@ export default function HomeV2() {
     const previousTitle = document.title;
     const previousBg = document.body.style.background;
     document.title = 'VISTA: learn robotics with the SO-101';
-    // The app's cream body would otherwise show on overscroll behind the dark page.
-    document.body.style.background = '#08090a';
+    // The app's light body would otherwise show on overscroll behind the dark page.
+    document.body.style.background = 'color-mix(in srgb, rgb(var(--ink)) 45%, black)';
     return () => { document.title = previousTitle; document.body.style.background = previousBg; };
   }, []);
 

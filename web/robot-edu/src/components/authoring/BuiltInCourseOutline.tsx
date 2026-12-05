@@ -19,6 +19,7 @@ export function BuiltInCourseOutline({ lessons }: { lessons: Lesson[] }) {
             ordinal: lesson.ordinal,
             title: lesson.title,
             status: 'available',
+            builtInContent: true,
             content: lesson.content as Partial<LessonContent> | undefined,
           }).map((section) => (
             <div key={section.title} className="mt-3">

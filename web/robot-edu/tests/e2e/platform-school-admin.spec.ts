@@ -70,8 +70,8 @@ test.describe.serial('School Admin: profile, roles, instructors, access manageme
     const row = page.getByRole('row', { name: new RegExp(`Ada Teacher${run}`) });
     await expect(row).toBeVisible(); await expect(row).toContainText(email);
     await page.screenshot({ path: path.join(shots, 'school-admin-people.png'), fullPage: true });
-    page.once('dialog', (d) => void d.accept());
     await row.getByRole('button', { name: 'Deactivate' }).click();
+    await page.getByRole('dialog', { name: new RegExp(`^Deactivate Ada Teacher${run}`) }).getByRole('button', { name: 'Deactivate access' }).click();   // in-app confirmation (F05)
     await expect(row).toHaveCount(0);
     await page.getByLabel('Access').selectOption('suspended');
     const suspended = page.getByRole('row', { name: new RegExp(`Ada Teacher${run}`) });

@@ -58,7 +58,7 @@ export function EpisodeLanes({ samples, cursor, recording, illustrative, classNa
         <path d={line((s) => 12 + s.y * 14)} fill="none" stroke="rgba(238,242,240,0.55)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       </>)}
       {lane('Preview pose', 'simulated', <>
-        <path d={line((s) => 12 - followerPose(s).Rotation * 13)} fill="none" stroke="#e0b25a" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <path d={line((s) => 12 - followerPose(s).Rotation * 13)} fill="none" style={{ stroke: 'rgb(var(--warn-soft))' }} strokeWidth={2} vectorEffect="non-scaling-stroke" />
         <path d={line((s) => 12 - (followerPose(s).Pitch + 0.68) * 18)} fill="none" stroke="rgba(238,242,240,0.55)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       </>)}
       <p className="v2-num text-[13px] text-[var(--v2-soft)]" aria-live="polite">

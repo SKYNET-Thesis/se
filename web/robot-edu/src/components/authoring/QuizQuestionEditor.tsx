@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export type QuestionType = 'single_choice' | 'multiple_choice' | 'true_false';
 
@@ -59,6 +60,7 @@ export function QuizQuestionEditor({
   const [previewMode, setPreviewMode] = useState(false);
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, string[]>>({});
   const [previewSubmitted, setPreviewSubmitted] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; number: number } | null>(null);
 
   const addQuestion = () => {
     const newId = `q-${Date.now()}`;
@@ -404,11 +406,7 @@ export function QuizQuestionEditor({
                     <button
                       type="button"
                       disabled={disabled || questions.length <= 1}
-                      onClick={() => {
-                        if (window.confirm(`Delete Question ${qIndex + 1}?`)) {
-                          removeQuestion(q.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTarget({ id: q.id, number: qIndex + 1 })}
                       aria-label={`Delete Question ${qIndex + 1}`}
                       className="rounded p-1 text-ink-subtle hover:bg-danger-soft hover:text-danger disabled:opacity-30"
                     >
@@ -608,6 +606,18 @@ export function QuizQuestionEditor({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        tone="danger"
+        confirmLabel="Delete question"
+        title={`Delete Question ${deleteTarget?.number ?? ''}?`}
+        description="Its prompt, options, correct answer and points are removed from this quiz. The other questions are kept and renumbered."
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) removeQuestion(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 }

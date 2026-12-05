@@ -30,6 +30,12 @@ export const schoolAdminUser = (organizationId: string): AuthenticatedUser => ({
   memberships: [{ id: 'm', organizationId, roleCode: 'school_admin', status: 'active', permissions: ['education.classroom.manage', 'education.classroom.members.manage'] }],
 }) as unknown as AuthenticatedUser;
 
+/** Makes a lesson deliverable by the rule offering activation and classroom delivery share (courseReadiness): a published section with a published activity. */
+export async function publishDeliverableLesson(db: Db, lessonId: string) {
+  const section = await db.learning_sections.create({ data: { lesson_id: lessonId, title: 'S1', ordinal: 1, status: 'published' } });
+  await db.learning_activities.create({ data: { section_id: section.id, title: 'A1', type: 'reading', ordinal: 1, status: 'published', content_ref: { kind: 'lesson_content', key: 'summary' }, content: { version: 1, blocks: [{ type: 'paragraph', text: 'x' }], mediaIds: [] } } });
+}
+
 /** A school with a student role, one global published course (lesson 1 with a published section/activity) and one offering. */
 export async function createWorld(db: Db, options: { courseStatus?: string; offeringStatus?: string; deliverable?: boolean } = {}) {
   const suffix = randomUUID().slice(0, 8);
@@ -37,10 +43,7 @@ export async function createWorld(db: Db, options: { courseStatus?: string; offe
   const role = await db.roles.create({ data: { code: `student-${suffix}`, name: 'Student', scope: 'organization' } });
   const course = await db.learning_courses.create({ data: { title: `Course ${suffix}`, status: options.courseStatus ?? 'published' } });
   const lesson = await db.learning_lessons.create({ data: { course_id: course.id, title: 'L1', ordinal: 1 } });
-  if (options.deliverable !== false) {
-    const section = await db.learning_sections.create({ data: { lesson_id: lesson.id, title: 'S1', ordinal: 1, status: 'published' } });
-    await db.learning_activities.create({ data: { section_id: section.id, title: 'A1', type: 'reading', ordinal: 1, status: 'published', content_ref: { kind: 'lesson_content', key: 'summary' }, content: { version: 1, blocks: [{ type: 'paragraph', text: 'x' }], mediaIds: [] } } });
-  }
+  if (options.deliverable !== false) await publishDeliverableLesson(db, lesson.id);
   const offering = await db.learning_course_offerings.create({ data: { course_id: course.id, organization_id: org.id, code: `o-${suffix}`, status: options.offeringStatus ?? 'active' } });
   const room = await createClassroom(db, org.id, offering.id, `a-${suffix}`);
   return { suffix, org, role, course, lesson, offering, room };

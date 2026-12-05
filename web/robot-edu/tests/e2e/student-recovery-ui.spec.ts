@@ -65,6 +65,7 @@ test('forgotten password: School Admin issues a one-time code, the student reset
   const row = page.getByRole('row').filter({ hasText: studentCode });
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.getByRole('button', { name: 'Issue reset code' }).click();
+  await page.getByRole('dialog', { name: /^Issue a password reset code for / }).getByRole('button', { name: 'Issue reset code' }).click();   // in-app confirmation (F07)
   const dialog = page.getByRole('dialog', { name: 'Student password recovery' });
   await expect(dialog).toBeVisible();
   const code = (await dialog.locator('p.font-mono').innerText()).trim();

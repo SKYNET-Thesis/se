@@ -118,7 +118,7 @@ export function TeacherSubmissions() {
                       <tbody className="divide-y divide-line">{visible.map((item) => { const itemStage = submissionStage(item); return (
                         <tr key={item.id} className="hover:bg-sunken/40">
                           <td className="px-4 py-3"><p className="font-medium text-ink">{item.full_name ?? 'Student'}</p>{item.email && <p className="text-xs text-ink-subtle">{item.email}</p>}</td>
-                          <td className="px-3 py-3 text-ink-muted">{item.assignment_title ?? '—'}</td>
+                          <td className="max-w-[280px] break-words px-3 py-3 text-ink-muted">{item.assignment_title ?? '—'}{item.challenge_title && <span className="block text-xs text-ink-subtle">Challenge: {item.challenge_title}</span>}</td>
                           <td className="px-3 py-3 tabular-nums text-ink-muted">{item.attempt_number ? `Attempt ${item.attempt_number}` : '—'}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-ink-muted">{formatDateTime(item.submitted_at)}</td>
                           <td className="px-3 py-3"><Badge tone={tone(itemStage)} dot>{stageLabel[itemStage]}</Badge></td>

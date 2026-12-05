@@ -7,14 +7,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Blockly from 'blockly';
 import { Practice } from './Practice';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
+import { apiErrorFromBody } from '../lib/api';
 
 const mocks = vi.hoisted(() => ({
   session: { access_token: 'token', user: { id: 'student' } },
   attempt: vi.fn(), assignment: vi.fn(), program: vi.fn(), lessonDetail: vi.fn(),
   versions: vi.fn(), submissions: vi.fn(), experiments: vi.fn(), evaluations: vi.fn(), objects: vi.fn(),
   createProgram: vi.fn(), updateProgram: vi.fn(), createVersion: vi.fn(),
-  submit: vi.fn(), createSchematic: vi.fn(), runSchematic: vi.fn(), evaluateSymbolic: vi.fn(),
+  submit: vi.fn(), createSchematic: vi.fn(), runSchematic: vi.fn(), evaluateSymbolic: vi.fn(), coursePath: vi.fn(),
 }));
+
+/** The server's course path, as `[ordinal, title, status]` rows. */
+const coursePath = (...rows: Array<[number, string, string]>) => ({ course: { id: 'course-1' }, progressPercent: 0, currentLessonId: null, lessons: rows.map(([ordinal, title, status]) => ({ id: `lesson-${ordinal}`, ordinal, title, status })) });
 
 let canvasChangeHandler: (() => void) | undefined;
 vi.mock('../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: mocks.session }) }));
@@ -58,6 +62,7 @@ vi.mock('../lib/api', async (importOriginal) => {
       evaluateSymbolic: mocks.evaluateSymbolic,
     },
     assignmentApi: { ...actual.assignmentApi, detail: mocks.assignment },
+    progressionApi: { ...actual.progressionApi, coursePath: mocks.coursePath },
     catalogApi: { ...actual.catalogApi, lessonDetail: mocks.lessonDetail, challengeObjects: mocks.objects },
   };
 });
@@ -91,6 +96,7 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
     mocks.experiments.mockResolvedValue([]);
     mocks.evaluations.mockResolvedValue([]);
     mocks.objects.mockResolvedValue([]);
+    mocks.coursePath.mockResolvedValue(coursePath([2, 'Move the Robot', 'completed'], [3, 'Grab & Release', 'available']));
     mocks.updateProgram.mockResolvedValue({ id: 'program-2' });
     mocks.createVersion.mockResolvedValue({ id: 'version-new-1', version_number: 1 });
     mocks.submit.mockResolvedValue({ id: 'sub-1', program_version_id: 'version-1', status: 'submitted' });
@@ -230,7 +236,7 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
     await act(async () => {
       saveBtn?.click();
     });
-    expect(mocks.createVersion).toHaveBeenCalledWith('program-2', 'token', 'Course 1 practice checkpoint');
+    expect(mocks.createVersion).toHaveBeenCalledWith('program-2', 'token', 'Practice save · Move the Robot');
     expect(container.textContent).toContain('Immutable ProgramVersion 1 saved');
   });
 
@@ -329,6 +335,7 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
     expect(mocks.runSchematic).toHaveBeenCalledWith('exp-1', 'token');
     expect(mocks.evaluateSymbolic).toHaveBeenCalledWith('exp-1', 'token');
 
+    for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     // PASS card
     expect(container.textContent).toContain('Simulation Passed');
     expect(container.textContent).toContain('Target A reached successfully.');
@@ -387,6 +394,23 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
     expect(container.textContent).toContain('Preview Again');
     expect(container.textContent).not.toContain('Simulation Passed');
     expect(container.textContent).not.toContain('Next module unlocked:');
+  });
+
+  it.each([
+    [500, 'Your work was not submitted because of an unexpected error. Please try again.'],
+    [503, 'The service is temporarily unavailable. Please try again shortly.'],
+  ])('F14: a %s on Submit is explained and the attempt stays open', async (status, message) => {
+    mocks.versions.mockResolvedValue([{ id: 'version-1', version_number: 1, robot_program: { kind: 'robot_program', schemaVersion: 1, steps: [] } }]);
+    mocks.assignment.mockResolvedValue({ id: 'ca-2', assignment_id: 'assignment-2', lesson_id: 'lesson-2', title: 'Patrol', instructions: 'Move.', allowed_blocks: ['wait'], constraints: { kind: 'symbolic_program' }, status: 'published', challenge_id: null });
+    mocks.submit.mockRejectedValueOnce(apiErrorFromBody(status, null));
+    await render();
+    const submitButtons = () => Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Submit assignment');
+    await act(async () => { submitButtons()[0]?.click(); });
+    await act(async () => { submitButtons().pop()?.click(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain(message);
+    expect(container.textContent).not.toContain('This attempt is final');
+    expect(submitButtons().length).toBeGreaterThan(0);
   });
 
   it('P0. Run simulation may be repeated without finalizing; Submit assignment is a separate, confirmed, one-time final action that locks the attempt', async () => {
@@ -639,6 +663,7 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
       mocks.versions.mockResolvedValue([
         { id: 'version-l3-1', version_number: 1, robot_program: { kind: 'robot_program', schemaVersion: 1, steps: [] } },
       ]);
+      mocks.coursePath.mockResolvedValue(coursePath([3, 'Grab & Release', 'completed'], [4, 'Pick & Place', 'available']));
     });
 
     it('evaluates L3 with Run Simulation, displays PASS card and unlocks Pick & Place (C1-L4)', async () => {
@@ -673,8 +698,10 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
         runSimBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
 
+      for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(container.textContent).toContain('Simulation Passed');
-      expect(container.textContent).toContain('You successfully grasped, lifted, and released the object.');
+      expect(container.textContent).toContain('5 of 5 checks passed for “Grab & Release an Object”.');
+      expect(container.textContent).not.toContain('Target A');
       expect(container.textContent).toContain('Grab & Release completed.');
       expect(container.textContent).toContain('Next module unlocked:');
       expect(container.textContent).toContain('Pick & Place');
@@ -860,6 +887,7 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
     });
 
     it('evaluates L4 with Run Simulation, displays PASS card unlocking Physical Robot Lab (C1-L5), does NOT show physical run button, and invalidates progression queries', async () => {
+      mocks.coursePath.mockResolvedValue(coursePath([4, 'Pick & Place', 'completed'], [5, 'Physical Robot Lab', 'available']));
       mocks.evaluateSymbolic.mockResolvedValueOnce({
         id: 'eval-l4-pass',
         experimentId: 'exp-l4-1',
@@ -898,9 +926,11 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
         runSimBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
 
+      for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(container.textContent).toContain('Simulation Passed');
-      expect(container.textContent).toContain('You successfully placed the object inside the target zone.');
-      expect(container.textContent).toContain('Course 1 simulation challenge complete.');
+      expect(container.textContent).toContain('6 of 6 checks passed for “Pick & Place”.');
+      expect(container.textContent).not.toContain('Course 1 simulation challenge complete.');
+      expect(container.textContent).toContain('Next module unlocked:');
       expect(container.textContent).toContain('Physical Robot Lab');
       expect(container.textContent).toContain('Continue to Course Path');
       expect(container.textContent).not.toContain('Run on robot');
@@ -1060,6 +1090,57 @@ describe('Course 1 Practice integration & L2 Authoritative Task Simulation', () 
       expect(container.textContent).toContain('System error:');
       expect(container.textContent).toContain('Internal server timeout');
       expect(container.textContent).not.toContain('Simulation Needs Changes');
+    });
+  });
+
+  describe('F02 — the pass card reports only what the server recorded', () => {
+    const runPass = async () => {
+      mocks.versions.mockResolvedValue([{ id: 'version-1', version_number: 1, robot_program: { kind: 'robot_program', schemaVersion: 1, steps: [] } }]);
+      mocks.assignment.mockResolvedValue({ id: 'ca-2', assignment_id: 'assignment-2', lesson_id: 'lesson-2', title: 'Patrol', challenge_title: 'Warehouse patrol', instructions: 'Move.', allowed_blocks: ['wait'], constraints: { kind: 'symbolic_program' }, status: 'published', challenge_id: 'challenge-1' });
+      await render();
+      await act(async () => { Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Run simulation'))?.click(); });
+      for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    };
+
+    it('builds the result sentence from the evaluation and the challenge, without Target A', async () => {
+      await runPass();
+      const card = container.textContent ?? '';
+      expect(card).toContain('2 of 2 checks passed for “Warehouse patrol”.');
+      expect(card).not.toContain('Simulation PassedTarget A');
+      expect(card).toContain('Next module unlocked:Grab & Release');
+    });
+
+    it('shows no next module for a single-module course', async () => {
+      mocks.coursePath.mockResolvedValue(coursePath([2, 'Move the Robot', 'completed']));
+      await runPass();
+      expect(container.textContent).toContain('You have completed the practice for this module.');
+      expect(container.textContent).not.toContain('Next module unlocked');
+      expect(container.textContent).not.toContain('Grab & Release');
+    });
+
+    it('does not announce a next module that is still locked', async () => {
+      mocks.coursePath.mockResolvedValue(coursePath([2, 'Move the Robot', 'completed'], [3, 'Locked module', 'locked']));
+      await runPass();
+      expect(container.textContent).not.toContain('Next module unlocked');
+      expect(container.textContent).not.toContain('Locked module');
+    });
+
+    it('claims no completion while the server has not completed the module', async () => {
+      mocks.coursePath.mockResolvedValue(coursePath([2, 'Move the Robot', 'current'], [3, 'Grab & Release', 'available']));
+      await runPass();
+      expect(container.textContent).toContain('Simulation Passed');
+      expect(container.textContent).toContain('A run does not submit your work.');
+      expect(container.textContent).not.toContain('Move the Robot completed.');
+      expect(container.textContent).not.toContain('Next module unlocked');
+      expect(container.textContent).not.toContain('completed the practice');
+    });
+
+    it('claims nothing about modules when the course path cannot be loaded', async () => {
+      mocks.coursePath.mockRejectedValue(new Error('offline'));
+      await runPass();
+      expect(container.textContent).toContain('Simulation Passed');
+      expect(container.textContent).not.toContain('Move the Robot completed.');
+      expect(container.textContent).not.toContain('Next module unlocked');
     });
   });
 });

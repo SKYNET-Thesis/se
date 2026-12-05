@@ -39,12 +39,13 @@ export class AssessmentService {
     await this.scope.assertTeacherClassroomPermission(user,classroomId,["learning.work.review"]);
     return this.prisma.$queryRaw`
       SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,
-        at.id AS attempt_id,at.attempt_number,at.grading_released_at,s.origin,u.full_name,u.email,la.title AS assignment_title,
+        at.id AS attempt_id,at.attempt_number,at.grading_released_at,s.origin,u.full_name,u.email,la.title AS assignment_title,ch.title AS challenge_title,
         CASE WHEN review.id IS NULL THEN 'unreviewed' ELSE 'assessed' END AS review_status
       FROM public.learning_submissions s
       JOIN public.learning_assignment_attempts at ON (at.id=s.attempt_id OR (s.attempt_id IS NULL AND at.program_id=s.program_id AND at.learner_user_id=s.learner_user_id))
       JOIN public.learning_classroom_assignments ca ON ca.id=at.classroom_assignment_id AND ca.assignment_id=s.assignment_id
       JOIN public.learning_assignments la ON la.id=s.assignment_id
+      LEFT JOIN public.learning_challenges ch ON ch.id=la.challenge_id
       JOIN public.users u ON u.id=s.learner_user_id
       LEFT JOIN public.learning_assessments review ON review.submission_id=s.id
       WHERE ca.classroom_id=${classroomId}::uuid AND s.status<>'draft' ORDER BY s.submitted_at DESC NULLS LAST`;
@@ -334,9 +335,11 @@ export class AssessmentService {
     return (rows??[]).map((row)=>{const stored=row.provenance as {runtimeAdapterMode?:string|null;simulationVerified?:boolean|null}|null;return {...row,executionProvenance:classifyExecution({executionMode:String(row.executionMode),runtimeMode:stored?.runtimeAdapterMode??null,simulationVerified:stored?.simulationVerified??null})};});
   }
   private detail(submissionId:string, db:Pick<PrismaService,"$queryRaw">=this.prisma){return db.$queryRaw<Record<string,unknown>[]>`
-    SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,s.origin,
+    SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,s.origin,s.reflection AS "submittedReflection",
+      COALESCE((SELECT json_agg(json_build_object('id',lr.id,'experimentId',lr.experiment_id,'promptText',lr.prompt_text,'responseText',lr.response_text,'createdAt',lr.created_at) ORDER BY lr.created_at,lr.id)
+        FROM public.learning_reflections lr WHERE lr.submission_id=s.id AND lr.learner_user_id=s.learner_user_id),'[]'::json) AS "submissionReflections",
       (SELECT json_build_object('id',att.id,'attemptNumber',att.attempt_number,'gradingReleasedAt',att.grading_released_at) FROM public.learning_assignment_attempts att WHERE att.id=s.attempt_id) AS attempt,
-      u.full_name,u.email,la.title AS assignment_title,
+      u.full_name,u.email,la.title AS assignment_title,(SELECT ch.title FROM public.learning_challenges ch WHERE ch.id=la.challenge_id) AS challenge_title,
       CASE WHEN pv.id IS NULL THEN NULL ELSE json_build_object('id',pv.id,'versionNumber',pv.version_number,'workspaceJson',COALESCE(s.submitted_workspace,pv.workspace_json),'robotProgram',COALESCE(s.submitted_program,pv.robot_program),'snapshotSource',CASE WHEN s.submitted_program IS NOT NULL AND s.submitted_workspace IS NOT NULL THEN 'submission' ELSE 'version' END,'validationResult',pv.validation_result,'changeSummary',pv.change_summary,'createdAt',pv.created_at) END AS program_version,
       CASE WHEN se.id IS NULL THEN NULL ELSE json_build_object('id',se.id,'experimentId',se.experiment_id,'programVersionId',se.program_version_id,'evaluatorVersion',se.evaluator_version,'ruleSetSchemaVersion',se.rule_set_schema_version,'ruleSetHash',se.rule_set_hash,'verdict',se.verdict,'ruleResults',se.rule_results,'metrics',se.metrics,'createdAt',se.created_at) END AS symbolic_evaluation,
       CASE WHEN ex.id IS NULL THEN NULL ELSE json_build_object('id',ex.id,'status',ex.status,'executionMode',ex.execution_mode,'createdAt',ex.created_at,'endedAt',ex.ended_at) END AS experiment,

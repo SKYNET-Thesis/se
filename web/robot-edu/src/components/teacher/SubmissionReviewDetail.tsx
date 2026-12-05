@@ -12,7 +12,9 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { inputClasses } from '../ui/Field';
 import { formatBytes } from '../submission/submissionState';
+import { AttachmentLoadError } from '../submission/AttachmentLoadError';
 import { EvidenceCard, Meta } from './EvidenceCard';
+import { WrittenAnswers } from './WrittenAnswers';
 import { RobotExecutionPanel } from '../robot/RobotExecutionPanel';
 import { PythonSourceViewer } from '../learning/PythonSourceViewer';
 
@@ -67,6 +69,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
   const [dirty, setDirty] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   useUnsavedChangesWarning(dirty);
@@ -95,7 +98,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
     onSuccess: async () => { setNotice('Grade and feedback released to the student.'); await refresh(); },
   });
   const openFile = async (fileId: string) => {
-    try { window.open((await instructorApi.attemptFileUrl(attemptId!, fileId, token)).url, '_blank', 'noopener'); } catch (error) { setNotice(error instanceof Error ? error.message : 'The file could not be opened.'); }
+    setFileError(null); try { window.open((await instructorApi.attemptFileUrl(attemptId!, fileId, token)).url, '_blank', 'noopener'); } catch (error) { setFileError(error instanceof Error ? error.message : 'The file could not be opened.'); }
   };
 
   if (detail.isLoading) return <div role="status" aria-busy="true" className="space-y-3"><div className="h-24 animate-pulse rounded-lg bg-sunken" /><div className="h-64 animate-pulse rounded-lg bg-sunken" /><span className="sr-only">Loading submission…</span></div>;
@@ -109,7 +112,6 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
   const verdict = evaluationPresentation(item.symbolic_evaluation);
   const totals = scoreTotals(criteria, points);
   const history = attemptHistory(allSubmissions, item);
-  const reflections = item.experiments.map((experiment) => experiment.demonstration?.reflection).filter((value): value is NonNullable<typeof value> => Boolean(value));
   const rubricReady = criteria.length === 0 || (isRubricComplete(criteria, points) && Boolean(item.assessment));   // D-06: every criterion graded (and saved) before release
   const canRelease = !released && !dirty && rubricReady && Boolean(item.assessment || item.feedback.length) && !release.isPending;
   const mutationError = assess.error ?? sendFeedback.error ?? release.error;
@@ -122,6 +124,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           <dl className="grid gap-4 sm:grid-cols-3">
             <Meta plain label="Student" value={item.full_name ?? 'Student'} />
             <Meta plain label="Assignment" value={item.assignment_title ?? '—'} />
+            {item.challenge_title && <Meta plain label="Challenge" value={item.challenge_title} />}
             <Meta label="Attempt" value={item.attempt ? `Attempt ${item.attempt.attemptNumber}` : 'Not linked to an attempt'} />
             <Meta label="Submitted" value={formatDateTime(item.submitted_at)} />
             <Meta label="Program version" value={item.program_version ? `Version ${item.program_version.versionNumber}` : 'None'} />
@@ -171,12 +174,14 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
 
         <Card title="Attachments">
           {files.isLoading && <p className="text-sm text-ink-muted">Loading attachments…</p>}
-          {!files.isLoading && !(files.data ?? []).length && <p className="text-sm text-ink-muted">No files were attached to this attempt.</p>}
-          <ul className="divide-y divide-line">{(files.data ?? []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" icon={<DownloadIcon className="h-4 w-4" aria-hidden />} onClick={() => void openFile(file.id)}>Download</Button></li>)}</ul>
+          {!attemptId && <p className="text-sm text-ink-muted">Attachments are unavailable because this submission is not linked to an attempt.</p>}
+          {files.error && <AttachmentLoadError error={files.error} onRetry={() => void files.refetch()} />}
+          {files.isSuccess && !files.data.length && <p className="text-sm text-ink-muted">No files were attached to this attempt.</p>}
+          <ul className="divide-y divide-line">{(files.isSuccess ? files.data : []).map((file) => <li key={file.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="truncate font-medium text-ink">{file.original_filename} <span className="text-xs font-normal text-ink-subtle">{formatBytes(file.size_bytes)}</span></span><Button size="sm" variant="ghost" icon={<DownloadIcon className="h-4 w-4" aria-hidden />} onClick={() => void openFile(file.id)}>Download</Button></li>)}</ul>
         </Card>
 
         <Card title="Submitted answers">
-          {reflections.length ? <ul className="space-y-3">{reflections.map((reflection, index) => <li key={index} className="text-sm"><p className="text-xs font-semibold text-ink-subtle">{reflection.prompt}</p><p className="mt-0.5 text-ink">{reflection.response || 'No response recorded.'}</p></li>)}</ul> : <p className="text-sm text-ink-muted">No written answers or reflections were submitted with this attempt.</p>}
+          <WrittenAnswers item={item} />
         </Card>
 
         <Card title="Attempt history">
@@ -232,6 +237,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           {criteria.length === 0 && <div className="mt-4"><Button variant="primary" disabled={!canRelease} onClick={() => setConfirmRelease(true)}>Release Grade</Button></div>}
           {item.assessment && <p className="mt-3 text-xs text-ink-subtle">Assessment last saved {formatDateTime(item.assessment.reviewedAt)}.</p>}
           {notice && <p role="status" className="mt-3 rounded-md bg-ok-soft p-3 text-sm text-ok">{notice}</p>}
+          {fileError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{fileError}</p>}
           {mutationError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{mutationError instanceof Error ? mutationError.message : 'The change could not be saved.'}</p>}
         </div>
       </aside>

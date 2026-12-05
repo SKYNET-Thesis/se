@@ -36,7 +36,7 @@ describe('ActivityReader loading isolation', () => {
       data: {
         id: 'lesson-old',
         course_id: 'course-1',
-        course_title: 'Robotics Fundamentals',
+        course_title: 'Robotics Fundamentals', sectionSource: 'legacy',
         title: 'Old lesson must not flash',
         ordinal: 1,
         status: 'current',
@@ -68,7 +68,7 @@ describe('ActivityReader loading isolation', () => {
     const l2Data = {
       id: 'lesson-2',
       course_id: 'course-1',
-      course_title: 'Robotics Fundamentals',
+      course_title: 'Robotics Fundamentals', sectionSource: 'legacy',
       title: 'Move the Robot',
       ordinal: 2,
       status: 'current',
@@ -274,7 +274,7 @@ describe('ActivityReader loading isolation', () => {
     const l5QualifiedData = {
       id: 'lesson-5',
       course_id: 'course-1',
-      course_title: 'Robotics Fundamentals',
+      course_title: 'Robotics Fundamentals', sectionSource: 'legacy',
       title: 'Physical Robot Lab',
       ordinal: 5,
       status: 'in_progress',
@@ -499,5 +499,21 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('100% — All 5 Modules Completed');
       expect(container.textContent).toContain('pv-l4-2');
     });
+  });
+
+  it('shows only the authored text in an authored guided practice, not the built-in mission', async () => {
+    mocks.query.mockReturnValue({ isLoading: false, data: {
+      id: 'm2', course_id: 'course-1', course_title: 'LEARN', title: 'Authored module', ordinal: 2, sectionSource: 'database', status: 'current', progressPercent: 0, lockReason: null, prerequisites: [],
+      content: { version: 1, summary: 'S', learningObjectives: [], conceptSections: [], robotConcept: '', taskPreview: '', estimatedMinutes: 10, safetyNotes: [], completionCriteria: '' },
+      databaseSections: [{ id: 's', title: 'Authored section', ordinal: 1, activities: [{ id: 'g', title: 'Authored practice', type: 'guided_practice', ordinal: 1, required: true, content: { version: 1, instructions: 'Wave twice.' } }] }],
+      assignment: null, activeAttempt: null, priorAttempt: null, created_at: '',
+    } });
+    await act(async () => {
+      root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/m2/activities/g']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('Wave twice.');
+    expect(container.textContent).toContain('Open practice workspace');
+    expect(container.textContent).not.toContain('Target A');
   });
 });

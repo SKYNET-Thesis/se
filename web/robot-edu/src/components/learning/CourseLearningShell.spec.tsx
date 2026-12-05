@@ -16,7 +16,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
   return { ...actual, progressionApi: { ...actual.progressionApi, coursePath: mocks.path, activityProgress: mocks.progress, completeActivity: mocks.complete }, catalogApi: { ...actual.catalogApi, lessonDetail: mocks.lessonDetail } };
 });
 
-const lesson = { id: 'lesson-2', course_id: 'course-1', course_title: 'Robotics Fundamentals', title: 'Move the Robot', ordinal: 2, content: { version: 1, summary: 'Movement', learningObjectives: [], conceptSections: [{ title: 'Movement', content: 'Move safely.' }], robotConcept: 'Motion', taskPreview: 'Reach target', estimatedMinutes: 20, safetyNotes: [], completionCriteria: 'Pass', lessonType: 'symbolic_program' }, objectives: [], status: 'current', progressPercent: 0, lockReason: null, prerequisites: [], qualification: null, assignment: { id: 'a2', classroomAssignmentId: 'd2', title: 'Reach the Target', instructions: 'Build a sequence.', allowedBlocks: [], constraints: { kind: 'symbolic_program' }, challengeTitle: 'Reach the Target', challengeDescription: 'Move to target.' }, activeAttempt: null, priorAttempt: null, created_at: '2026-10-31T00:00:00Z' } as LessonDetailResponse;
+const lesson = { id: 'lesson-2', course_id: 'course-1', course_title: 'Robotics Fundamentals', sectionSource: 'legacy', title: 'Move the Robot', ordinal: 2, content: { version: 1, summary: 'Movement', learningObjectives: [], conceptSections: [{ title: 'Movement', content: 'Move safely.' }], robotConcept: 'Motion', taskPreview: 'Reach target', estimatedMinutes: 20, safetyNotes: [], completionCriteria: 'Pass', lessonType: 'symbolic_program' }, objectives: [], status: 'current', progressPercent: 0, lockReason: null, prerequisites: [], qualification: null, assignment: { id: 'a2', classroomAssignmentId: 'd2', title: 'Reach the Target', instructions: 'Build a sequence.', allowedBlocks: [], constraints: { kind: 'symbolic_program' }, challengeTitle: 'Reach the Target', challengeDescription: 'Move to target.' }, activeAttempt: null, priorAttempt: null, created_at: '2026-10-31T00:00:00Z' } as LessonDetailResponse;
 
 describe('CourseLearningShell', () => {
   let root: Root; let container: HTMLDivElement; let client: QueryClient;
@@ -31,6 +31,14 @@ describe('CourseLearningShell', () => {
     mocks.rows = [];
   });
   afterEach(() => { act(() => root.unmount()); client.clear(); container.remove(); });
+
+  it('never outlines invented activities for another module of an authored course', async () => {
+    await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter><CourseLearningShell courseId="course-1" lessonId="lesson-2" lesson={{ ...lesson, sectionSource: 'database' }}><div /></CourseLearningShell></MemoryRouter></QueryClientProvider>); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(container.textContent).toContain('Open this module to see its activities.');
+    expect(container.textContent).toContain('No activities have been published in this module yet.');
+    for (const invented of ['Understanding Meet Your Robot', 'Safety & Assessment', 'Robot Concept in Action', 'Practice Quiz']) expect(container.textContent).not.toContain(invented);
+  });
 
   it('renders five authoritative lesson entries and accessible mobile material control', async () => {
     const pathOverride = { lessons: [1, 2, 3, 4, 5].map((ordinal) => ({ id: `lesson-${ordinal}`, code: `C1-L${ordinal}`, ordinal, title: ['Meet Your Robot', 'Move the Robot', 'Grab & Release', 'Pick & Place', 'Physical Robot Lab'][ordinal - 1], status: ordinal === 1 ? 'completed' : ordinal === 2 ? 'current' : 'locked', progressPercent: ordinal === 1 ? 100 : 0, prerequisite: [], lockReason: ordinal > 2 ? { message: 'Complete the previous lesson.' } : null, completedAt: null })) as never };

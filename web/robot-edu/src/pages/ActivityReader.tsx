@@ -15,6 +15,7 @@ import {
 import { CourseLearningShell } from '../components/learning/CourseLearningShell';
 import {
   buildLessonActivities,
+  hasBuiltInContent,
   activityTypeLabels,
 } from '../components/learning/lessonActivities';
 import { countLabel } from '../lib/terms';
@@ -987,6 +988,19 @@ export function ActivityReader() {
   }
 
   const activities = buildLessonActivities(lesson);
+  // The fixed explanations below belong to the built-in Course 1; an authored activity shows only what its author wrote.
+  const builtIn = hasBuiltInContent(lesson);
+  if (activities.length === 0) {
+    return (
+      <CourseLearningShell courseId={courseId} lessonId={lessonId} lesson={lesson}>
+        <div className="rounded-xl border border-line bg-surface p-8">
+          <h1 className="text-2xl font-bold text-ink">{lesson.title}</h1>
+          <p className="mt-2 text-ink-muted">{lesson.sectionSource ? 'No activities have been published in this module yet.' : 'Activities could not be loaded. Reload the page to try again.'}</p>
+          <Link to={`/courses/${courseId}`} className="mt-4 inline-block text-sm font-semibold text-accent-ink underline">Back to Course Path</Link>
+        </div>
+      </CourseLearningShell>
+    );
+  }
   const index = activities.findIndex((item) => item.id === activityId);
   const studentHome = !role || role === 'student';
   const activity = activities[index] ?? activities[0];
@@ -1098,9 +1112,10 @@ export function ActivityReader() {
             activity.content?.version === 1 && Array.isArray(activity.content.blocks) ?
               <StudentActivityContent activityId={activity.id} content={activity.content} token={session?.access_token ?? ''} /> : <>
               <p className="text-lg leading-relaxed text-ink-muted">
-                {activity.description}
+                {activity.description || (builtIn ? '' : 'This activity has no content yet.')}
               </p>
 
+              {builtIn && <>
               <section className="space-y-6">
                 <h2 className="text-2xl font-bold tracking-tight text-ink">
                   Learn the Concepts
@@ -1161,6 +1176,7 @@ export function ActivityReader() {
                   </ul>
                 </section>
               ) : null}
+              </>}
             </>
           )}
 
@@ -1173,7 +1189,7 @@ export function ActivityReader() {
                 {activity.description}
               </p>
 
-              {lesson.ordinal === 5 ? (
+              {!builtIn ? null : lesson.ordinal === 5 ? (
                 <section className="space-y-6">
                   {lesson.qualification ? (
                     <div className="rounded-2xl border-2 border-ok/30 bg-[linear-gradient(135deg,#f0fdf4_0%,#ffffff_100%)] p-7 space-y-5 shadow-sm">
@@ -1316,6 +1332,7 @@ export function ActivityReader() {
                     <TargetIcon className="h-5 w-5 text-accent-ink" />
                     <h2 className="text-2xl font-bold text-ink">Your Practice Mission</h2>
                   </div>
+                  {builtIn && <>
                   <p className="mt-3 text-ink/90">
                     Program the left arm to:
                   </p>
@@ -1324,6 +1341,7 @@ export function ActivityReader() {
                     <li><strong className="text-ink">move to Target A</strong> using 3D workspace coordinates.</li>
                     <li><strong className="text-ink">wait</strong> for motion stabilization.</li>
                   </ol>
+                  </>}
                 </div>
 
                 {lesson.assignment?.allowedBlocks?.length ? (
@@ -1360,11 +1378,12 @@ export function ActivityReader() {
                 <h2 className="text-2xl font-bold tracking-tight text-ink">
                   Authoritative 3D Simulation
                 </h2>
-                <p className="text-ink/90">
+                {builtIn && <p className="text-ink/90">
                   Run the simulation to verify that your robot sequence reaches Target A with correct timing and trajectory.
-                </p>
+                </p>}
 
                 <div className="rounded-xl border border-line bg-surface p-6 space-y-4 shadow-hairline">
+                  {builtIn && <>
                   <h3 className="text-base font-semibold text-ink">Simulation Target Details</h3>
                   <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
                     <div className="rounded-lg bg-sunken p-3">
@@ -1380,6 +1399,7 @@ export function ActivityReader() {
                       <dd className="mt-1 font-mono font-semibold text-ink">home → move → wait</dd>
                     </div>
                   </dl>
+                  </>}
 
                   <div className="pt-2">
                     <button
@@ -1401,7 +1421,7 @@ export function ActivityReader() {
                 {activity.description}
               </p>
 
-              {lesson.ordinal === 5 ? (
+              {lesson.ordinal === 5 && (builtIn || activity.id === `${lesson.id}-evidence` || activity.id === `${lesson.id}-reflection`) ? (
                 activity.type === 'reflection' ? (
                   <PhysicalReflectionPanel lesson={lesson} courseId={courseId} />
                 ) : (
@@ -1414,7 +1434,7 @@ export function ActivityReader() {
                     <h2 className="text-2xl font-bold text-ink">Simulation Evaluation Passed</h2>
                   </div>
                   <p className="text-sm leading-relaxed text-ink/90">
-                    Complete the target-position simulation successfully using the required action sequence.
+                    {builtIn ? 'Complete the target-position simulation successfully using the required action sequence.' : "This module's practice requirement is complete."}
                   </p>
                   <p className="text-xs font-semibold uppercase tracking-wider text-ok">
                     ✓ Verified by server
@@ -1442,7 +1462,7 @@ export function ActivityReader() {
                     <h2 className="text-2xl font-bold text-ink">Awaiting Simulation Completion</h2>
                   </div>
                   <p className="text-sm leading-relaxed text-ink-muted">
-                    Complete the target-position simulation successfully using the required action sequence.
+                    {builtIn ? 'Complete the target-position simulation successfully using the required action sequence.' : "Complete this module's practice to see your result."}
                   </p>
                   <p className="text-xs text-ink-muted">
                     Build and evaluate your robot sequence in the practice workspace to see your official simulation result.
