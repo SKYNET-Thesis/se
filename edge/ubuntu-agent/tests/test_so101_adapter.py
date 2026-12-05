@@ -113,12 +113,13 @@ class SO101Adapter(unittest.TestCase):
 
 
     def profile(self):
-        return {'jointLimitsDeg': {n: [-30, 30] for n in JOINTS if n != 'gripper'}, 'maxSpeedDegS': 30.0, 'maxTrackingErrorDeg': 8.0}
+        return {'jointLimitsDeg': {n: [-30, 30] for n in JOINTS if n != 'gripper'}, 'calibrationSpanDeg': {n: [-120, 120] for n in JOINTS if n != 'gripper'},
+                'maxSpeedDegS': 30.0, 'approachSpeedDegS': 30.0, 'maxTrackingErrorDeg': 8.0}
 
     def execute(self, driver):
         plan = {'schema': 'vista.so101-plan', 'schemaVersion': '1.0', 'steps': [{'op': 'move_joint', 'joint': 'shoulder_pan', 'degrees': 10, 'duration_s': 1}, {'op': 'home'}]}
         approval = X.Approval('r', X.plan_sha256(plan), 'operator', start_before=time.monotonic() + 60)
-        return X.execute_plan(plan, request_id='r', approval=approval, driver=driver, stop=threading.Event(), sleep=lambda _: None, commissioning=self.profile())
+        return X.execute_plan(plan, request_id='r', approval=approval, driver=driver, stop=threading.Event(), sleep=lambda _: None, commissioning=self.profile(), path_check=lambda start, goal: None)
 
     def test_a_commissioned_plan_runs_end_to_end_on_the_fake_bus_and_ends_with_torque_off(self):
         result = self.execute(self.driver())
@@ -133,15 +134,30 @@ class SO101Adapter(unittest.TestCase):
         self.assertEqual(FakeBus.instances[0].log, [('disconnect', True)])   # no goal write, no torque on
         with self.driver(): pass                                             # the lock was released
 
-    def test_away_from_home_torque_is_never_enabled(self):
+    def bent(self, **pose):
         original = FakeBus.__init__
 
-        def bent(bus, *a, **k):
-            original(bus, *a, **k); bus.present['elbow_flex'] = 97.0
+        def init(bus, *a, **k):
+            original(bus, *a, **k); bus.present.update(pose)
 
-        with mock.patch.object(FakeBus, '__init__', bent):
+        return mock.patch.object(FakeBus, '__init__', init)
+
+    def test_a_bent_arm_is_moved_from_its_own_pose_and_returned_there(self):
+        with self.bent(elbow_flex=97.0, shoulder_lift=-101.0):
             result = self.execute(self.driver())
-        self.assertEqual((result['state'], result['code']), ('FAILED', 'START_POSE_NOT_HOME'))
+        self.assertEqual(result['state'], 'COMPLETED', result)
+        bus = FakeBus.instances[0]
+        goals = [e[1] for e in bus.log if e[0] == 'goal']
+        torque_on = next(e for e in bus.log if e[0] == 'torque_on')
+        self.assertEqual((torque_on[1]['elbow_flex'], torque_on[1]['shoulder_lift']), (97.0, -101.0))   # goal = real pose when torque comes on
+        self.assertLessEqual(max(abs(b['elbow_flex'] - a['elbow_flex']) for a, b in zip(goals, goals[1:])), 30 * X.DT + 1e-6)
+        self.assertAlmostEqual(goals[-1]['elbow_flex'], 97.0, places=3)
+        self.assertEqual(bus.log[-1], ('disconnect', True))
+
+    def test_a_pose_outside_the_calibration_never_enables_torque(self):
+        with self.bent(elbow_flex=150.0):
+            result = self.execute(self.driver())
+        self.assertEqual((result['state'], result['code']), ('FAILED', 'OUTSIDE_COMMISSIONED_LIMITS'))
         self.assertFalse([e for e in FakeBus.instances[0].log if e[0] in ('torque_on', 'goal')])
 
     def test_a_port_held_by_another_process_is_refused(self):
