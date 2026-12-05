@@ -50,3 +50,33 @@ class SafeFollower:
             raise ActionRefused('NOT_AUTHORIZED', 'hardware ownership/approval is not valid')
         check_action(action, current=self._driver.get_observation(), dt=dt)
         return self._driver.send_action(action)
+
+
+class TrackedFollower:
+    """For a real arm. Real servos lag the target, so speed is checked between successive TARGETS and the lag has its own limit.
+    `limits`: commissioned {joint: [min, max]}; `max_error`: largest allowed |measured - last target| in degrees."""
+
+    def __init__(self, driver, authorize, limits, max_speed, max_error):
+        self._driver, self._authorize, self._limits = driver, authorize, limits
+        self._max_speed, self._max_error = max_speed, max_error
+        self._target = None
+
+    def send_action(self, action, dt):
+        if not self._authorize():
+            raise ActionRefused('NOT_AUTHORIZED', 'hardware ownership/approval is not valid')
+        measured = self._driver.get_observation()
+        if self._target is None:
+            self._target = dict(measured)
+        for joint, (low, high) in self._limits.items():
+            key = f'{joint}.pos'
+            if not abs(measured[key] - self._target[key]) <= self._max_error:   # negated <= so a NaN reading stops the run
+                raise ActionRefused('TRACKING_ERROR', f'{joint} is not following its target')
+            check_value = action.get(key)
+            if not (isinstance(check_value, (int, float)) and low <= check_value <= high):
+                raise ActionRefused('OUT_OF_RANGE', f'{joint} target outside the commissioned range')
+            if not abs(action[key] - self._target[key]) / dt <= self._max_speed + 1e-9:
+                raise ActionRefused('TOO_FAST', f'{joint} target faster than the commissioned speed')
+        check_action(action)
+        sent = self._driver.send_action(action)
+        self._target = dict(action)
+        return sent

@@ -15,7 +15,7 @@ describe('DesktopLabLauncher', () => {
     const container = document.createElement('div');
     const root = createRoot(container);
     act(() => root.render(<MemoryRouter><DesktopLabLauncher classroomAssignmentId={id} /></MemoryRouter>));
-    expect(container.textContent).toContain('Have you installed VISTA Lab Station?');
+    expect(container.textContent).toContain('Cần cài hoặc cập nhật VISTA Desktop để mở bài từ Web.');
     expect(container.querySelector('a')?.getAttribute('href')).toBe(`/download?returnTo=%2Fmy-learning%2F${id}`);
     expect(container.querySelector('button')?.disabled).toBe(true);
     act(() => root.unmount());
