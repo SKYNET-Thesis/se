@@ -9,7 +9,7 @@ Branch `feat/student-python-edge-lab` (draft PR SKYNET-Thesis/se#316, base `deve
 | # | Gate | State | Notes |
 |---|---|---|---|
 | 1 | Rotate `DEVICE_TOKEN_SECRET` (AWS Secrets Manager) | **OWNER, not done** | I never read or print it; required ≥ 48 chars; `DEVICE_PROVISIONING_ENABLED=true` also needed |
-| 2 | Re-run the membership SQL (`docs/operations/membership_window_impact.single_query.sql`) | **OWNER, not done** | last result on file: 59 valid, 0 expired, 0 not-started; re-run right before R-V and before deploy |
+| 2 | Re-run the membership SQL (`docs/operations/sql/membership_window_impact.single_query.sql`) | **OWNER, not done** | last result on file: 59 valid, 0 expired, 0 not-started; re-run right before R-V and before deploy |
 | 3 | Verify an actual backup **and** a recovery | **OWNER/workflow, not verified** | no Production access here; the workflow has `managed` and `logical` (dump + restore test) modes |
 | 4 | Pre-existing failing checks `website-public-smoke`, `platform-system-admin` | **Not changed by this work; still to be classified by the owner** | they predate #316/W; I did not hide or "fix" them; local `platform-system-admin` result is in the acceptance matrix |
 | 5 | New migrations | R, V (scope R-V) and W (scope W): each its own scope, pinned, verifier + manifest + fresh-bootstrap + disposable-DB tests | W is **independent** of R-V and unapproved |

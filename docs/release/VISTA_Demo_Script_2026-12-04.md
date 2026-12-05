@@ -7,6 +7,14 @@
 
 Mọi thứ chạy **local, loopback, dùng một lần**. Đã chạy lại từ đầu bằng `scripts/demo/start_local_demo.sh` và duyệt bằng trình duyệt thật (`web/robot-edu/scripts/demo-walkthrough.mjs`: 6/6 bước, đăng nhập bằng form thật qua IdP giả lập local). **Không có robot, không serial, không Production.**
 
+## Cập nhật 04/12/2026 — chế độ Production, commit đã kiểm chứng, phương án dự phòng local
+* **Commit Production đã kiểm chứng (known-good): `84aa30f319763392b06500a151699b8dc4765ef4`** — web `https://skynex.best`, API `https://api.skynex.best` (cả hai báo đúng SHA này; xem `VISTA_Production_Evidence_20261204.md`). **Chưa đóng băng**: chỉ đóng băng (tag) sau khi `VISTA_Production_E2E_Runbook_20261204.md` đạt PASS toàn bộ.
+* **Bản 5 phút (Production, sau khi E0–E2 PASS):** Student đăng nhập → `/python-lab` → Run simulation → `COMPLETED` + `Simulation passed (mujoco)` → Submit vào bài Python → Instructor mở bài nộp. Nhắc rõ: mô phỏng, không robot thật.
+* **Bản 12–15 phút (Production):** mục 3A (School Admin thêm thiết bị, Online) → mục 3 (Python Lab + lỗi có chủ đích) → 3C (hỗ trợ kỹ thuật, bảo hành **Unknown**) → 3B (Hỏi giảng viên) → tách tenant (trường khác nhận "not found") → Instructor chấm. Mục vật lý SO-101 **chỉ** nếu owner đã duyệt nghiệm thu vật lý; hiện chưa.
+* **Chỉ làm khi đã PASS:** mọi mục trên Production phụ thuộc E0–E7; mục nào chưa PASS thì nói "đã triển khai, chưa nghiệm thu Production".
+* **Dự phòng local (không phụ thuộc Production):** `scripts/demo/start_local_demo.sh` (một lệnh; chạy lại sau khi khởi động máy). Lưu ý: sau khi Edge của máy này được ghi danh vào Production, script sẽ tự bật một agent Edge riêng cho local (không dùng service systemd đang trỏ Production).
+* **Giới hạn phải nói:** chính sách bảo hành là DRAFT; không có thông báo email/push; Desktop mới (guard, onboarding, refresh) chưa nằm trong bản phát hành Desktop công bố; Physical Accepted = chưa.
+
 ## 0. Khởi động (một lệnh, ~1–3 phút; chạy lại sau mỗi lần khởi động máy)
 ```
 cd ~/Code/vista/se-student-python-edge
