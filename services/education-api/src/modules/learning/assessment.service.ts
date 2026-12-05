@@ -273,7 +273,7 @@ export class AssessmentService {
     const rows=await this.prisma.$queryRaw<Record<string,unknown>[]>`
       SELECT e.id,e.execution_mode AS "executionMode",e.method,e.status,e.started_at AS "startedAt",
         e.ended_at AS "endedAt",e.created_at AS "createdAt",
-        jsonb_build_object('programVersionId',e.input_snapshot->>'programVersionId','runtimeAdapterMode',e.input_snapshot->>'runtimeAdapterMode','simulationVerified',((e.output_snapshot->'simulation'->>'verified')='true')) AS provenance,
+        jsonb_build_object('programVersionId',e.input_snapshot->>'programVersionId','runtimeAdapterMode',e.input_snapshot->>'runtimeAdapterMode','simulationVerified',((e.output_snapshot->'simulation'->>'verified')='true'),'physicalVerified',((e.output_snapshot->'physical'->>'verified')='true')) AS provenance,
         CASE WHEN e.execution_mode='real_robot' THEN jsonb_build_object(
           'state',e.output_snapshot->>'state','errorCode',e.output_snapshot->>'errorCode',
           'startedAtMs',e.output_snapshot->'startedAtMs','endedAtMs',e.output_snapshot->'endedAtMs'
@@ -332,7 +332,7 @@ export class AssessmentService {
         AND ca.classroom_id=${submission.classroom_id}::uuid
       ORDER BY e.created_at DESC`;
     // The execution source is derived here, on the server, from what was persisted at run time (see execution-provenance.ts); the web only displays it.
-    return (rows??[]).map((row)=>{const stored=row.provenance as {runtimeAdapterMode?:string|null;simulationVerified?:boolean|null}|null;return {...row,executionProvenance:classifyExecution({executionMode:String(row.executionMode),runtimeMode:stored?.runtimeAdapterMode??null,simulationVerified:stored?.simulationVerified??null})};});
+    return (rows??[]).map((row)=>{const stored=row.provenance as {runtimeAdapterMode?:string|null;simulationVerified?:boolean|null;physicalVerified?:boolean|null}|null;return {...row,executionProvenance:classifyExecution({executionMode:String(row.executionMode),runtimeMode:stored?.runtimeAdapterMode??null,simulationVerified:stored?.simulationVerified??null,physicalVerified:stored?.physicalVerified??null})};});
   }
   private detail(submissionId:string, db:Pick<PrismaService,"$queryRaw">=this.prisma){return db.$queryRaw<Record<string,unknown>[]>`
     SELECT s.id,s.assignment_id,s.learner_user_id,s.program_id,s.program_version_id,s.status,s.submitted_at,s.origin,s.reflection AS "submittedReflection",

@@ -94,6 +94,7 @@ interface ExecutionRecord {
   runtime_mode?: string | null;
   /** The server's own verdict on the runtime's simulation proof, persisted with the run (null for runs that carry none). */
   simulation_verified?: boolean | null;
+  physical_verified?: boolean | null;
   organization_id: string;
 }
 
@@ -778,7 +779,8 @@ export class PhysicalExecutionService {
         COALESCE(e.input_snapshot->>'runtimeRunId',cs.metadata->>'runtimeRunId') AS run_id,
         COALESCE((e.input_snapshot->>'runtimeStarted')::boolean,(cs.metadata->>'runtimeStarted')::boolean,false) AS runtime_started,
         COALESCE(e.input_snapshot->>'runtimeAdapterMode',cs.metadata->>'runtimeAdapterMode') AS runtime_mode,
-        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified
+        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified,
+        ((e.output_snapshot->'physical'->>'verified') = 'true') AS physical_verified
       FROM public.learning_experiments e
       JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.robots r ON r.id=cs.robot_id
@@ -932,12 +934,14 @@ export class PhysicalExecutionService {
       program_version_id: string | null;
       course_id: string | null;
       l5_lesson_id: string | null;
+      physical_verified?: boolean | null;
     }>>`
       SELECT
         e.learner_user_id::text,
         e.execution_mode,
         e.input_snapshot->>'runtimeAdapterMode' AS runtime_mode,
         e.input_snapshot->>'programVersionId' AS program_version_id,
+        ((e.output_snapshot->'physical'->>'verified') = 'true') AS physical_verified,
         COALESCE(l.course_id::text, enrolled.course_id::text) AS course_id,
         COALESCE(l5.id::text, (SELECT l5_alt.id::text FROM public.learning_lessons l5_alt WHERE l5_alt.course_id = COALESCE(l.course_id, enrolled.course_id) AND l5_alt.ordinal = 5)) AS l5_lesson_id
       FROM public.learning_experiments e
@@ -960,7 +964,7 @@ export class PhysicalExecutionService {
 
     // A physical practical is satisfied ONLY by a verified physical execution. Provenance comes from what the server persisted when the run started
     // (never from the browser). A mock, fake or unverified runtime still records its result, but it does not complete the lesson.
-    const provenance = classifyExecution({ executionMode: row.execution_mode, runtimeMode: row.runtime_mode });
+    const provenance = classifyExecution({ executionMode: row.execution_mode, runtimeMode: row.runtime_mode, physicalVerified: row.physical_verified === true });
     if (!satisfiesPhysicalPractical(provenance)) {
       await tx.$executeRaw`
         INSERT INTO public.learning_experiment_events(experiment_id,event_index,event_type,event_data)
@@ -1014,7 +1018,7 @@ export class PhysicalExecutionService {
       id: execution.experiment_id, status: state,
       robot: { id: execution.robot_id, name: execution.robot_name, model: execution.robot_model, serial: execution.robot_serial },
       programVersion: { id: execution.program_version_id },
-      runtime: { mode: execution.runtime_mode ?? null, provenance: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode, simulationVerified: execution.simulation_verified }), physical: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode }) === "PHYSICAL_ROBOT" },
+      runtime: { mode: execution.runtime_mode ?? null, provenance: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode, simulationVerified: execution.simulation_verified, physicalVerified: execution.physical_verified }), physical: classifyExecution({ executionMode: "real_robot", runtimeMode: execution.runtime_mode, physicalVerified: execution.physical_verified }) === "PHYSICAL_ROBOT" },
       startedAt: typeof snapshot.startedAtMs === "number" ? new Date(snapshot.startedAtMs).toISOString() : null,
       endedAt: typeof snapshot.endedAtMs === "number" ? new Date(snapshot.endedAtMs).toISOString() : null,
       error: this.safeRuntimeError(snapshot.errorCode),

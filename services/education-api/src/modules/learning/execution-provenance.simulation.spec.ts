@@ -34,7 +34,8 @@ describe('a real simulation is classified from a verified proof, never from a la
   it('a verified simulation can never be physical, and declaring simulation does not change what counts as physical', () => {
     const mixed = env({ VISTA_SIMULATION_RUNTIME_MODES: 'mujoco_simulation', VISTA_PHYSICAL_RUNTIME_MODES: 'so101_follower' });
     expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'mujoco_simulation', simulationVerified: true }, mixed)).not.toBe('PHYSICAL_ROBOT');
-    expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'so101_follower', simulationVerified: true }, mixed)).toBe('PHYSICAL_ROBOT');
+    expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'so101_follower', simulationVerified: true }, mixed)).toBe('UNVERIFIED_RUNTIME');   // a simulation verdict is not a physical one
+    expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'so101_follower', physicalVerified: true }, mixed)).toBe('PHYSICAL_ROBOT');
   });
 
   it('a missing or unknown runtime identity stays UNVERIFIED even when the flag says verified', () => {
@@ -47,7 +48,7 @@ describe('a real simulation is classified from a verified proof, never from a la
     expect(classifyExecution({ executionMode: 'simulation' }, env())).toBe('SIMULATION');
     expect(classifyExecution({ executionMode: 'schematic' }, env())).toBe('SIMULATION');
     expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'fake_follower' }, env())).toBe('MOCK_RUNTIME');
-    expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'so101_follower' }, env({ VISTA_PHYSICAL_RUNTIME_MODES: 'so101_follower' }))).toBe('PHYSICAL_ROBOT');
+    expect(classifyExecution({ executionMode: 'real_robot', runtimeMode: 'so101_follower', physicalVerified: true }, env({ VISTA_PHYSICAL_RUNTIME_MODES: 'so101_follower' }))).toBe('PHYSICAL_ROBOT');
     expect(classifyExecution({ executionMode: 'other' }, env())).toBe('UNVERIFIED_RUNTIME');
   });
 });

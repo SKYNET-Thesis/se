@@ -465,7 +465,7 @@ describe("PhysicalExecutionService Gate 1", () => {
         program_version_id: scope().program_version_id, status: "running", run_id: "wf03-19191919-1919-4191-8191-191919191919",
       }])
       .mockResolvedValueOnce([{
-        learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter",
+        learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter", physical_verified: true,
         program_version_id: scope().program_version_id, course_id: "course-1", l5_lesson_id: "l5-id",
       }])
       .mockResolvedValueOnce([{ id: "eval-pass" }]);
@@ -681,7 +681,7 @@ describe("PhysicalExecutionService Gate 1", () => {
           program_version_id: scope().program_version_id, status: "running", run_id: "wf03-exp-1",
         }])
         .mockResolvedValueOnce([{
-          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter",
+          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter", physical_verified: true,
           program_version_id: scope().program_version_id, course_id: "course-1", l5_lesson_id: "l5-id",
         }])
         .mockResolvedValueOnce([{ id: "eval-pass" }]);
@@ -690,7 +690,7 @@ describe("PhysicalExecutionService Gate 1", () => {
       expect(res.status).toBe("succeeded");
     });
 
-    const withRuntimeMode = (runtimeMode: string | null) => {
+    const withRuntimeMode = (runtimeMode: string | null, verified = true) => {
       queryRaw
         .mockResolvedValueOnce([{
           experiment_id: "exp-1", control_session_id: "sess-1",
@@ -698,7 +698,7 @@ describe("PhysicalExecutionService Gate 1", () => {
           program_version_id: scope().program_version_id, status: "running", run_id: "wf03-exp-1",
         }])
         .mockResolvedValueOnce([{
-          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: runtimeMode,
+          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: runtimeMode, physical_verified: verified,
           program_version_id: scope().program_version_id, course_id: "course-1", l5_lesson_id: "l5-id",
         }])
         .mockResolvedValueOnce([{ id: "eval-pass" }]);
@@ -728,6 +728,12 @@ describe("PhysicalExecutionService Gate 1", () => {
       expect(progression.completeLesson).toHaveBeenCalledTimes(1);
     });
 
+    it("Q5. a declared physical adapter WITHOUT a verified physical attestation does not complete the lesson", async () => {
+      withRuntimeMode("declared_physical_adapter", false);
+      await service.status(user as never, "exp-1");
+      expect(progression.completeLesson).not.toHaveBeenCalled();
+    });
+
     it("Q. Runtime success -> C1-L5 completed", async () => {
       queryRaw
         .mockResolvedValueOnce([{
@@ -736,7 +742,7 @@ describe("PhysicalExecutionService Gate 1", () => {
           program_version_id: scope().program_version_id, status: "running", run_id: "wf03-exp-1",
         }])
         .mockResolvedValueOnce([{
-          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter",
+          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter", physical_verified: true,
           program_version_id: scope().program_version_id, course_id: "course-1", l5_lesson_id: "l5-id",
         }])
         .mockResolvedValueOnce([{ id: "eval-pass" }]);
@@ -794,7 +800,7 @@ describe("PhysicalExecutionService Gate 1", () => {
           program_version_id: scope().program_version_id, status: "succeeded", run_id: "wf03-exp-1",
         }])
         .mockResolvedValueOnce([{
-          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter",
+          learner_user_id: user.vistaUserId, execution_mode: "real_robot", runtime_mode: "declared_physical_adapter", physical_verified: true,
           program_version_id: scope().program_version_id, course_id: "course-1", l5_lesson_id: "l5-id",
         }])
         .mockResolvedValueOnce([{ id: "eval-pass" }]);
