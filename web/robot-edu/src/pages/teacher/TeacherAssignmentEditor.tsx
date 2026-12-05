@@ -1,4 +1,5 @@
 import { AttachmentsToggle } from '../../components/assignments/AttachmentsToggle';
+import { HintsSettings } from '../../components/assignments/HintsSettings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BotIcon, ChevronLeftIcon, InfoIcon, LockIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -58,6 +59,7 @@ export function TeacherAssignmentEditor() {
   const [challengeId, setChallengeId] = useState('');
   const [pythonLab, setPythonLab] = useState(false);
   const [requiresDesktop, setRequiresDesktop] = useState(false);
+  const [useTemplate, setUseTemplate] = useState(false);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
@@ -85,7 +87,9 @@ export function TeacherAssignmentEditor() {
     initialDesktop.current = (existing.constraints as { requiresDesktop?: boolean } | null | undefined)?.requiresDesktop === true;
     setRequiresDesktop(initialDesktop.current);
     initial.current = { classroomId, lessonId: existing.lesson_id, challengeId: existing.challenge_id ?? '', title: existing.title, instructions: existing.instructions ?? '' };
-  }, [existing, classroomId]);
+    // Only the form's own fields re-hydrate it: a refetch after saving hints must not discard what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing?.assignment_id, existing?.lesson_id, existing?.challenge_id, existing?.title, existing?.instructions, (existing?.constraints as { requiresDesktop?: boolean } | null | undefined)?.requiresDesktop, classroomId]);
 
   const readOnly = existingMode && (viewRoute || (existing ? existing.status !== 'draft' : true));
   // The API only updates title and instructions of a draft, including one saved during a failed publish.
@@ -100,6 +104,9 @@ export function TeacherAssignmentEditor() {
 
   const option = deliveryOptions.data?.find((item) => item.lesson_id === lessonId);
   const challenge = option?.challenges.find((item) => item.id === challengeId);
+  // The module's course practical, chosen by ID: the instructor may rename the assignment and still get its hints and rubric.
+  const practical = !existingMode && !challengeId ? option?.practical_template ?? null : null;
+  const templateId = practical && useTemplate && pythonLab ? practical.id : undefined;
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
   // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
   const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
@@ -108,7 +115,7 @@ export function TeacherAssignmentEditor() {
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
-  const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : option?.rubric ?? [];
+  const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : templateId ? practical!.rubric : option?.rubric ?? [];
   const gradingMethod = academic.data ? academic.data.gradingMethod : existing?.grading_method;
   const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod, isPython) : null;
   const challengeName = challenge?.title ?? (challengeId && challengeId === existing?.challenge_id ? existing.challenge_title ?? 'Selected challenge' : null);
@@ -132,7 +139,7 @@ export function TeacherAssignmentEditor() {
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
     if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, desktopSupported ? requiresDesktop : undefined)); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}), requiresDesktop: desktopSupported && requiresDesktop })) as { assignment_id: string };
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}), requiresDesktop: desktopSupported && requiresDesktop })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -196,7 +203,9 @@ export function TeacherAssignmentEditor() {
             <Field label="Course" hint="Set by the classroom’s course offering.">{(props) => <input {...props} readOnly className={`${inputClasses} bg-sunken`} value={courseTitle || (classroomId && deliveryOptions.isLoading ? 'Loading…' : '')} placeholder="Select a classroom" />}</Field>
             <Field label="Module" error={visibleError('lessonId')} hint={noModules ? "This classroom's course has no modules yet, so there is nothing to assign. Add modules to the course in the Course Builder, then create the assignment." : undefined}>{(props) => (
               <select {...props} required disabled={disabledAll || lockedStructure || !classroomId || noModules} className={inputClasses} value={lessonId}
-                onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); }}>
+                onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); setPythonLab(next.language === 'python');
+                  const chosen = deliveryOptions.data?.find((item) => item.lesson_id === event.target.value);
+                  setUseTemplate(Boolean(chosen?.practical_template && chosen.source_template_id === chosen.practical_template.id)); }}>
                 <option value="">Select a module</option>{(deliveryOptions.data ?? []).map((item) => <option key={item.lesson_id} value={item.lesson_id}>{item.lesson_title}</option>)}
               </select>)}</Field>
             <div className="hidden sm:block" />
@@ -217,6 +226,11 @@ export function TeacherAssignmentEditor() {
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
               <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={isPython} disabled={disabledAll || lockedStructure || Boolean(challengeId)} onChange={(event) => setPythonLab(event.target.checked)} aria-label="Python Lab assignment" />
                 <span><strong>Python Lab assignment</strong> — students write Python, run it in simulation on a school Edge device and submit a completed run. Graded by you with the rubric; nothing is graded automatically. {lockedStructure ? 'The language cannot be changed after creation.' : 'Not available together with a Blockly challenge.'}</span></label>
+              {practical && (
+                <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={Boolean(templateId)} disabled={disabledAll || lockedStructure} aria-label="Use course practical template"
+                  onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPythonLab(true); }} />
+                  <span><strong>Use course practical template</strong> “{practical.title}” — copies its hints and rubric. You can rename the assignment.</span></label>
+              )}
               <Field label="Challenge" hint={isPython ? 'Python Lab assignments do not use a Blockly challenge.' : lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
                 <select {...props} disabled={disabledAll || lockedStructure || !lessonId || isPython} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
                   <option value="">No challenge</option>{challengeId && !challenge && <option value={challengeId}>{challengeName}</option>}{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -242,6 +256,12 @@ export function TeacherAssignmentEditor() {
               {existingMode && existing && assignmentId && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' && (
                 <AttachmentsToggle classroomId={classroomId} assignmentId={assignmentId} token={token} initial={Boolean((existing.constraints as { attachments?: { enabled?: boolean } } | null | undefined)?.attachments?.enabled)} />
               )}
+              {existingMode && existing && assignmentId && isPython && (
+                <HintsSettings key={assignmentId} classroomId={classroomId} assignmentId={assignmentId} token={token}
+                  initialHints={(existing.constraints as { hints?: string[] } | null | undefined)?.hints ?? []}
+                  initialEnabled={(existing.constraints as { hintsEnabled?: boolean } | null | undefined)?.hintsEnabled !== false}
+                  onSaved={() => void queryClient.invalidateQueries({ queryKey: teacherLearningKeys.assignments(classroomId) })} />
+              )}
               {existingMode && existing && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check'
                 ? <div className="mt-4"><AssignmentConfigPanel classroomId={classroomId} assignmentId={assignmentId!} token={token} schedule={{ availableFrom: existing.available_from, dueAt: existing.due_at, closeAt: existing.close_at, maxAttempts: existing.max_attempts }} /></div>
                 : <div className="mt-3"><Note>Save the draft first; then the opening/due/closing dates, attempt limit and rubric can be configured here.</Note></div>}
@@ -254,7 +274,7 @@ export function TeacherAssignmentEditor() {
                 <table className="mt-2 w-full text-left text-sm"><thead className="text-xs text-ink-muted"><tr><th scope="col" className="py-1.5 pr-3 font-medium">Criterion</th><th scope="col" className="py-1.5 text-right font-medium">Max points</th></tr></thead>
                   <tbody className="divide-y divide-line">{rubric.map((criterion, index) => <tr key={`${criterion.title}-${index}`}><td className="py-2 pr-3"><span className="font-medium text-ink">{criterion.title}</span>{criterion.description && <span className="block text-xs text-ink-muted">{criterion.description}</span>}</td><td className="py-2 text-right tabular-nums text-ink-muted">{Number(criterion.maxPoints)}</td></tr>)}</tbody></table>
               ) : <div className="mt-2"><Note tone="warn">{existing ? 'This assignment has no rubric criteria, so there is nothing to score yet. Students can still submit and receive written feedback.' : lessonId ? 'No rubric is stored for this module, so there is nothing to score yet. Students can still submit.' : 'Choose a module to see its rubric.'}</Note></div>}
-              {!existingMode && rubric.length > 0 && <p className="mt-2 text-xs text-ink-subtle">The new assignment copies these criteria from the most recent assignment of this module in your school.</p>}
+              {!existingMode && rubric.length > 0 && <p className="mt-2 text-xs text-ink-subtle">{templateId ? 'The new assignment copies these criteria from the course practical template.' : 'The new assignment copies these criteria from the most recent assignment of this module in your school.'}</p>}
               <ul className="mt-4 space-y-2 text-sm text-ink-muted">
                 <li><strong className="font-medium text-ink">Teacher grading:</strong> you score every criterion, add comments, and save the assessment.</li>
                 <li><strong className="font-medium text-ink">Machine validation:</strong> {challenge?.conditions?.length ? `deterministic symbolic checks from the challenge (${challenge.conditions.length} stored condition${challenge.conditions.length === 1 ? '' : 's'}) run on student simulations and appear as evidence for you.` : challengeId ? 'checks come from the attached challenge.' : 'available only for challenges with stored conditions; none is selected.'}</li>

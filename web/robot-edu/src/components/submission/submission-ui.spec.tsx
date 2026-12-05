@@ -132,6 +132,17 @@ describe('D03 submission UI', () => {
     const attempt = (over: Record<string, unknown> = {}) => ({ id: 'a1', classroom_assignment_id: 'ca1', attempt_number: 1, status: 'submitted', started_at: '2026-11-01T10:00:00Z', submitted_at: '2026-11-02T10:00:00Z', score: null, passed: null, has_draft: false, draft_saved_at: null, grading_released: false, grading_released_at: null, submission_id: 's1', submission_origin: 'original', file_count: 0, ...over });
     const open = () => render(<StudentAssignmentDetail />, '/my-learning/ca1');
 
+    it('opens a Python practical in the Python Lab and creates no block-editor attempt', async () => {
+      mocks.detail.mockResolvedValue(item({ constraints: { language: 'python' } }));
+      mocks.attemptHistory.mockResolvedValue([]);
+      await open();
+      expect(container.textContent).toContain('Python practical');
+      const start = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Open Python Lab') as HTMLButtonElement;
+      expect(start).toBeTruthy();
+      await act(async () => { start.click(); });
+      expect(mocks.createAttempt).not.toHaveBeenCalled();
+    });
+
     it('shows type, window, attempts used and every attempt with its own state', async () => {
       mocks.detail.mockResolvedValue(item());
       mocks.attemptHistory.mockResolvedValue([attempt({ id: 'a2', attempt_number: 2, grading_released: true, grading_released_at: '2026-11-03T10:00:00Z' }), attempt()]);

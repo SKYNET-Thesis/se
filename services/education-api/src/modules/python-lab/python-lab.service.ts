@@ -5,6 +5,7 @@ import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import type { AuthenticatedDevice } from "../devices/device-provisioning.service";
 import { PlanError, validatePlan } from "./python-plan";
+import { ProgressionService } from "../learning/progression.service";
 
 export const LEASE_SECONDS = 30;
 export const MAX_SOURCE_BYTES = 32 * 1024;
@@ -35,7 +36,7 @@ export function project(row: JobRow) {
 
 @Injectable()
 export class PythonLabService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly progression: ProgressionService) {}
 
   private async event(tx: Tx, jobId: string, from: string | null, to: string, actorType: "student" | "device" | "system" | "instructor", actorId: string | null, detail: Record<string, unknown> = {}) {
     await tx.$executeRaw`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES (${jobId}::uuid, ${from}, ${to}, ${actorType}, ${actorId}::uuid, ${JSON.stringify(detail)}::jsonb)`;
@@ -55,8 +56,8 @@ export class PythonLabService {
     let lessonRef = dto.lessonRef;
     let assignmentContext: { classroomAssignmentId: string } | null = null;
     if (dto.classroomAssignmentId) {
-      const targets = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; lesson_ref: string }>>(
-        `SELECT c.organization_id, c.id AS classroom_id, left(concat_ws(' / ', course.title, lesson.title), 120) AS lesson_ref
+      const targets = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; lesson_id: string; lesson_ref: string }>>(
+        `SELECT c.organization_id, c.id AS classroom_id, lesson.id AS lesson_id, left(concat_ws(' / ', course.title, lesson.title), 120) AS lesson_ref
          FROM public.learning_classroom_assignments ca
          JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language'='python'
          JOIN public.learning_lessons lesson ON lesson.id=a.lesson_id
@@ -70,6 +71,8 @@ export class PythonLabService {
       if (!target || target.organization_id !== dto.organizationId || (dto.classroomId && dto.classroomId !== target.classroom_id)) {
         throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run this assignment in the selected classroom." });
       }
+      // A locked module cannot be worked on through the Lab either (same rule as starting an attempt).
+      await this.progression.assertPrerequisites(this.prisma, user.vistaUserId, target.lesson_id);
       organizationId = target.organization_id;
       classroomId = target.classroom_id;
       lessonRef = target.lesson_ref;

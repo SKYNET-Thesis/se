@@ -1,22 +1,40 @@
 #!/usr/bin/env python3
-"""REAL local end-to-end acceptance: Education API (:3001) + disposable PostgreSQL (vista-int-pg) + local JWKS signer (:54323) + real Edge Agent PROCESSES + bubblewrap sandbox.
+"""REAL local end-to-end acceptance: Education API + disposable PostgreSQL + local JWKS signer + real Edge Agent PROCESSES + bubblewrap sandbox.
 Nothing here is mocked except the simulation engine ('mock' is reported as such). Never touches Production, hardware or a serial port.
-Requires: scripts/local_integration_stack.sh up; node tests/e2e/local-jwks-server.mjs (VISTA_E2E_JWKS_PORT=54323).  Run:  python3 e2e/run_local_e2e.py
+Requires a running disposable stack and its JWKS signer, named explicitly: VISTA_E2E_API_BASE_URL, VISTA_E2E_ADMIN_DATABASE_URL, VISTA_E2E_FIXTURE_FILE,
+VISTA_E2E_JWKS_PORT. There are no defaults, so this never lands on another environment by accident.
+The API-outage case also needs VISTA_E2E_API_ENV_FILE and restarts only the listener on that API's port.  Run:  python3 e2e/run_local_e2e.py
 """
-import json, os, signal, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
+import json, os, re, signal, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vista_edge import agent as A
 
-API, JWKS = 'http://127.0.0.1:3001/api/v1', 'http://127.0.0.1:54323'
+def required(name):
+    value = os.environ.get(name)
+    if not value: sys.exit(f'{name} is required (the stack under test)')
+    return value
+
+
+API, JWKS = required('VISTA_E2E_API_BASE_URL'), f"http://127.0.0.1:{required('VISTA_E2E_JWKS_PORT')}"
+DATABASE_URL = required('VISTA_E2E_ADMIN_DATABASE_URL')
 ORG, OTHER_ORG = 'f2430000-0000-4000-8000-000000000200', None
-FX = json.load(open('/tmp/vista-phase243-fixture-int.json'))
+FX = json.load(open(required('VISTA_E2E_FIXTURE_FILE')))
 OTHER_ORG = FX['otherSchoolId']
 U = FX['users']
 HERE = Path(__file__).resolve().parents[1]
 results = []
 ENGINE = os.environ.get('VISTA_E2E_ENGINE', 'mock')  # 'mujoco' runs the agents with the real MuJoCo engine (use the edge venv python)
+
+
+def api_pid():
+    """The one process listening on the API port under test; never a pattern match, which would also stop other environments' APIs."""
+    port = urllib.parse.urlsplit(API).port
+    out = subprocess.run(['ss', '-ltnpH', f'sport = :{port}'], capture_output=True, text=True, check=True).stdout
+    pids = set(re.findall(r'pid=(\d+)', out))
+    if len(pids) != 1: raise RuntimeError(f'expected one listener on port {port}, found {len(pids)}')
+    return int(pids.pop())
 
 
 def tok(auth_user_id): return json.load(urllib.request.urlopen(f'{JWKS}/token?sub={auth_user_id}'))['access_token']
@@ -28,7 +46,7 @@ def call(method, path, body=None, token=None):
         try: return e.code, json.loads(e.read() or b'{}')
         except Exception: return e.code, {}
 def psql(sql):
-    return subprocess.run(['docker', 'exec', 'vista-int-pg', 'psql', '-U', 'vista_test', '-d', 'vista_test_int', '-Atc', sql], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(['psql', DATABASE_URL, '-Atc', sql], capture_output=True, text=True, check=True).stdout.strip()
 def record(name, ok, evidence): results.append({'test': name, 'status': 'PASS' if ok else 'FAIL', 'evidence': evidence}); print(('PASS ' if ok else 'FAIL ') + name + ' :: ' + str(evidence)[:200], flush=True)
 
 student, instructor = tok(U['student']['authUserId']), tok(U['instructor']['authUserId'])
@@ -181,22 +199,26 @@ def main():
     a7 = start_agent(ident, 40, 'a7'); j = wait(kid, {'COMPLETED', 'FAILED'}, 90)
     record('Worker crash (SIGKILL) -> lease expires -> requeued -> completed by another worker', j['state'] == 'COMPLETED' and j['attempts'] == 2, {'state': j['state'], 'attempts': j['attempts']})
     # ---- API outage: agent logs offline, reconnects by itself
-    stop(a7); a8 = start_agent(ident, 3, 'a8'); time.sleep(3)
-    subprocess.run(['pkill', '-f', '^node dist/main'], check=False); time.sleep(4)
-    envf = open('/tmp/vista-int-api.env').read()
-    env = dict(os.environ, **dict(l.split('=', 1) for l in envf.splitlines() if '=' in l and not l.startswith('#')))
-    subprocess.Popen(['node', 'dist/main.js'], cwd=HERE.parents[1] / 'services/education-api', env=env, stdout=open('/tmp/vista-int-api.log', 'a'), stderr=subprocess.STDOUT)
-    for _ in range(40):
-        try: urllib.request.urlopen(f'{API}/health', timeout=2); break
-        except Exception: time.sleep(1)
-    s, b = submit('robot.home()', key='after-outage-' + uuid.uuid4().hex[:6]); j = wait(b['id'], {'COMPLETED'}, 40)
-    offline_logged = 'offline' in open('/tmp/vista-edge-a8.log').read()
-    record('API outage: agent backs off ("offline") and reconnects on its own', offline_logged and j['state'] == 'COMPLETED', {'offline_logged': offline_logged, 'after': j['state']})
-    stop(a8)
+    env_file = os.environ.get('VISTA_E2E_API_ENV_FILE')  # env of the stack under test; without it the outage is not exercised
+    if env_file:
+        stop(a7); a8 = start_agent(ident, 3, 'a8'); time.sleep(3)
+        os.kill(api_pid(), signal.SIGTERM); time.sleep(4)
+        envf = open(env_file).read()
+        env = dict(os.environ, **dict(l.split('=', 1) for l in envf.splitlines() if '=' in l and not l.startswith('#')))
+        subprocess.Popen(['node', 'dist/main.js'], cwd=HERE.parents[1] / 'services/education-api', env=env, stdout=open(env_file + '.restart.log', 'a'), stderr=subprocess.STDOUT)
+        for _ in range(40):
+            try: urllib.request.urlopen(f'{API}/health', timeout=2); break
+            except Exception: time.sleep(1)
+        s, b = submit('robot.home()', key='after-outage-' + uuid.uuid4().hex[:6]); j = wait(b['id'], {'COMPLETED'}, 40)
+        offline_logged = 'offline' in open('/tmp/vista-edge-a8.log').read()
+        record('API outage: agent backs off ("offline") and reconnects on its own', offline_logged and j['state'] == 'COMPLETED', {'offline_logged': offline_logged, 'after': j['state']})
+        stop(a8)
+    else:
+        results.append({'test': 'API outage: agent reconnects', 'status': 'NOT_RUN', 'evidence': 'VISTA_E2E_API_ENV_FILE not set'})
     # ---- no secret leakage
-    logs = ''.join(open(f'/tmp/vista-edge-{n}.log').read() for n in ('a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'))
+    logs = ''.join(open(f'/tmp/vista-edge-{n}.log').read() for n in ('a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7') + (('a8',) if env_file else ()))
     pem = json.load(open(ident))['privateKeyPem'].split('\n')[1]
-    record('No secrets in agent logs (private key, bearer tokens)', pem not in logs and 'vd1.' not in logs and 'Bearer' not in logs, 'checked 8 agent logs')
+    record('No secrets in agent logs (private key, bearer tokens)', pem not in logs and 'vd1.' not in logs and 'Bearer' not in logs, f'checked {8 if env_file else 7} agent logs')
     # ---- not exercised
     results.append({'test': 'Hardware ownership conflict', 'status': 'BLOCKED', 'evidence': 'no physical path exists: mode=physical is rejected by the API and by a DB CHECK; hardware UNAVAILABLE'})
     results.append({'test': 'Expired approval / revoked approver', 'status': 'NOT_RUN', 'evidence': 'approval states are reserved for the physical path (not implemented)'})

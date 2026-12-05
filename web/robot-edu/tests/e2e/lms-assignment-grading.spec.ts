@@ -57,7 +57,7 @@ test('Journey: instructor builds an assignment with rubric and schedule; student
   // invalid schedule is explained by the server
   await schedule.getByLabel('Due').fill('2030-01-02T10:00'); await schedule.getByLabel('Opens').fill('2030-01-03T10:00');
   await schedule.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(schedule.getByRole('status').filter({ hasText: /after the opening/ })).toBeVisible();
+  await expect(schedule.getByRole('alert').filter({ hasText: /after the opening/ })).toBeVisible();
   await schedule.getByLabel('Opens').fill('');
 
   const rubric = await (await page.request.get(`${apiBase}/classrooms/${fixture.classroomId}/assignments/${assignmentId}/rubric`, { headers: teacher })).json() as { criteria: Array<{ id: string; title: string }>; totalPoints: number };

@@ -1,4 +1,5 @@
 import { evaluationReadinessIssue } from './assignment-evaluation';
+import { visibleConstraints } from "./assignment-hints";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { prerequisiteProblems, publishedDependents } from './course-prerequisites';
 import { assertLevel, LEVEL_LABELS, MAX_PREREQUISITES, normalizeTags, SUGGESTED_TAGS, type AcademicLevel } from './course-academic';
@@ -38,6 +39,7 @@ export function mergeLessonContent(current: unknown, patch: Record<string, unkno
 }
 
 /** VISTA Desktop has a workspace for Python Lab and Blockly programming assignments only. */
+const cleanHints = (raw: unknown): string[] => (Array.isArray(raw) ? raw : []).filter((h): h is string => typeof h === 'string').map((h) => h.trim()).filter(Boolean).slice(0, 3);
 const supportsDesktop = (constraints: unknown): boolean => {
   const c = (constraints ?? {}) as { kind?: unknown; language?: unknown };
   return c.language === 'python' || c.kind === 'symbolic_program';
@@ -459,7 +461,7 @@ export class LearningService {
       challenge_title: string | null;
       challenge_description: string | null;
     }>>`
-      SELECT a.id AS assignment_id, ca.id AS classroom_assignment_id, a.title, a.instructions, a.allowed_blocks, a.constraints,
+      SELECT a.id AS assignment_id, ca.id AS classroom_assignment_id, a.title, a.instructions, a.allowed_blocks, ${visibleConstraints(false)},
              ch.title AS challenge_title, ch.description AS challenge_description
       FROM public.learning_assignments a
       JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id
@@ -574,7 +576,7 @@ export class LearningService {
 
   async myLearning(user: AuthenticatedUser) {
     return this.prisma.$queryRaw`
-      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,a.constraints,a.assignment_type,l.id AS lesson_id,l.title AS lesson_title,
+      SELECT ca.id AS classroom_assignment_id,a.title,a.instructions,${visibleConstraints(false)},a.assignment_type,l.id AS lesson_id,l.title AS lesson_title,
         a.challenge_id,ch.title AS challenge_title,
         c.id AS classroom_id,c.name AS classroom_name,co.title AS course_title,
         COALESCE(ca.due_at, a.due_at) AS due_at,
@@ -642,7 +644,7 @@ export class LearningService {
   async assignments(user: AuthenticatedUser, classroomId: string) {
     await this.classroom(user,classroomId);
     const canManage = await this.scope.canManageClassroom(user, classroomId);
-    return this.prisma.$queryRaw`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,ca.published_by,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.classroom_id=${classroomId}::uuid AND (${canManage} OR ca.status='published') ORDER BY ca.created_at DESC`;
+    return this.prisma.$queryRaw`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,ca.published_by,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,${visibleConstraints(canManage)},a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.classroom_id=${classroomId}::uuid AND (${canManage} OR ca.status='published') ORDER BY ca.created_at DESC`;
   }
   async assignment(user: AuthenticatedUser, classroomAssignmentId: string) {
     const rows = await this.prisma.$queryRaw<{ classroom_id: string }[]>`SELECT classroom_id FROM public.learning_classroom_assignments WHERE id=${classroomAssignmentId}::uuid`;
@@ -650,15 +652,29 @@ export class LearningService {
     const classroomId = rows[0].classroom_id;
     await this.classroom(user, classroomId);
     const canManage = await this.scope.canManageClassroom(user, classroomId);
-    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,a.constraints,a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR (ca.status='published' AND EXISTS (SELECT 1 FROM public.learning_enrollments e JOIN public.learning_classroom_members cm ON cm.classroom_id=e.classroom_id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) JOIN public.learning_classrooms c ON c.id=e.classroom_id AND c.organization_id=m.organization_id WHERE e.classroom_id=ca.classroom_id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')))`;
+    const assignment = await this.prisma.$queryRaw<Record<string, unknown>[]>`SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,a.lesson_id,l.title AS lesson_title,a.challenge_id,ch.title AS challenge_title,a.title,a.instructions,a.allowed_blocks,${visibleConstraints(canManage)},a.difficulty,a.assignment_type,a.pass_score::float AS pass_score,a.grading_method,a.learning_objectives,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',rc.id,'title',rc.title,'description',rc.description,'maxPoints',rc.max_points,'descriptors',rc.descriptors) ORDER BY rc.ordinal) FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=a.id),'[]'::jsonb) AS rubric FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id LEFT JOIN public.learning_challenges ch ON ch.id=a.challenge_id WHERE ca.id=${classroomAssignmentId}::uuid AND (${canManage} OR (ca.status='published' AND EXISTS (SELECT 1 FROM public.learning_enrollments e JOIN public.learning_classroom_members cm ON cm.classroom_id=e.classroom_id AND cm.user_id=e.learner_user_id AND cm.classroom_role='student' AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) JOIN public.learning_classrooms c ON c.id=e.classroom_id AND c.organization_id=m.organization_id WHERE e.classroom_id=ca.classroom_id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')))`;
     if (!assignment[0]) throw new NotFoundException("Assignment was not found.");
-    return assignment[0];
+    return { ...assignment[0], lock_reason: canManage ? null : await this.lockReason(user, assignment[0].lesson_id as string | undefined) };
+  }
+  /** Why a learner cannot work on this module yet (null when they can). */
+  private async lockReason(user: AuthenticatedUser, lessonId: string | undefined): Promise<string | null> {
+    if (!this.progression || !lessonId) return null;
+    try {
+      await this.progression.assertPrerequisites(this.prisma, user.vistaUserId, lessonId);
+      return null;
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      return (error.getResponse() as { message?: string }).message ?? error.message;
+    }
   }
   async deliveryOptions(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomAccess(user, classroomId);
     return this.prisma.$queryRaw`
       SELECT co.id AS course_id,co.title AS course_title,l.id AS lesson_id,l.title AS lesson_title,
-        COALESCE(template.title,l.title) AS title,COALESCE(template.instructions,'') AS instructions,template.challenge_id,
+        COALESCE(template.title,l.title) AS title,COALESCE(template.instructions,'') AS instructions,template.challenge_id,template.language,template.source_template_id,
+        CASE WHEN practical.id IS NULL THEN NULL ELSE jsonb_build_object('id',practical.id,'title',practical.title,'rubric',
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('title',prc.title,'description',prc.description,'maxPoints',prc.max_points,'descriptors',prc.descriptors) ORDER BY prc.ordinal)
+            FROM public.learning_rubric_criteria prc WHERE prc.assignment_id=practical.id),'[]'::jsonb)) END AS practical_template,
         COALESCE((
           SELECT jsonb_agg(jsonb_build_object('id',ch.id,'title',ch.title,'description',ch.description,
             'conditions',COALESCE((SELECT jsonb_agg(jsonb_build_object('type',cc2.condition_type,'description',cc2.description,'ruleKey',cc2.rule_key) ORDER BY cc2.ordinal)
@@ -681,11 +697,17 @@ export class LearningService {
       JOIN public.learning_courses co ON co.id=o.course_id
       JOIN public.learning_lessons l ON l.course_id=o.course_id
       LEFT JOIN LATERAL (
-        SELECT a.title,a.instructions,a.challenge_id FROM public.learning_assignments a
-        JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id
-        JOIN public.learning_classrooms source ON source.id=ca.classroom_id
-        WHERE a.lesson_id=l.id AND source.organization_id=c.organization_id
-        ORDER BY ca.created_at DESC LIMIT 1
+        SELECT picked.title,picked.instructions,picked.challenge_id,picked.language,picked.source_template_id FROM (
+          (SELECT a.title,a.instructions,a.challenge_id,a.constraints->>'language' AS language,a.constraints->>'templateId' AS source_template_id,1 AS preference FROM public.learning_assignments a
+           JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id
+           JOIN public.learning_classrooms source ON source.id=ca.classroom_id
+           WHERE a.lesson_id=l.id AND source.organization_id=c.organization_id
+           ORDER BY ca.created_at DESC LIMIT 1)
+          UNION ALL
+          (SELECT a.title,a.instructions,a.challenge_id,'python',a.id::text,2 FROM public.learning_assignments a
+           WHERE a.lesson_id=l.id AND NOT a.classroom_authored AND a.constraints->>'language'='python'
+           ORDER BY a.created_at ASC,a.id LIMIT 1)
+        ) picked ORDER BY picked.preference LIMIT 1
       ) template ON true
       LEFT JOIN LATERAL (
         SELECT a.id FROM public.learning_assignments a
@@ -695,6 +717,11 @@ export class LearningService {
           AND EXISTS (SELECT 1 FROM public.learning_rubric_criteria rc0 WHERE rc0.assignment_id=a.id)
         ORDER BY ca.created_at DESC LIMIT 1
       ) rubric_source ON true
+      LEFT JOIN LATERAL (
+        SELECT a.id,a.title FROM public.learning_assignments a
+        WHERE a.lesson_id=l.id AND NOT a.classroom_authored AND a.constraints->>'language'='python'
+        ORDER BY a.created_at ASC,a.id LIMIT 1
+      ) practical ON true
       WHERE c.id=${classroomId}::uuid ORDER BY l.ordinal`;
   }
   async publishedQuizzes(user: AuthenticatedUser, classroomId: string) {
@@ -801,8 +828,17 @@ export class LearningService {
       const authored=dto.challengeId&&!curriculum?(await tx.$queryRaw<{tabletop_config:{allowedBlocks?:unknown;target?:{arm:string;x:number;y:number;z:number}|null}|null}[]>`SELECT tabletop_config FROM public.learning_challenges WHERE id=${dto.challengeId}::uuid`)?.[0]?.tabletop_config:undefined;
       const authoredTarget=authored?.target?{target:{frame:'learning_preview_v1',arm:authored.target.arm,position:{x:authored.target.x,y:authored.target.y,z:authored.target.z}}}:{};
       const allowedBlocks=Array.isArray(curriculum?.allowed_blocks)?curriculum!.allowed_blocks:(Array.isArray(authored?.allowedBlocks)?authored!.allowedBlocks as unknown[]:[]);
-      if(dto.language==='python'&&(dto.challengeId||dto.quizPassPercent!==undefined)) throw new BadRequestException({code:'PYTHON_ASSIGNMENT_CONFLICT',message:'A Python assignment cannot be a Blockly challenge or a quiz.'});
-      const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(dto.language==='python' ? { language: 'python' } : {}), ...(dto.requiresDesktop ? { requiresDesktop: true } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
+      const python=dto.language==='python'||dto.templateAssignmentId!==undefined;
+      if(python&&(dto.challengeId||dto.quizPassPercent!==undefined)) throw new BadRequestException({code:'PYTHON_ASSIGNMENT_CONFLICT',message:'A Python assignment cannot be a Blockly challenge or a quiz.'});
+      // A practical made from a course template names it by ID, so it can be called anything: hints, rubric and the Python setup come from that record.
+      // Only a curriculum template of this very module is accepted, never another classroom's assignment.
+      const template=dto.templateAssignmentId?(await tx.$queryRaw<{id:string;constraints:{hints?:unknown;hintsEnabled?:unknown}}[]>`
+        SELECT id,constraints FROM public.learning_assignments
+        WHERE id=${dto.templateAssignmentId}::uuid AND lesson_id=${dto.lessonId}::uuid AND NOT classroom_authored AND constraints->>'language'='python'`)?.[0]:undefined;
+      if(dto.templateAssignmentId&&!template) throw new NotFoundException('Assignment template was not found in this module.');
+      const hints=python?cleanHints(dto.hints??template?.constraints.hints):[];
+      const hintsEnabled=dto.hintsEnabled??template?.constraints.hintsEnabled!==false;
+      const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(python ? { language: 'python' } : {}), ...(template ? { templateId: template.id } : {}), ...(hints.length ? { hints, hintsEnabled } : {}), ...(dto.requiresDesktop ? { requiresDesktop: true } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
       if(dto.requiresDesktop&&!supportsDesktop(constraints)) throw new BadRequestException(DESKTOP_NOT_SUPPORTED);
       const assignments=await tx.$queryRaw<{id:string}[]>`
         WITH created AS (
@@ -812,13 +848,13 @@ export class LearningService {
           INSERT INTO public.learning_rubric_criteria(assignment_id,ordinal,title,description,max_points)
           SELECT (SELECT id FROM created),rc.ordinal,rc.title,rc.description,rc.max_points
           FROM public.learning_rubric_criteria rc
-          WHERE ${dto.quizPassPercent === undefined} AND rc.assignment_id=(
+          WHERE ${dto.quizPassPercent === undefined} AND rc.assignment_id=COALESCE(${template?.id??null}::uuid,(
             SELECT a.id FROM public.learning_assignments a
             JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id
             JOIN public.learning_classrooms source ON source.id=ca.classroom_id
             WHERE a.lesson_id=${dto.lessonId}::uuid AND source.organization_id=${lessons[0].organization_id}::uuid
               AND EXISTS (SELECT 1 FROM public.learning_rubric_criteria rc0 WHERE rc0.assignment_id=a.id)
-            ORDER BY ca.created_at DESC LIMIT 1)
+            ORDER BY ca.created_at DESC LIMIT 1))
         ) SELECT id FROM created`;
       const deliveries=await tx.$queryRaw<Record<string,unknown>[]>`
         INSERT INTO public.learning_classroom_assignments(classroom_id,assignment_id,status)
@@ -878,7 +914,7 @@ export class LearningService {
     if(!classroomIds.includes(classroomId)) throw new NotFoundException("Assignment was not found.");
     for(const deliveryClassroomId of classroomIds) await this.scope.assertTeacherClassroomAccess(user,deliveryClassroomId);
     let constraints: Record<string, unknown> | undefined;
-    if(dto.attachmentsEnabled!==undefined||dto.requiresDesktop!==undefined){
+    if(dto.attachmentsEnabled!==undefined||dto.requiresDesktop!==undefined||dto.hints!==undefined||dto.hintsEnabled!==undefined){
       const current=await this.prisma.learning_assignments.findUnique({where:{id:assignmentId},select:{constraints:true}});
       const existing=(current?.constraints&&typeof current.constraints==='object'&&!Array.isArray(current.constraints)?current.constraints:{}) as Record<string,unknown>;
       constraints={...existing};
@@ -890,6 +926,11 @@ export class LearningService {
       if(dto.requiresDesktop!==undefined){
         if(dto.requiresDesktop&&!supportsDesktop(existing)) throw new BadRequestException(DESKTOP_NOT_SUPPORTED);
         if(dto.requiresDesktop) constraints.requiresDesktop=true; else delete constraints.requiresDesktop;
+      }
+      if(dto.hints!==undefined||dto.hintsEnabled!==undefined){
+        if(existing.language!=='python') throw new BadRequestException('Hints are available for Python assignments only.');
+        if(dto.hints!==undefined) constraints.hints=cleanHints(dto.hints);
+        if(dto.hintsEnabled!==undefined) constraints.hintsEnabled=dto.hintsEnabled;
       }
     }
     return this.prisma.learning_assignments.update({where:{id:assignmentId},data:{...(dto.title!==undefined?{title:dto.title}:{}),...(dto.instructions!==undefined?{instructions:dto.instructions}:{}),...(constraints?{constraints:constraints as Prisma.InputJsonValue}:{})}});
