@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { call, loadFixture, signIn } from './helpers/academic';
+import { psql } from './helpers/e2e-database';
 
 /**
  * REAL browser -> real Education API -> real PostgreSQL -> a real Edge Agent PROCESS (started by the runner, bubblewrap sandbox, MOCK simulation engine).
@@ -128,7 +128,7 @@ test('Instructor creates a Python Lab assignment with the real editor toggle (no
   await page.getByRole('button', { name: 'Save Draft' }).click();
   await expect.poll(async () => page.url(), { timeout: 20_000 }).toMatch(/\/teacher\/assignments\//);
   // Read the stored row directly: the classroom list is paged and, in a full-suite run, the new draft is not guaranteed to be on its first page.
-  const stored = () => execFileSync('docker', ['exec', 'vista-int-pg', 'psql', '-U', 'vista_test', '-d', 'vista_test_int', '-Atc', `select constraints->>'language' from public.learning_assignments where title='${title}'`], { encoding: 'utf8' }).trim();
+  const stored = () => psql(`select constraints->>'language' from public.learning_assignments where title='${title}'`);
   await expect.poll(stored, { timeout: 20_000 }).toBe('python');
   expect(teacher).toBeTruthy();   // the toggle really persisted the language through the existing API
 });

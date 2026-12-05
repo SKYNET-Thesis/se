@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { call, deliverCourse, loadFixture, signIn } from './helpers/academic';
 import { ROBOTICS_COURSE, ROBOTICS_MODULES, ROBOTICS_PRACTICAL } from '../../../../services/education-api/src/scripts/robotics-fundamentals.data';
+import { e2eDatabaseUrl } from './helpers/e2e-database';
 
 /**
  * "Robotics Fundamentals" imported into the disposable stack and used through the real pages: course, lesson API reference, instructor delivery of the
@@ -12,7 +13,7 @@ import { ROBOTICS_COURSE, ROBOTICS_MODULES, ROBOTICS_PRACTICAL } from '../../../
 const apiDir = path.resolve(process.cwd(), '../../services/education-api');
 const importCourse = () => JSON.parse(execFileSync('node', ['dist/scripts/seed-robotics-fundamentals.js'], {
   cwd: apiDir, encoding: 'utf8',
-  env: { ...process.env, VISTA_E2E_ADMIN_DATABASE_URL: 'postgresql://vista_test:intpw@127.0.0.1:55497/vista_test_int?sslmode=disable', VISTA_TEST_DATABASE_NAME: 'vista_test_int', VISTA_TEST_DATABASE_PORT: '55497', VISTA_DATABASE_PROJECT_REF: 'local-int', SUPABASE_URL: 'http://127.0.0.1:54323', VISTA_SEED_ADMIN_USER_ID: 'f2430000-0000-4000-8000-000000000001' },
+  env: { ...process.env, VISTA_E2E_ADMIN_DATABASE_URL: e2eDatabaseUrl(), VISTA_TEST_DATABASE_NAME: new URL(e2eDatabaseUrl()).pathname.slice(1), VISTA_TEST_DATABASE_PORT: new URL(e2eDatabaseUrl()).port, VISTA_DATABASE_PROJECT_REF: 'local-int', SUPABASE_URL: 'http://127.0.0.1:54323', VISTA_SEED_ADMIN_USER_ID: 'f2430000-0000-4000-8000-000000000001' },
 }).trim().split('\n').pop()!) as { created: boolean; courseId: string; totals?: Record<string, number> };
 
 const shot = async (page: Page, name: string) => { const dir = process.env.VISTA_SHOT_DIR; if (dir) { await page.waitForTimeout(600); await page.screenshot({ path: `${dir}/course-${name}.png` }); } };

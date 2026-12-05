@@ -10,7 +10,7 @@ const env = (name: string) => { const value = process.env[name]; if (!value) thr
 const API = env('SA_API'); const AUTH = env('SA_AUTH');
 const anonKey = (JSON.parse(readFileSync(env('SA_ANON_KEY_FILE'), 'utf8')) as { anon: string }).anon;
 const secretsFile = env('SA_SECRETS_FILE');
-const fixture = JSON.parse(readFileSync('/tmp/vista-phase243-fixture-int.json', 'utf8')) as { schoolId: string; otherSchoolId: string };
+const fixture = JSON.parse(readFileSync(env('VISTA_E2E_FIXTURE_FILE'), 'utf8')) as { schoolId: string; otherSchoolId: string };
 const run = Date.now().toString(36).toUpperCase();
 const remember = (label: string, secret: string) => appendFileSync(secretsFile, `${label}\t${secret}\n`, { mode: 0o600 });
 const ALIAS = /@students\.auth\.vista\.invalid/i;
@@ -47,7 +47,7 @@ async function studentLogin(page: Page, schoolCode: string, studentCode: string,
   await page.locator('#login-school-code').fill(schoolCode); await page.locator('#login-student-code').fill(studentCode); await page.locator('#login-password').fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
-const freshPage = async (browser: Browser) => (await browser.newContext({ baseURL: 'http://127.0.0.1:4173' })).newPage();
+const freshPage = async (browser: Browser) => (await browser.newContext({ baseURL: test.info().project.use.baseURL })).newPage();
 async function openImport(page: Page) {
   await signIn(page, 'admin');
   await page.goto('/');

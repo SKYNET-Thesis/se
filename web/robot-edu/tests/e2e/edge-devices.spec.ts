@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { apiBase, call, loadFixture, signIn } from './helpers/academic';
+import { psql } from './helpers/e2e-database';
 
 /**
  * School Admin Edge-device onboarding and multi-school isolation, REAL browser + REAL API + REAL PostgreSQL + REAL agent processes (bubblewrap + engine from
@@ -13,7 +14,6 @@ import { apiBase, call, loadFixture, signIn } from './helpers/academic';
 const EDGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../../edge/ubuntu-agent');
 const PY = process.env.VISTA_EDGE_PYTHON ?? join(EDGE_DIR, '.venv/bin/python');
 const ENGINE = process.env.VISTA_EDGE_ENGINE ?? 'mujoco';
-const psql = (sql: string) => execFileSync('docker', ['exec', 'vista-int-pg', 'psql', '-U', 'vista_test', '-d', 'vista_test_int', '-Atc', sql], { encoding: 'utf8' }).trim();
 const children: ChildProcess[] = [];
 const run = Date.now().toString(36);
 // Any OTHER enrolled agent of school A (for example the systemd service on this machine) would legitimately take school A's jobs and make the routing assertions racy:

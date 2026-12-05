@@ -41,7 +41,7 @@ test('Robot Lab assignment: configured in the UI, persisted, visible to the enro
   await academic.getByLabel('Assignment type').selectOption('robot_lab');
   await academic.getByLabel('Grading method').selectOption('automatic');
   await academic.getByRole('button', { name: 'Save academic settings' }).click();
-  await expect(academic.getByRole('status')).toContainText(/manual|automatic/i);
+  await expect(academic.getByRole('alert')).toContainText(/manual or mixed grading/i);   // a robot lab is never graded automatically
   await academic.getByLabel('Grading method').selectOption('manual');
   await academic.getByLabel('Assignment difficulty').selectOption('ADVANCED');
   await academic.getByLabel('Pass score').fill('60');

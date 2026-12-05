@@ -17,7 +17,7 @@ const fixture = JSON.parse(await readFile(process.env.VISTA_E2E_FIXTURE_FILE!, '
 const apiBase = process.env.VISTA_E2E_API_BASE_URL!; const authPort = Number(process.env.VISTA_E2E_JWKS_PORT ?? 54321);
 const psql = (sql: string) => execFileSync('psql', [process.env.VISTA_E2E_ADMIN_DATABASE_URL!, '-Atqc', sql], { encoding: 'utf8' }).trim();
 const run = Date.now().toString(36).toUpperCase();
-const ADVANCED = SO101_CURRICULUM[2].title; const INTERMEDIATE = SO101_CURRICULUM[1].title;
+const ADVANCED = SO101_CURRICULUM[2].title; const INTERMEDIATE = SO101_CURRICULUM[1].title; const BEGINNER = SO101_CURRICULUM[0].title;
 const STUDENT = fixture.users.student.userId;
 
 async function signIn(page: Page, who: string) {
@@ -112,11 +112,17 @@ test('Course prerequisites: enforced for new enrolments, grandfathered by cutoff
   const intermediateId = psql(`SELECT id FROM learning_courses WHERE title='${INTERMEDIATE}' LIMIT 1`);
   const draft = await call(page, admin, 'POST', '/admin/courses', { title: `ACC draft prerequisite ${run}` });
   expect(draft.status).toBe(201);
-  const trap = await call(page, admin, 'PATCH', `/admin/courses/${advanced.id}`, { prerequisiteCourseIds: [draft.body.id] });
-  expect(trap.status).toBe(400);                                                                  // a published course cannot depend on a draft course
+  // A delivered published course is curriculum-locked: its prerequisites change only through a new version.
+  expect((await call(page, admin, 'PATCH', `/admin/courses/${advanced.id}`, { prerequisiteCourseIds: [draft.body.id] })).status).toBe(409);
+  // a published course that is still editable cannot depend on a draft course
+  const beginnerId = psql(`SELECT id FROM learning_courses WHERE title='${BEGINNER}' LIMIT 1`);
+  const trap = await call(page, admin, 'PATCH', `/admin/courses/${beginnerId}`, { prerequisiteCourseIds: [draft.body.id] });
+  expect(trap.status).toBe(400);
   expect(JSON.stringify(trap.body)).toContain('Publish the prerequisite');
-  expect((await call(page, admin, 'PATCH', `/admin/courses/${advanced.id}`, { prerequisiteCourseIds: [advanced.id] })).status).toBe(400);   // itself
-  expect((await call(page, admin, 'PATCH', `/admin/courses/${advanced.id}`, { prerequisiteCourseIds: ['00000000-0000-4000-8000-000000000999'] })).status).toBe(400); // missing reference
+  const editable = await call(page, admin, 'POST', '/admin/courses', { title: `ACC editable dependent ${run}` });
+  expect(editable.status).toBe(201);
+  expect((await call(page, admin, 'PATCH', `/admin/courses/${editable.body.id}`, { prerequisiteCourseIds: [editable.body.id] })).status).toBe(400);   // itself
+  expect((await call(page, admin, 'PATCH', `/admin/courses/${editable.body.id}`, { prerequisiteCourseIds: ['00000000-0000-4000-8000-000000000999'] })).status).toBe(400); // missing reference
   expect((await call(page, admin, 'PATCH', `/admin/courses/${intermediateId}`, { prerequisiteCourseIds: [advanced.id] })).status).toBe(409);  // circular
   expect((await call(page, admin, 'POST', `/admin/courses/${intermediateId}/archive`)).status).toBe(409);                                    // in use as a prerequisite
   expect((await call(page, admin, 'POST', `/admin/courses/${intermediateId}/unpublish`)).status).toBe(409);
