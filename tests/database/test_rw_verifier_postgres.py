@@ -48,7 +48,7 @@ class StaticTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/production-database-release.yml").read_text()
         self.assertIn('"R-W"', workflow); self.assertNotIn('"R-V"', workflow)
         self.assertIn("verify_production_release_rw", (ROOT / "scripts/production_db_release.py").read_text())
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-6:-3], s["versions"])   # X, Y and Z follow W
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-7:-4], s["versions"])   # X, Y, Z and AA follow W
         for name in ("20261120_r_device_provisioning.sql", "20261203_v_python_lab_jobs.sql", "20261203_r_device_provisioning.sql", "20261204_w_support_and_learning_questions.sql"):
             self.assertFalse((ROOT / "database/staged-migrations" / name).exists())                              # promoted, not duplicated
 
@@ -57,9 +57,9 @@ class StaticTests(unittest.TestCase):
         (this is the defect that made R-V and W unplannable together). Scopes earlier than the manifest tail are released history and are checked by the release-flow tests."""
         scopes = json.loads((ROOT / "database/release-scopes.json").read_text())["scopes"]
         manifest = [e["version"] for e in json.loads((ROOT / "database/migrations/manifest.json").read_text())["migrations"]]
-        s = scopes["Y"]                                       # the pending scope: R-W and X are released history, Y is what the planner will be asked about
+        s = scopes["AA"]                                      # the pending scope at the manifest tail: this is what the planner will be asked about
         self.assertEqual(s["requiresApplied"] + s["versions"], manifest)
-        self.assertEqual(s["requiresApplied"], scopes["X"]["requiresApplied"] + scopes["X"]["versions"])
+        self.assertEqual(s["requiresApplied"], scopes["Y"]["requiresApplied"] + scopes["Y"]["versions"])
 
     def test_the_sql_is_additive_idempotent_transaction_free_and_never_destructive(self):
         for path in (R_SQL, V_SQL, W_SQL):
@@ -193,7 +193,9 @@ ROLLBACK;
     def test_upgrade_is_additive_idempotent_and_reversible_in_one_rolled_back_transaction(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "upgrade.sql"
+            # Scope AA's table references robot_devices: a real rollback of R would have to remove it first (inside this rolled-back transaction only).
             script.write_text(f"""BEGIN;
+DROP TABLE IF EXISTS public.python_robot_executions;
 {ROLLBACK}
 \\i {R_SQL}
 \\i {V_SQL}
