@@ -36,6 +36,13 @@ export function mergeLessonContent(current: unknown, patch: Record<string, unkno
   return base;
 }
 
+/** VISTA Desktop has a workspace for Python Lab and Blockly programming assignments only. */
+const supportsDesktop = (constraints: unknown): boolean => {
+  const c = (constraints ?? {}) as { kind?: unknown; language?: unknown };
+  return c.language === 'python' || c.kind === 'symbolic_program';
+};
+const DESKTOP_NOT_SUPPORTED = { code: 'DESKTOP_NOT_SUPPORTED', message: 'Only a Python Lab or Blockly programming assignment can require VISTA Desktop.' };
+
 @Injectable()
 export class LearningService {
   constructor(
@@ -793,7 +800,8 @@ export class LearningService {
       const authoredTarget=authored?.target?{target:{frame:'learning_preview_v1',arm:authored.target.arm,position:{x:authored.target.x,y:authored.target.y,z:authored.target.z}}}:{};
       const allowedBlocks=Array.isArray(curriculum?.allowed_blocks)?curriculum!.allowed_blocks:(Array.isArray(authored?.allowedBlocks)?authored!.allowedBlocks as unknown[]:[]);
       if(dto.language==='python'&&(dto.challengeId||dto.quizPassPercent!==undefined)) throw new BadRequestException({code:'PYTHON_ASSIGNMENT_CONFLICT',message:'A Python assignment cannot be a Blockly challenge or a quiz.'});
-      const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(dto.language==='python' ? { language: 'python' } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
+      const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(dto.language==='python' ? { language: 'python' } : {}), ...(dto.requiresDesktop ? { requiresDesktop: true } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
+      if(dto.requiresDesktop&&!supportsDesktop(constraints)) throw new BadRequestException(DESKTOP_NOT_SUPPORTED);
       const assignments=await tx.$queryRaw<{id:string}[]>`
         WITH created AS (
           INSERT INTO public.learning_assignments(lesson_id,challenge_id,title,instructions,allowed_blocks,constraints,classroom_authored)
@@ -863,12 +871,19 @@ export class LearningService {
     if(!classroomIds.includes(classroomId)) throw new NotFoundException("Assignment was not found.");
     for(const deliveryClassroomId of classroomIds) await this.scope.assertTeacherClassroomAccess(user,deliveryClassroomId);
     let constraints: Record<string, unknown> | undefined;
-    if(dto.attachmentsEnabled!==undefined){
+    if(dto.attachmentsEnabled!==undefined||dto.requiresDesktop!==undefined){
       const current=await this.prisma.learning_assignments.findUnique({where:{id:assignmentId},select:{constraints:true}});
       const existing=(current?.constraints&&typeof current.constraints==='object'&&!Array.isArray(current.constraints)?current.constraints:{}) as Record<string,unknown>;
-      if(existing.kind==='knowledge_check'||existing.kind==='physical_lab') throw new BadRequestException('This assignment type does not accept evidence attachments.');
-      // Evidence rides on the existing Learning Media/submission-file pipeline: type allow-list, 25 MB per file and 5 files per attempt are enforced server-side.
-      constraints={...existing,attachments:{...(existing.attachments&&typeof existing.attachments==='object'?existing.attachments as object:{}),enabled:dto.attachmentsEnabled}};
+      constraints={...existing};
+      if(dto.attachmentsEnabled!==undefined){
+        if(existing.kind==='knowledge_check'||existing.kind==='physical_lab') throw new BadRequestException('This assignment type does not accept evidence attachments.');
+        // Evidence rides on the existing Learning Media/submission-file pipeline: type allow-list, 25 MB per file and 5 files per attempt are enforced server-side.
+        constraints.attachments={...(existing.attachments&&typeof existing.attachments==='object'?existing.attachments as object:{}),enabled:dto.attachmentsEnabled};
+      }
+      if(dto.requiresDesktop!==undefined){
+        if(dto.requiresDesktop&&!supportsDesktop(existing)) throw new BadRequestException(DESKTOP_NOT_SUPPORTED);
+        if(dto.requiresDesktop) constraints.requiresDesktop=true; else delete constraints.requiresDesktop;
+      }
     }
     return this.prisma.learning_assignments.update({where:{id:assignmentId},data:{...(dto.title!==undefined?{title:dto.title}:{}),...(dto.instructions!==undefined?{instructions:dto.instructions}:{}),...(constraints?{constraints:constraints as Prisma.InputJsonValue}:{})}});
   }

@@ -25,10 +25,11 @@ export interface DeviceResultBody { status: "completed" | "failed" | "cancelled"
 
 /** Public projection: never exposes the claiming device id, lease internals or other learners' data. */
 export function project(row: JobRow) {
+  const assignmentContext = (row.result as { assignmentContext?: unknown } | null)?.assignmentContext ?? null;
   return {
     id: row.id, organizationId: row.organization_id, classroomId: row.classroom_id, lessonRef: row.lesson_ref, mode: row.mode, state: row.state,
     sourceSha256: row.source_sha256, source: row.source_code, plan: row.plan ?? null, stdout: row.stdout ?? "", diagnostic: row.diagnostic ?? null, result: row.result ?? null,
-    submission: (row.result as { submission?: unknown } | null)?.submission ?? null, attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
+    assignmentContext, submission: (row.result as { submission?: unknown } | null)?.submission ?? null, attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
   };
 }
 
@@ -47,28 +48,56 @@ export class PythonLabService {
     if (!m) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run Python programs in this organization." });
   }
 
-  async create(user: AuthenticatedUser, dto: { organizationId: string; source: string; idempotencyKey: string; classroomId?: string; lessonRef?: string; mode?: string }) {
+  async create(user: AuthenticatedUser, dto: { organizationId: string; source: string; idempotencyKey: string; classroomId?: string; classroomAssignmentId?: string; lessonRef?: string; mode?: string }) {
     if (dto.mode !== undefined && dto.mode !== "simulation") throw new ForbiddenException({ code: "PHYSICAL_EXECUTION_BLOCKED", message: "Only simulation is available. Physical execution is not commissioned." });
-    this.assertStudent(user, dto.organizationId);
+    let organizationId = dto.organizationId;
+    let classroomId = dto.classroomId;
+    let lessonRef = dto.lessonRef;
+    let assignmentContext: { classroomAssignmentId: string } | null = null;
+    if (dto.classroomAssignmentId) {
+      const targets = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; lesson_ref: string }>>(
+        `SELECT c.organization_id, c.id AS classroom_id, left(concat_ws(' / ', course.title, lesson.title), 120) AS lesson_ref
+         FROM public.learning_classroom_assignments ca
+         JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language'='python'
+         JOIN public.learning_lessons lesson ON lesson.id=a.lesson_id
+         JOIN public.learning_courses course ON course.id=lesson.course_id
+         JOIN public.learning_classrooms c ON c.id=ca.classroom_id AND c.status='active'
+         JOIN public.learning_course_offerings o ON o.id=c.offering_id AND o.course_id=course.id AND o.status='active'
+         JOIN public.learning_enrollments e ON e.course_id=course.id AND e.offering_id=o.id AND e.classroom_id=c.id AND e.learner_user_id=$2::uuid AND e.status='active'
+         WHERE ca.id=$1::uuid AND ca.status='published' AND (ca.available_from IS NULL OR ca.available_from<=now()) AND (ca.close_at IS NULL OR ca.close_at>now())`,
+        dto.classroomAssignmentId, user.vistaUserId);
+      const target = targets[0];
+      if (!target || target.organization_id !== dto.organizationId || (dto.classroomId && dto.classroomId !== target.classroom_id)) {
+        throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run this assignment in the selected classroom." });
+      }
+      organizationId = target.organization_id;
+      classroomId = target.classroom_id;
+      lessonRef = target.lesson_ref;
+      assignmentContext = { classroomAssignmentId: dto.classroomAssignmentId };
+    }
+    this.assertStudent(user, organizationId);
     if (typeof dto.source !== "string" || dto.source.length === 0 || dto.source.includes("\u0000")) throw new BadRequestException({ code: "SOURCE_INVALID", message: "Program source must be non-empty text." });
     if (Buffer.byteLength(dto.source, "utf8") > MAX_SOURCE_BYTES) throw new BadRequestException({ code: "SOURCE_TOO_LARGE", message: `Program exceeds ${MAX_SOURCE_BYTES} bytes.` });
     if (typeof dto.idempotencyKey !== "string" || dto.idempotencyKey.length < 8 || dto.idempotencyKey.length > 80) throw new BadRequestException({ code: "IDEMPOTENCY_KEY_INVALID", message: "idempotencyKey must be 8-80 characters." });
     const sha = createHash("sha256").update(dto.source, "utf8").digest("hex");
+    const storedResult = assignmentContext ? JSON.stringify({ assignmentContext }) : null;
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
       if (existing[0]) {
-        if (existing[0].source_sha256 !== sha || existing[0].organization_id !== dto.organizationId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program." });
+        const priorAssignmentId = (existing[0].result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
+        if (existing[0].source_sha256 !== sha || existing[0].organization_id !== organizationId || existing[0].classroom_id !== (classroomId ?? null) || existing[0].lesson_ref !== (lessonRef ?? null) || priorAssignmentId !== assignmentContext?.classroomAssignmentId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
         return { ...project(existing[0]), duplicate: true };
       }
       const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM public.python_lab_jobs WHERE learner_user_id=${user.vistaUserId}::uuid AND state NOT IN ('COMPLETED','FAILED','CANCELLED','TIMED_OUT')`;
       if (n >= MAX_ACTIVE_JOBS_PER_LEARNER) throw new HttpException({ code: "TOO_MANY_ACTIVE_JOBS", message: "Wait for your running programs to finish." }, 429);
       const rows = await tx.$queryRawUnsafe<JobRow[]>(
-        `INSERT INTO public.python_lab_jobs(organization_id, learner_user_id, classroom_id, lesson_ref, source_code, source_sha256, idempotency_key)
-         VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7) ON CONFLICT (learner_user_id, idempotency_key) DO NOTHING RETURNING ${COLS}`,
-        dto.organizationId, user.vistaUserId, dto.classroomId ?? null, dto.lessonRef ?? null, dto.source, sha, dto.idempotencyKey);
+        `INSERT INTO public.python_lab_jobs(organization_id, learner_user_id, classroom_id, lesson_ref, source_code, source_sha256, idempotency_key, result)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (learner_user_id, idempotency_key) DO NOTHING RETURNING ${COLS}`,
+        organizationId, user.vistaUserId, classroomId ?? null, lessonRef ?? null, dto.source, sha, dto.idempotencyKey, storedResult);
       if (!rows[0]) { // lost a race with an identical concurrent submit: return that row (same program) instead of failing
         const winner = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
-        if (!winner[0] || winner[0].source_sha256 !== sha) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program." });
+        const winnerAssignmentId = (winner[0]?.result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
+        if (!winner[0] || winner[0].source_sha256 !== sha || winner[0].organization_id !== organizationId || winner[0].classroom_id !== (classroomId ?? null) || winner[0].lesson_ref !== (lessonRef ?? null) || winnerAssignmentId !== assignmentContext?.classroomAssignmentId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
         return { ...project(winner[0]), duplicate: true };
       }
       await this.event(tx, rows[0].id, null, "CREATED", "student", user.vistaUserId, { sourceSha256: sha });
@@ -224,7 +253,7 @@ export class PythonLabService {
           plan = null; diagnostic = { kind: "server_validation", ...e.toJSON() };
         }
       }
-      const result = { reportSha256: digest, simulation, deviceName: device.name };
+      const result = { ...((job.result && typeof job.result === "object") ? job.result as Record<string, unknown> : {}), reportSha256: digest, simulation, deviceName: device.name };
       const rows = await tx.$queryRawUnsafe<JobRow[]>(
         `UPDATE public.python_lab_jobs SET state=$2, plan=$3::jsonb, stdout=$4, diagnostic=$5::jsonb, result=$6::jsonb, finished_at=now(), updated_at=now(), lease_expires_at=NULL WHERE id=$1::uuid RETURNING ${COLS}`,
         id, state, plan === null ? null : JSON.stringify(plan), stdout, diagnostic === null ? null : JSON.stringify(diagnostic), JSON.stringify(result));
