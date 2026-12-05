@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "7a36c5b7efd71171a3eb9aaf67d7451973e2a833",
+  "sourceCommit": "f1db154da7d33edd4fa34dd24b0706ea765f90af",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -134,6 +134,12 @@
       "path": "database/migrations/20261205_z_course_description_edits.sql",
       "sha256": "a941e365e82ab31223cc44df6781b724761352fbf281ac216106d1ea7f0f0813",
       "order": 22
+    },
+    {
+      "version": "20261206_aa_python_robot_executions",
+      "path": "database/migrations/20261206_aa_python_robot_executions.sql",
+      "sha256": "ba6d140660a1a149256293da040b3d2837e84f5c273ee878bc56a239a9abdd31",
+      "order": 23
     }
   ]
 }
