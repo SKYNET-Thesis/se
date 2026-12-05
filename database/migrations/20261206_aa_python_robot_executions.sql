@@ -1,4 +1,5 @@
--- STAGED, NOT RELEASED: not in the migration manifest, never applied to Production. Needs a reviewed release scope first.
+-- Migration AA (scope AA): additive. One new table, no existing table or row is changed. Applied to Production only through the approval-gated
+-- `Production Database Release` workflow; no transaction control here (the runner wraps it).
 -- WF-03: an Instructor-approved execution of a submitted Python plan on an Edge device. `physical` records what the Instructor approved (default: fake follower);
 -- the engine that reports must match it.
 CREATE TABLE IF NOT EXISTS public.python_robot_executions (
@@ -29,19 +30,20 @@ CREATE INDEX IF NOT EXISTS ix_python_robot_executions_submission ON public.pytho
 CREATE INDEX IF NOT EXISTS ix_python_robot_executions_student ON public.python_robot_executions(student_user_id, created_at DESC);
 
 ALTER TABLE public.python_robot_executions ENABLE ROW LEVEL SECURITY;
-
--- Same exposure model as migrations L/R/S/X: hosted Supabase's default privileges would otherwise give PUBLIC / anon / authenticated ALL on a new table
--- (TRUNCATE, REFERENCES and TRIGGER are not governed by RLS). Release R-W failed its postflight on exactly this omission.
-REVOKE ALL ON TABLE public.python_robot_executions FROM PUBLIC;
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'REVOKE ALL ON TABLE public.python_robot_executions FROM anon'; END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'REVOKE ALL ON TABLE public.python_robot_executions FROM authenticated'; END IF;
-END $$;
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vista_app_runtime') THEN
-    EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE public.python_robot_executions TO vista_app_runtime';
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='python_robot_executions' AND policyname='vista_app_runtime_backend_access') THEN
-      EXECUTE 'CREATE POLICY vista_app_runtime_backend_access ON public.python_robot_executions FOR ALL TO vista_app_runtime USING (true) WITH CHECK (true)';
+-- Same exposure model as migrations L/R/S/X: nothing for PUBLIC / anon / authenticated (hosted Supabase's default privileges would otherwise give them ALL,
+-- and TRUNCATE / REFERENCES / TRIGGER are not governed by RLS), one backend policy for the runtime role, no DELETE.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['python_robot_executions'] LOOP
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', t); END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated', t); END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vista_app_runtime') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO vista_app_runtime', t);
+      IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND policyname='vista_app_runtime_backend_access') THEN
+        EXECUTE format('CREATE POLICY vista_app_runtime_backend_access ON public.%I FOR ALL TO vista_app_runtime USING (true) WITH CHECK (true)', t);
+      END IF;
     END IF;
-  END IF;
+  END LOOP;
 END $$;
