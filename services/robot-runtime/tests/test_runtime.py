@@ -219,15 +219,26 @@ class IotBridgeTests(unittest.TestCase):
             self.assertEqual([v for t, v in bridge.drain_publications() if v.get("status") == "simulation_attestation"], [])
 
     def test_the_signing_key_file_must_be_private_and_long_enough(self):
-        import base64, os, tempfile
+        import base64
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
         from iot import load_attestation_signer
+
         with tempfile.TemporaryDirectory() as d:
-            good = os.path.join(d, "k"); open(good, "w").write(base64.b64encode(self.ATT_KEY).decode()); os.chmod(good, 0o600)
-            self.assertEqual(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}), ("kid-1", self.ATT_KEY))
-            os.chmod(good, 0o644); self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}))
-            short = os.path.join(d, "s"); open(short, "w").write(base64.b64encode(b"short").decode()); os.chmod(short, 0o600)
-            self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": short}))
-            self.assertIsNone(load_attestation_signer({"VISTA_EDGE_ATTESTATION_KID": "", "VISTA_EDGE_ATTESTATION_KEY_FILE": good}))
+            key_path = Path(d) / "key"
+            key_path.write_bytes(base64.b64encode(self.ATT_KEY))
+            env = {"VISTA_EDGE_ATTESTATION_KID": "kid-1", "VISTA_EDGE_ATTESTATION_KEY_FILE": str(key_path)}
+            # Windows chmod does not model POSIX group/other permissions.
+            with patch("iot.os.stat", return_value=SimpleNamespace(st_mode=0o600)):
+                self.assertEqual(load_attestation_signer(env), ("kid-1", self.ATT_KEY))
+                self.assertIsNone(load_attestation_signer({**env, "VISTA_EDGE_ATTESTATION_KID": ""}))
+            with patch("iot.os.stat", return_value=SimpleNamespace(st_mode=0o644)):
+                self.assertIsNone(load_attestation_signer(env))
+            key_path.write_bytes(base64.b64encode(b"short"))
+            with patch("iot.os.stat", return_value=SimpleNamespace(st_mode=0o600)):
+                self.assertIsNone(load_attestation_signer(env))
     def test_a_clean_shutdown_reports_the_shadow_as_disconnected(self):
         import json as _json
         class FakeRuntime:

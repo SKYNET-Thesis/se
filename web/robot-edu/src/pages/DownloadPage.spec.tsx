@@ -68,7 +68,8 @@ describe('DownloadPage', () => {
       expect(container.querySelector(`[data-platform="${platform.toLowerCase()}"]`)).not.toBeNull();
     }
     expect(container.querySelectorAll('a[download]')).toHaveLength(0);
-    expect(container.textContent).toContain('Coming soon');
+    expect(container.textContent).toContain('No verified public artifact');
+    expect(container.textContent).toContain('Unavailable');
   });
 
   it('returns to only the assigned Lab after visiting Download', async () => {

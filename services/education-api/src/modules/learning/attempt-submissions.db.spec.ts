@@ -293,6 +293,9 @@ describeDb('real PostgreSQL attempt-based submissions', () => {
     await expect(programming.updateProgram(f.user, created.id, { title: 'late' })).rejects.toMatchObject({ response: { code: 'ASSIGNMENT_CLOSED' } });
     await db.learning_classroom_assignments.update({ where: { id: f.delivery.id }, data: { close_at: null, status: 'closed' } });
     await expect(programming.submit(f.user, attempt.id, { programVersionId: version.id })).rejects.toMatchObject({ response: { code: 'ASSIGNMENT_NOT_AVAILABLE' } });
+    await expect(db.learning_submissions.findUnique({ where: { attempt_id: attempt.id } })).resolves.toBeNull();
+    await expect(db.learning_assignment_attempts.findUniqueOrThrow({ where: { id: attempt.id } }))
+      .resolves.toMatchObject({ status: 'in_progress', grading_released_at: null });
   });
 
   it('attaches approved files per attempt, freezes them at submission and keeps them out of other attempts', async () => {

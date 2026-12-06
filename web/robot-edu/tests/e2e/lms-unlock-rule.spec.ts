@@ -174,7 +174,7 @@ test('Unlock rule: failing the weighted quiz keeps module two locked; a passing 
   await archive.getByRole('button', { name: 'Cancel' }).click();
   await expect(archive).not.toBeVisible();
   await page.reload();
-  await expect(page.getByText('Course workspace · Published')).toBeVisible();
+  await expect(page.getByText('Published', { exact: true }).first()).toBeVisible();
 
   // deliver
   const adminToken = await signIn(page, fixture.users.schoolAdmin.authUserId);

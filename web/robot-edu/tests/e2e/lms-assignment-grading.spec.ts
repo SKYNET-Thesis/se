@@ -57,8 +57,12 @@ test('Journey: instructor builds an assignment with rubric and schedule; student
   // invalid schedule is explained by the server
   await schedule.getByLabel('Due').fill('2030-01-02T10:00'); await schedule.getByLabel('Opens').fill('2030-01-03T10:00');
   await schedule.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(schedule.getByRole('status').filter({ hasText: /after the opening/ })).toBeVisible();
-  await schedule.getByLabel('Opens').fill('');
+  await expect(schedule.getByRole('alert')).toContainText(/after the opening/);
+  await test.step('TC-FR03-05 corrects and saves a rejected schedule', async () => {
+    await schedule.getByLabel('Opens').fill('');
+    await schedule.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(schedule.getByRole('status')).toContainText('Schedule saved');
+  });
 
   const rubric = await (await page.request.get(`${apiBase}/classrooms/${fixture.classroomId}/assignments/${assignmentId}/rubric`, { headers: teacher })).json() as { criteria: Array<{ id: string; title: string }>; totalPoints: number };
   expect(rubric.criteria.map((c) => c.title)).toEqual(['Sequence', 'Safety']); expect(rubric.totalPoints).toBe(10);
@@ -83,6 +87,17 @@ test('Journey: instructor builds an assignment with rubric and schedule; student
   const version = await (await page.request.post(`${apiBase}/me/programs/${program.id}/versions`, { headers: student, data: { changeSummary: 'final' } })).json() as { id: string };
   const submission = await (await page.request.post(`${apiBase}/me/attempts/${attempt.id}/submission`, { headers: student, data: { programVersionId: version.id } })).json() as { id: string };
 
+  await test.step('TC-FR07-03 refuses assessment and release outside the teacher scope', async () => {
+    for (const headers of [student, other]) {
+      const assessment = await page.request.post(`${apiBase}/submissions/${submission.id}/assessment`, {
+        headers, data: { scores: [{ criterionId: rubric.criteria[0].id, awardedPoints: 1 }] },
+      });
+      const release = await page.request.post(`${apiBase}/submissions/${submission.id}/release`, { headers });
+      expect([403, 404]).toContain(assessment.status());
+      expect([403, 404]).toContain(release.status());
+    }
+  });
+
   // SRS WF-04: a reflection on a submission nobody has assessed yet is refused (and writes nothing)
   const early = await page.request.post(`${apiBase}/me/submissions/${submission.id}/reflections`, { headers: student, data: { promptKey: 'post_assessment', promptText: 'What would you change?', responseText: 'Too early.' } });
   expect(early.status()).toBe(409);
@@ -91,14 +106,36 @@ test('Journey: instructor builds an assignment with rubric and schedule; student
 
   // 4. instructor scores (partial credit) in the UI; the student sees nothing until release
   await page.goto(`/teacher/classes/${fixture.classroomId}/submissions/${submission.id}`);
-  await page.getByLabel('Points / 6').fill('4.5'); await page.getByLabel('Points / 4').fill('4');
+  await test.step('TC-FR07-05 saves a partial rubric and refuses to release it', async () => {
+    await page.getByLabel('Points / 6').fill('4.5');
+    await page.getByRole('button', { name: 'Save assessment' }).click();
+    await expect(page.getByRole('status').filter({ hasText: /Assessment saved/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Release grade & feedback' }).click();
+    const pendingRelease = page.waitForResponse(response =>
+      response.request().method() === 'POST' && /\/release$/.test(new URL(response.url()).pathname));
+    await page.getByRole('dialog').getByRole('button', { name: 'Release', exact: true }).click();
+    const rejected = await pendingRelease;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ code: 'RUBRIC_INCOMPLETE' });
+  });
+  await page.getByLabel('Points / 4').fill('4');
   await page.getByPlaceholder('Overall assessment feedback').fill('First grade.');
+  const completeAssessment = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/submissions/${submission.id}/assessment`));
   await page.getByRole('button', { name: 'Save assessment' }).click();
+  expect((await completeAssessment).status()).toBe(201);
   await expect(page.getByRole('status').filter({ hasText: /Assessment saved/ })).toBeVisible();
   expect(await (await page.request.get(`${apiBase}/me/attempts/${attempt.id}/grading`, { headers: student })).json()).toEqual({ attemptId: attempt.id, released: false });
-  // a score above the criterion maximum is refused by the API
-  const tooHigh = await page.request.post(`${apiBase}/submissions/${submission.id}/assessment`, { headers: teacher, data: { scores: [{ criterionId: rubric.criteria[0].id, awardedPoints: 7 }] } });
-  expect(tooHigh.status()).toBe(400);
+  await test.step('TC-FR07-09 rejects a score above the maximum without changing the assessment', async () => {
+    const path = `${apiBase}/submissions/${submission.id}/assessment`;
+    const before = await page.request.get(path, { headers: teacher });
+    expect(before.status()).toBe(200);
+    const tooHigh = await page.request.post(path, { headers: teacher, data: { scores: [{ criterionId: rubric.criteria[0].id, awardedPoints: 7 }] } });
+    expect(tooHigh.status()).toBe(400);
+    const after = await page.request.get(path, { headers: teacher });
+    expect(after.status()).toBe(200);
+    expect(await after.json()).toEqual(await before.json());
+  });
 
   // 5. release → student sees it; a released grade cannot be silently changed
   await page.getByRole('button', { name: 'Release grade & feedback' }).click();
@@ -149,7 +186,10 @@ test('Journey: instructor builds an assignment with rubric and schedule; student
   const reflection = page.getByRole('region', { name: 'Your reflection' });
   await expect(reflection).toBeVisible();
   await reflection.getByRole('textbox').fill('I would check the Sequence criterion before the Safety one.');
+  const reflectionSaved = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/submissions/${submission.id}/reflections`));
   await reflection.getByRole('button', { name: 'Save reflection' }).click();
+  expect((await reflectionSaved).status()).toBe(201);
   await expect(reflection.getByText('I would check the Sequence criterion before the Safety one.')).toBeVisible();
   const saved = await (await page.request.get(`${apiBase}/me/submissions/${submission.id}/reflections`, { headers: student })).json() as Array<{ response_text: string }>;
   expect(saved.map((row) => row.response_text)).toEqual(['I would check the Sequence criterion before the Safety one.']);

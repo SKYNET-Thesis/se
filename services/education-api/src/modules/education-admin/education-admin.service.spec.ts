@@ -124,12 +124,13 @@ describe("EducationAdminService organization boundaries", () => {
     expect(transactionQueryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the single-row upsert transaction for replacement and repeated allocation", async () => {
-    queryRaw.mockResolvedValue([{ id: "robot-b" }]);
+  it("TC-FR02-08 rejects a repeated classroom/robot pair as a conflict", async () => {
+    transactionQueryRaw.mockResolvedValueOnce([{ id: "robot-b" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "allocation-b" }]);
     const user = { ...baseUser, memberships: [{ id: "m-1", organizationId: "school-a", roleCode: "school_admin", status: "active", permissions: ["education.classroom.resource.allocate"] }] };
-    await service.allocateRobot(user, "class-a", { robotId: "robot-b" });
-    await service.allocateRobot(user, "class-a", { robotId: "robot-b" });
-    expect(transaction).toHaveBeenCalledTimes(2);
+    await expect(service.allocateRobot(user, "class-a", { robotId: "robot-b" }))
+      .rejects.toMatchObject({ response: { code: "ROBOT_ALREADY_ALLOCATED" } });
   });
 });
 

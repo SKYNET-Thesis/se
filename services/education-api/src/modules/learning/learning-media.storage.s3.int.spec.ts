@@ -68,6 +68,10 @@ describeLocalS3('Learning Media integration against a loopback S3-compatible ser
     Object.entries(signed.fields).forEach(([key, value]) => form.append(key, value));
     form.append('file', new Blob([bytes], { type: 'application/pdf' }), 'guide.pdf');
     const uploadResponse = await fetch(signed.url, { method: 'POST', body: form });
+    if (!uploadResponse.ok) {
+      const errorCode = /<Code>([A-Za-z0-9]+)<\/Code>/.exec(await uploadResponse.text())?.[1];
+      throw new Error(`S3 presigned POST returned ${uploadResponse.status} (${errorCode ?? 'unknown error'})`);
+    }
     expect([200, 201, 204]).toContain(uploadResponse.status);
 
     await expect(storage.head(objectKey)).resolves.toEqual({ contentLength: bytes.byteLength, contentType: 'application/pdf', mediaId });

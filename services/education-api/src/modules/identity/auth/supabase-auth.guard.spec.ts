@@ -151,4 +151,28 @@ describe("SupabaseAuthGuard JWKS and temporary password gate", () => {
     const membershipSql = queryRaw.mock.calls.map((c) => (c[0] as TemplateStringsArray).join("?")).find((q) => q.includes("FROM public.memberships m"))!;
     expect(membershipSql).toMatch(/o\.status = 'active' AND m\.starts_at <= now\(\) AND \(m\.ends_at IS NULL OR m\.ends_at > now\(\)\) THEN m\.status ELSE 'suspended'/);
   });
+
+  it.each([
+    { id: 'TC-FR01-06', description: 'an active membership grants its permission', active: true, suspended: false },
+    { id: 'TC-FR01-07', description: 'an active grant survives alongside a suspended membership', active: true, suspended: true },
+    { id: 'TC-FR01-08', description: 'a suspended-only membership grants no permission', active: false, suspended: true },
+  ])('$id $description', async ({ active, suspended }) => {
+    mockJwtVerify.mockResolvedValue({ payload: { sub: '00000000-0000-0000-0000-000000000009' } });
+    const activeRow = {
+      membership_id: 'active', organization_id: 'school-a', status: 'active',
+      role_code: 'school_admin', permission_code: 'classroom.manage',
+    };
+    const suspendedRow = {
+      membership_id: 'suspended', organization_id: 'school-b', status: 'suspended',
+      role_code: 'school_admin', permission_code: 'org.manage',
+    };
+    queryRaw.mockResolvedValueOnce([{ id: 'user-9', status: 'active', password_change_required: false }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([...(active ? [activeRow] : []), ...(suspended ? [suspendedRow] : [])]);
+    const ctx = context('Bearer signed');
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    const user = ctx.switchToHttp().getRequest().user;
+    expect(user.memberships.flatMap((membership: { permissions: string[] }) => membership.permissions))
+      .toEqual(active ? ['classroom.manage'] : []);
+  });
 });

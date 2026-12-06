@@ -39,13 +39,117 @@ describeDb('real PostgreSQL assignment configuration, rubric grading, release an
   }
   type F = Awaited<ReturnType<typeof fixture>>;
   const rubric = { criteria: [{ title: 'Sequence', maxPoints: 6 }, { title: 'Safety', description: 'Stops safely', maxPoints: 4 }] };
+  async function instructor(x: World): Promise<F['teacher']> {
+    const permissions = ['learning.delivery.manage', 'learning.work.review', 'learning.assessment.assess'];
+    const role = await db.roles.create({
+      data: { code: `review2-instructor-${x.suffix}`, name: 'Review 2 Instructor', scope: 'organization' },
+    });
+    for (const code of permissions) {
+      const permission = await db.permissions.upsert({ where: { code }, create: { code }, update: {} });
+      await db.role_permissions.create({ data: { role_id: role.id, permission_id: permission.id } });
+    }
+    const account = await db.users.create({ data: { full_name: 'Instructor', signup_method: 'admin_created', status: 'active' } });
+    const membership = await db.memberships.create({
+      data: { user_id: account.id, organization_id: x.org.id, role_id: role.id, status: 'active' },
+    });
+    await db.learning_classroom_members.create({
+      data: {
+        classroom_id: x.room.id, user_id: account.id, membership_id: membership.id,
+        classroom_role: 'teacher', status: 'active',
+      },
+    });
+    return {
+      authUserId: account.id, vistaUserId: account.id, email: 'review2-instructor@example.test',
+      status: 'active', systemRoleCodes: [], systemPermissions: [],
+      memberships: [{ id: membership.id, organizationId: x.org.id, roleCode: 'instructor', status: 'active', permissions }],
+    } as F['teacher'];
+  }
+
   async function submit(f: F) {
     const attempt = await learning.startAttempt(f.user, f.delivery.id) as { id: string };
     const created = await programming.createProgram(f.user, attempt.id, { title: 'P', workspaceJson: { blocks: [] }, robotProgram: program });
     const version = await programming.createVersion(f.user, created.id, { changeSummary: 'v' });
     const submission = await programming.submit(f.user, attempt.id, { programVersionId: version.id }) as { id: string };
-    return { attempt, submission };
+    return { attempt, submission, version };
   }
+
+  it('TC-WF02-01 publishes a scheduled draft and pins the enrolled learner’s final submission to its saved version', async () => {
+    const f = await fixture('draft');
+    const teacher = await instructor(f.x);
+    const availableFrom = new Date(Date.now() - 60_000);
+    await expect(config.updateSchedule(teacher, f.x.room.id, f.assignment.id, {
+      availableFrom: availableFrom.toISOString(),
+    })).resolves.toMatchObject({ status: 'draft', available_from: availableFrom });
+    await expect(learning.startAttempt(f.user, f.delivery.id)).rejects.toMatchObject({ status: 404 });
+    await expect(learning.publishAssignment(teacher, f.x.room.id, f.assignment.id))
+      .resolves.toMatchObject({ id: f.delivery.id, status: 'published' });
+
+    const { attempt, submission, version } = await submit(f);
+    expect(await db.learning_submissions.findUniqueOrThrow({ where: { id: submission.id } }))
+      .toMatchObject({ attempt_id: attempt.id, program_version_id: version.id, status: 'submitted' });
+    expect(await db.learning_assignment_attempts.findUniqueOrThrow({ where: { id: attempt.id } }))
+      .toMatchObject({ status: 'submitted', learner_user_id: f.s.user.id });
+  });
+
+  it('TC-WF04-01 assesses, releases, and preserves the learner’s own reflection', async () => {
+    const f = await fixture();
+    const teacher = await instructor(f.x);
+    const { attempt, submission, version } = await submit(f);
+    const criteria = (await config.replaceRubric(teacher, f.x.room.id, f.assignment.id, rubric)).criteria;
+    const reflection = { promptKey: 'review2', promptText: 'What did you improve?', responseText: 'I shortened the wait.' };
+    await expect(assessment.instructorSubmission(teacher, submission.id))
+      .resolves.toMatchObject({ id: submission.id, status: 'submitted', program_version: { id: version.id } });
+    await expect(assessment.instructorSubmission(f.outsider, submission.id)).rejects.toMatchObject({ status: 404 });
+    await expect(db.learning_assessments.findUnique({ where: { submission_id: submission.id } })).resolves.toBeNull();
+    await expect(assessment.createReflection(f.user, submission.id, reflection))
+      .rejects.toMatchObject({ response: { code: 'REFLECTION_NOT_UNLOCKED' } });
+    await assessment.assess(teacher, submission.id, {
+      overallFeedback: 'Good sequence',
+      scores: criteria.map((criterion) => ({ criterionId: criterion.id, awardedPoints: 1 })),
+    });
+    await expect(assessment.assessment(teacher, submission.id)).resolves.toMatchObject({
+      overall_feedback: 'Good sequence',
+      scores: expect.arrayContaining(criteria.map(({ id }) => expect.objectContaining({ criterionId: id, awardedPoints: 1 }))),
+    });
+    await expect(db.learning_submissions.findUniqueOrThrow({ where: { id: submission.id } }))
+      .resolves.toMatchObject({ status: 'submitted' });
+    await expect(assessment.myGrading(f.user, attempt.id)).resolves.toMatchObject({ released: false });
+    await assessment.releaseSubmission(teacher, submission.id);
+    await expect(assessment.myGrading(f.user, attempt.id))
+      .resolves.toMatchObject({ released: true, assessment: { overallFeedback: 'Good sequence' } });
+    const saved = await assessment.createReflection(f.user, submission.id, reflection);
+    await expect(assessment.myReflections(f.user, submission.id))
+      .resolves.toEqual(expect.arrayContaining([expect.objectContaining({ id: saved.id, response_text: reflection.responseText })]));
+    await expect(assessment.myReflections(f.outsider, submission.id)).rejects.toThrow();
+  });
+
+  it('ST-ASG-10 refuses to republish an archived delivery and preserves its state', async () => {
+    const f = await fixture('archived');
+    await expect(learning.publishAssignment(f.teacher, f.x.room.id, f.assignment.id))
+      .rejects.toMatchObject({ status: 409 });
+    expect(await db.learning_classroom_assignments.findUniqueOrThrow({ where: { id: f.delivery.id } }))
+      .toMatchObject({ status: 'archived' });
+  });
+
+  it('TC-FR03-03 refuses cross-school or student publication without changing the draft', async () => {
+    const f = await fixture('draft');
+    const foreignInstructor = await instructor(await createWorld(db));
+    for (const caller of [foreignInstructor, f.user]) {
+      await expect(learning.publishAssignment(caller, f.x.room.id, f.assignment.id))
+        .rejects.toMatchObject({ status: 404 });
+    }
+    expect(await db.learning_classroom_assignments.findUniqueOrThrow({ where: { id: f.delivery.id } }))
+      .toMatchObject({ status: 'draft', published_by: null });
+  });
+
+  it('ST-SUB-10 refuses to release grading for an in-progress attempt', async () => {
+    const f = await fixture();
+    const attempt = await learning.startAttempt(f.user, f.delivery.id) as { id: string };
+    await expect(assessment.releaseAttempt(f.teacher, attempt.id))
+      .rejects.toMatchObject({ response: { code: 'ATTEMPT_NOT_SUBMITTED' } });
+    expect(await db.learning_assignment_attempts.findUniqueOrThrow({ where: { id: attempt.id } }))
+      .toMatchObject({ status: 'in_progress', grading_released_at: null });
+  });
 
   it('authors, reloads and replaces a rubric; validates it; locks it once submissions are scored', async () => {
     const f = await fixture();
@@ -195,8 +299,14 @@ describeDb('real PostgreSQL assignment configuration, rubric grading, release an
     expect(set).toMatchObject({ max_attempts: 2 });
     await expect(config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { dueAt: iso(-7200_000) } as never)).rejects.toThrow(/after the opening/);
     await expect(config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { closeAt: iso(60_000) } as never)).rejects.toThrow(/not be before the due/);
-    await config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { closeAt: iso(-60_000), dueAt: null, availableFrom: null } as never);
-    await expect(learning.startAttempt(f.user, f.delivery.id)).rejects.toThrow(); // window closed
+    await config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { dueAt: null, availableFrom: iso(60_000) });
+    await expect(learning.startAttempt(f.user, f.delivery.id)).rejects.toMatchObject({ status: 404 });
+    await config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { availableFrom: iso(-3600_000) });
+    await expect(learning.startAttempt(f.user, f.delivery.id)).resolves.toMatchObject({ status: 'in_progress' });
+    await config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { closeAt: iso(-60_000) });
+    await expect(learning.startAttempt(f.user, f.delivery.id)).rejects.toMatchObject({ status: 404 });
+    await expect(db.learning_classroom_assignments.findUniqueOrThrow({ where: { id: f.delivery.id } }))
+      .resolves.toMatchObject({ status: 'published', close_at: new Date(iso(-60_000)) });
     await db.learning_classroom_assignments.update({ where: { id: f.delivery.id }, data: { status: 'closed' } });
     await expect(config.updateSchedule(f.teacher, f.x.room.id, f.assignment.id, { maxAttempts: 3 } as never)).rejects.toMatchObject({ response: { code: 'DELIVERY_NOT_EDITABLE' } });
   });

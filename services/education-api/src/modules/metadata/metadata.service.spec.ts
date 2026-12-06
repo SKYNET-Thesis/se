@@ -1,5 +1,8 @@
 import { NotFoundException } from "@nestjs/common";
 import { MetadataService } from "./metadata.service";
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { PaginationDto } from '../learning/dto/pagination.dto';
 
 const student = {
   authUserId: "auth-1", vistaUserId: "user-1", email: "student@example.test", status: "active",
@@ -11,6 +14,18 @@ describe("MetadataService safe provenance reads", () => {
   const queryRaw = jest.fn();
   const service = new MetadataService({ $queryRaw: queryRaw } as never);
   beforeEach(() => queryRaw.mockReset());
+
+  it('TC-FR08-07 accepts 100 items as the maximum registry page size', async () => {
+    await expect(validate(plainToInstance(PaginationDto, { page: '1', pageSize: '100' }))).resolves.toEqual([]);
+    expect(await validate(plainToInstance(PaginationDto, { pageSize: '101' })))
+      .toEqual([expect.objectContaining({ property: 'pageSize', constraints: expect.objectContaining({ max: expect.any(String) }) })]);
+  });
+
+  it('TC-FR08-08 denies registry reads for a suspended student before querying models', async () => {
+    const suspended = { ...student, memberships: [{ ...student.memberships[0], status: 'suspended', permissions: [] }] };
+    await expect(service.models(suspended, { page: 1, pageSize: 20 })).rejects.toBeInstanceOf(NotFoundException);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
 
   it("does not disclose model metadata to callers outside the SRS actors (School Admin, Teaching Assistant, no active membership)", async () => {
     for (const roleCode of ["school_admin", "teaching_assistant"]) {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { SO101_CURRICULUM } from '../../../../services/education-api/src/scripts/so101-curriculum.data';
 import { blockBox, dragFromFlyout, workspaceBlocks, waitForBlocklyReady } from './helpers/blockly';
-import { call, deliverCourse, loadFixture, signIn } from './helpers/academic';
+import { call, deliverCourse, loadFixture, localSession, signIn } from './helpers/academic';
 
 /**
  * Integrated WF-01 -> WF-04 journey on one new classroom, in the real browser against the real API and PostgreSQL:
@@ -73,6 +73,11 @@ test('Integrated WF-01 to WF-04: classroom, robot allocation, Blockly lab, autom
   const cats = await page.locator('.blocklyToolboxCategory').allInnerTexts();
   expect(cats.join(' ')).not.toContain('Movement');                                            // beginner lab: Blockly-only, no movement blocks
 
+  await test.step('TC-FR04-05 rejects an incomplete workspace before the learner corrects it', async () => {
+    await page.getByRole('button', { name: 'Validate' }).click();
+    await expect(page.getByText(/Fix \d+ Blockly error.*before evaluation/)).toBeVisible();
+  });
+
   await dragFromFlyout(page, 'Program', /when\s*program\s*starts/, { x: 760, y: 560 });
   const start = (await workspaceBlocks(page).first().boundingBox())!;
   await dragFromFlyout(page, 'Program', /use\s*left\s*arm/, { x: start.x + 16, y: start.y + start.height + 22 });
@@ -80,6 +85,22 @@ test('Integrated WF-01 to WF-04: classroom, robot allocation, Blockly lab, autom
   await dragFromFlyout(page, 'Gripper', /open/i, { x: arm.x + 32, y: arm.y + 62 });
   const open = await blockBox(page, /open\s*gripper/);
   await dragFromFlyout(page, 'Timing', /wait/i, { x: open.x + 8, y: open.y + open.height + 18 });
+  const firstEvaluation = await test.step('TC-FR05-05 evaluates an incomplete action sequence as failed', async () => {
+    const saved = page.waitForResponse(response =>
+      response.request().method() === 'POST' && /\/me\/programs\/[^/]+\/versions$/.test(new URL(response.url()).pathname));
+    await page.getByRole('button', { name: 'Save version' }).click();
+    expect((await saved).status()).toBe(201);
+    const result = page.waitForResponse(response =>
+      response.request().method() === 'POST' && /\/evaluate-symbolic$/.test(new URL(response.url()).pathname), { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Run simulation' }).click();
+    const response = await result;
+    expect(response.status()).toBe(201);
+    const evaluation = await response.json() as { id: string; verdict: string; experimentId: string };
+    expect(evaluation.verdict).toBe('failed');
+    await expect(page.getByRole('heading', { name: 'Simulation Needs Changes' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'ordered subsequence is incomplete' })).toBeVisible();
+    return evaluation;
+  });
   const wait = await blockBox(page, /wait/);
   await dragFromFlyout(page, 'Gripper', /close/i, { x: wait.x + 8, y: wait.y + wait.height + 12 });
   await expect(workspaceBlocks(page)).toHaveCount(5);
@@ -88,14 +109,30 @@ test('Integrated WF-01 to WF-04: classroom, robot allocation, Blockly lab, autom
   await expect(page.getByText(/valid and ready for server evaluation/i)).toBeVisible();
   const versionSaved = page.waitForResponse((r) => /\/me\/programs\/[^/]+\/versions$/.test(r.url()) && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Save version' }).click();
-  expect((await versionSaved).status()).toBe(201);
+  const savedVersion = await versionSaved;
+  expect(savedVersion.status()).toBe(201);
+  const { id: programVersionId } = await savedVersion.json() as { id: string };
   const evaluated = page.waitForResponse((r) => /evaluate-symbolic$/.test(r.url()) && r.request().method() === 'POST', { timeout: 40_000 });
   await page.getByRole('button', { name: 'Run simulation' }).click();
   const ev = await evaluated; expect(ev.status()).toBe(201);
   const evaluation = await ev.json() as { verdict: string; ruleResults: Array<{ passed: boolean }>; experimentId: string };
   expect(evaluation.verdict).toBe('passed');                                                    // automatic grading
+  expect(evaluation.experimentId).not.toBe(firstEvaluation.experimentId);
+  const earlier = await call(page, token, 'GET', `/me/symbolic-evaluations/${firstEvaluation.id}`);
+  expect(earlier.status).toBe(200);
+  expect(earlier.body).toMatchObject({ verdict: 'failed', experimentId: firstEvaluation.experimentId });
   expect(evaluation.ruleResults.every((r) => r.passed)).toBe(true);
   await expect(page.getByRole('heading', { name: 'Simulation Passed' })).toBeVisible();
+
+  const peerToken = (await localSession(page.request, fixture, 'otherStudent')).access_token;
+  await test.step('TC-FR04-03 refuses a peer submitting the owner’s attempt and version', async () => {
+    const request = await call(page, peerToken, 'POST', `/me/attempts/${started.body.id}/submission`, { programVersionId });
+    expect(request.status).toBe(404);
+  });
+  await test.step('TC-FR05-03 refuses a peer trying to run the owner’s experiment', async () => {
+    const request = await call(page, peerToken, 'POST', `/me/experiments/${evaluation.experimentId}/run-schematic`);
+    expect(request.status).toBe(404);
+  });
 
   // submit, instructor reviews the persisted evidence and releases; the student sees the result
   await page.getByRole('button', { name: 'Submit assignment' }).click();
@@ -106,9 +143,13 @@ test('Integrated WF-01 to WF-04: classroom, robot allocation, Blockly lab, autom
   expect((await call(page, token, 'GET', `/me/experiments/${evaluation.experimentId}`)).body.execution_mode).toBe('schematic'); // simulation, not physical
 
   const reviewer = await browser.newPage(); await reviewer.setViewportSize({ width: 1400, height: 1200 });
-  await reviewer.goto('/'); await signIn(reviewer, fixture, 'instructor');
+  const reviewerToken = await signIn(reviewer, fixture, 'instructor');
+  const review = await call(reviewer, reviewerToken, 'GET', `/submissions/${submission.id}`);
+  expect(review.status).toBe(200);
+  expect(review.body).toMatchObject({ symbolic_evaluation: { verdict: 'passed', experimentId: evaluation.experimentId } });
   await reviewer.goto(`/teacher/classes/${classroomId}/submissions/${submission.id}`);
-  await expect(reviewer.getByText(/learning preview target matches|Passed:/i).first()).toBeVisible();
+  await expect(reviewer.getByRole('heading', { name: 'Symbolic evaluation' })).toBeVisible();
+  await expect(reviewer.getByText('PASS', { exact: true })).toBeVisible();
   const [safe, clean] = [LAB.rubric[0].maxPoints, LAB.rubric[1].maxPoints];
   await reviewer.getByLabel(new RegExp(`Points / ${safe}`)).fill(String(safe)); await reviewer.getByLabel(new RegExp(`Points / ${clean}`)).fill(String(clean - 5));
   await reviewer.getByPlaceholder('Overall assessment feedback').fill('Automatic evaluation passed and the program is clean.');
@@ -131,7 +172,10 @@ test('Integrated WF-01 to WF-04: classroom, robot allocation, Blockly lab, autom
   await page.getByRole('button', { name: 'View details' }).first().click();
   const reflection = page.getByRole('region', { name: 'Your reflection' });
   await reflection.getByRole('textbox').fill('Open, wait, close was the right order; next time I will add a safety check.');
+  const reflectionSaved = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/submissions/${submission.id}/reflections`));
   await reflection.getByRole('button', { name: 'Save reflection' }).click();
+  expect((await reflectionSaved).status()).toBe(201);
   await expect(reflection.getByText('Open, wait, close was the right order; next time I will add a safety check.')).toBeVisible();
   const reflections = (await call(page, token, 'GET', `/me/submissions/${submission.id}/reflections`)).body as Array<{ response_text: string }>;
   expect(reflections.map((r) => r.response_text)).toEqual(['Open, wait, close was the right order; next time I will add a safety check.']);

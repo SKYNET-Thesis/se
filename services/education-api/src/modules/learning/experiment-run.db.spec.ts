@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
 import { ExperimentService } from './experiment.service';
@@ -63,6 +63,39 @@ describeDb('real PostgreSQL ExperimentService.runSchematic authorization', () =>
     const x = await world(); const s = await student(x);
     await expect(service.runSchematic(s.user, s.exp.id)).resolves.toBeDefined();
     expect(await statusOf(s.exp.id)).toBe('succeeded');
+  });
+
+  it('records the pending-to-cancelled transition once and refuses a cancelled schematic run', async () => {
+    const s = await student(await world());
+    await expect(service.cancel(s.user, s.exp.id)).resolves.toMatchObject({ status: 'cancelled' });
+    await expect(service.cancel(s.user, s.exp.id)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.runSchematic(s.user, s.exp.id)).rejects.toBeInstanceOf(ConflictException);
+    expect(await statusOf(s.exp.id)).toBe('cancelled');
+    await expect(service.events(s.user, s.exp.id)).resolves.toEqual([
+      expect.objectContaining({ event_type: 'cancelled', event_index: 0 }),
+    ]);
+  });
+
+  it('preserves the learner, immutable version, timestamps and terminal state for a schematic run', async () => {
+    const s = await student(await world());
+    const provenance = s.exp.input_snapshot;
+    await service.runSchematic(s.user, s.exp.id);
+
+    const result = await db.learning_experiments.findUniqueOrThrow({ where: { id: s.exp.id } });
+    expect(result).toMatchObject({
+      learner_user_id: s.u.id,
+      submission_id: s.exp.submission_id,
+      execution_mode: 'schematic',
+      status: 'succeeded',
+      started_at: expect.any(Date),
+      ended_at: expect.any(Date),
+      input_snapshot: provenance,
+    });
+    expect(result.ended_at!.getTime()).toBeGreaterThanOrEqual(result.started_at!.getTime());
+    await expect(service.events(s.user, s.exp.id)).resolves.toEqual([
+      expect.objectContaining({ event_type: 'schematic_started', event_index: 1 }),
+      expect.objectContaining({ event_type: 'schematic_succeeded', event_index: 2 }),
+    ]);
   });
   it('returns persisted event primary keys as exact decimal strings and keeps events owner-scoped', async () => {
     const x = await world(); const owner = await student(x); const sameTenantStudent = await student(x);

@@ -13,16 +13,21 @@ export async function createLocalAuthIdentity(request: APIRequestContext, identi
   return response.json() as Promise<{ id: string; email?: string; phone?: string }>;
 }
 
-export async function signIn(page: Page, fixture: Fixture, who: string) {
+export async function localSession(request: APIRequestContext, fixture: Fixture, who: string) {
   const identity = fixture.users[who];
   const email = identity.email ? `&email=${encodeURIComponent(identity.email)}` : '';
-  const s = await (await page.request.get(`http://127.0.0.1:${authPort}/token?sub=${identity.authUserId}${email}`)).json() as { access_token: string };
+  const response = await request.get(`http://127.0.0.1:${authPort}/token?sub=${identity.authUserId}${email}`);
+  expect(response.status()).toBe(200);
+  return response.json() as Promise<{ access_token: string }>;
+}
+export async function signIn(page: Page, fixture: Fixture, who: string) {
+  const s = await localSession(page.request, fixture, who);
   if (page.url() === 'about:blank') await page.goto('/');
   await page.evaluate((v) => localStorage.setItem('sb-127-auth-token', JSON.stringify(v)), s);
   return s.access_token;
 }
-export async function call(page: Page, token: string, method: string, path: string, data?: unknown) {
-  const r = await page.request.fetch(`${apiBase}${path}`, { method, headers: { Authorization: `Bearer ${token}` }, ...(data === undefined ? {} : { data }) });
+export async function call(client: Pick<Page, 'request'>, token: string, method: string, path: string, data?: unknown) {
+  const r = await client.request.fetch(`${apiBase}${path}`, { method, headers: { Authorization: `Bearer ${token}` }, ...(data === undefined ? {} : { data }) });
   const text = await r.text(); let body: any = text; try { body = JSON.parse(text); } catch { /* text */ }
   return { status: r.status(), body };
 }

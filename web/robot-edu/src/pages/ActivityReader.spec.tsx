@@ -8,7 +8,7 @@ import { ActivityReader } from './ActivityReader';
 const mocks = vi.hoisted(() => ({ query: vi.fn(), complete: vi.fn(), invalidate: vi.fn(), setQueryData: vi.fn(), progressData: { courseId: 'course-1', activities: [] as Array<{ activityId: string; status: 'completed' | 'not_started'; completedAt: string | null }> } }));
 
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => mocks.query(),
+  useQuery: (options: unknown) => mocks.query(options),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate, setQueryData: mocks.setQueryData }),
 }));
 vi.mock('../lib/api', async (importOriginal) => {
@@ -364,6 +364,28 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('Hardware execution is gated until preflight hardware authorization is enabled (P0.9)');
       expect(container.textContent).toContain('No fake robot execution or synthetic readiness will be performed');
       expect(container.textContent).not.toContain('Robot is ready');
+      expect(container.textContent).not.toContain('Execution succeeded');
+    });
+
+    it('TC-FR06-05 explains an offline runtime and keeps a qualified learner gated', async () => {
+      mocks.query.mockImplementation(({ queryKey }: { queryKey: string[] }) => ({
+        isLoading: false,
+        data: queryKey[0] === 'physical-readiness'
+          ? { eligible: false, message: 'Robot runtime is offline.', readiness: { allocated: true, entitled: true, runtimeOnline: false } }
+          : l5QualifiedData,
+      }));
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-5/activities/lesson-5-readiness']}>
+            <Routes>
+              <Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} />
+            </Routes>
+          </MemoryRouter>,
+        );
+      });
+      expect(container.textContent).toContain('Robot runtime is offline.');
+      expect(container.textContent).toContain('Physical Lab (Gated)');
+      expect(container.textContent).not.toContain('Proceed to Physical Experiment');
       expect(container.textContent).not.toContain('Execution succeeded');
     });
 
