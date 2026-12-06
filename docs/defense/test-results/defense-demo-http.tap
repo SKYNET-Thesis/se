@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: DS-01a allocates an entitled robot and shows it to the instructor
+ok 1 - DS-01a allocates an entitled robot and shows it to the instructor
+  ---
+  duration_ms: 63.7314
+  type: 'test'
+  ...
+# Subtest: DS-01b refuses a robot without a school entitlement and preserves allocations
+ok 2 - DS-01b refuses a robot without a school entitlement and preserves allocations
+  ---
+  duration_ms: 24.6429
+  type: 'test'
+  ...
+# Subtest: DS-02a publishes work and persists the submitted program version
+ok 3 - DS-02a publishes work and persists the submitted program version
+  ---
+  duration_ms: 63.6206
+  type: 'test'
+  ...
+# Subtest: DS-02b refuses a peer and a second final submission without changing the saved version
+ok 4 - DS-02b refuses a peer and a second final submission without changing the saved version
+  ---
+  duration_ms: 73.6315
+  type: 'test'
+  ...
+# Subtest: DS-03a completes a schematic experiment and reads back its result and events
+ok 5 - DS-03a completes a schematic experiment and reads back its result and events
+  ---
+  duration_ms: 85.8447
+  type: 'test'
+  ...
+# Subtest: DS-03b refuses unsupported execution modes and an out-of-scope run
+ok 6 - DS-03b refuses unsupported execution modes and an out-of-scope run
+  ---
+  duration_ms: 76.3664
+  type: 'test'
+  ...
+# Subtest: DS-04a assesses, releases and retains the learner reflection
+ok 7 - DS-04a assesses, releases and retains the learner reflection
+  ---
+  duration_ms: 117.0224
+  type: 'test'
+  ...
+# Subtest: DS-04b refuses foreign review and grading changes without releasing a grade
+ok 8 - DS-04b refuses foreign review and grading changes without releasing a grade
+  ---
+  duration_ms: 116.5672
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 701.1793

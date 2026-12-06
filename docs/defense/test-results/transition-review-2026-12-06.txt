@@ -1,0 +1,262 @@
+Report 5 transition review — 2026-12-06
+Local source: 4fa1fb5 plus working-tree tests. The CI run below used the committed defense version.
+Defense CI: https://github.com/SKYNET-Thesis/se/actions/runs/47491348602/job/145584574049 — 356 database and integration tests passed, 0 failed, 0 skipped.
+
+Database: isolated PostgreSQL 18.7 on 127.0.0.1, with the checksum-verified repository baseline
+and all 23 manifest SQL files applied locally. Fixtures are synthetic. Runtime and IoT feedback are simulated.
+
+TRANSITION-REVIEW-DB: 82 passed, 0 failed, 0 skipped
+The guarded local target used RUN_POSTGRES_INTEGRATION=1 and RUN_IOT_FEEDBACK_INTEGRATION=1.
+Runner: npm --prefix services/education-api test -- --runTestsByPath <suite paths relative to services/education-api>
+services/education-api/src/modules/learning/assignment-grading-lifecycle.db.spec.ts
+  passed: TC-WF02-01 publishes a scheduled draft and pins the enrolled learner’s final submission to its saved version
+  passed: TC-WF04-01 assesses, releases, and preserves the learner’s own reflection
+  passed: ST-ASG-10 refuses to republish an archived delivery and preserves its state
+  passed: TC-FR03-03 refuses cross-school or student publication without changing the draft
+  passed: ST-SUB-10 refuses to release grading for an in-progress attempt
+  passed: authors, reloads and replaces a rubric; validates it; locks it once submissions are scored
+  passed: refuses a rubric for quizzes and for classrooms the assignment is not delivered to
+  passed: denies rubric, schedule, assess, release and reopen to students and to another school
+  passed: validates rubric scores: unknown criterion, duplicates, above-maximum; partial credit is stored as awarded
+  passed: keeps grading invisible to the student until release; then shows it; reopening hides it again with an audit snapshot, and a corrected grade can be re-released
+  passed: D-06 release gate: feedback-only and partial drafts are saved but cannot be released; explicit zero counts as graded; a non-rubric assignment keeps its behaviour
+  passed: migration T (levels): descriptors are stored and read; a level scores level x max/4 on the server, 0 is graded, a mismatching points value is refused, direct points keep working
+  passed: Gradebook (real PostgreSQL): partial draft -> partial; complete with an explicit zero -> complete; the canonical summary matches the student result; attempt.score stays untouched
+  passed: cannot reopen what was never released or what the system auto-released
+  passed: configures the delivery schedule: validates ordering, persists, refuses closed deliveries and enforces the window on new attempts
+services/education-api/src/modules/learning/attempt-submissions.db.spec.ts
+  passed: regression: the final submission does not revoke the attempt in the Digital Twin (the authorized run happens on the SUBMITTED attempt)
+  passed: keeps the first attempt's submission, program version and snapshot unchanged after a second attempt
+  passed: rejects a repeated final submission, edits after submission and a second DB row for the same attempt
+  passed: grades and gives feedback to each attempt independently, and the correct attempt is reviewed
+  passed: projects only submission-owned experiment evidence and hides foreign model metadata
+  passed: persists simulation evidence for its exact experiment/student/classroom and enforces authorized byte delivery
+  passed: shows students nothing of their grading until the attempt is released, and only that attempt afterwards
+  passed: never lets another student read, list or download a student's attempt, grading or files
+  passed: blocks every student write after enrollment revocation but keeps the preserved history readable
+  passed: enforces the delivery window on submission and uploads (closed deliveries accept nothing)
+  passed: attaches approved files per attempt, freezes them at submission and keeps them out of other attempts
+  passed: keeps the attachment limit at 5 files per attempt
+  passed: does not regress previously completed program evidence when the learner retries (attempt 2 leaves attempt 1's pass intact)
+services/education-api/src/modules/learning/experiment-run.db.spec.ts
+  passed: runs a pending experiment for an actively enrolled owner
+  passed: records the pending-to-cancelled transition once and refuses a cancelled schematic run
+  passed: preserves the learner, immutable version, timestamps and terminal state for a schematic run
+  passed: returns persisted event primary keys as exact decimal strings and keeps events owner-scoped
+  passed: denies direct invocation after the enrollment is revoked and leaves the experiment pending
+  passed: denies after the classroom is archived
+  passed: denies when the offering is no longer active or the classroom moved to another offering (stale enrollment)
+  passed: denies another student, including one in the same classroom or another organization, and never runs the victim's experiment
+  passed: assertAttemptWritable (VR / demonstration) follows the same enrollment, archive, stale-offering and ownership rules
+services/education-api/src/modules/learning/iot-feedback.repository.int.spec.ts
+  passed: persists a valid acknowledgement in the lifecycle and inbound-event ledger
+  passed: accepts an ACK for pending_publish and prevents publish completion from overwriting it
+  passed: recovers an unclaimed pending publish once after restart without holding a database transaction
+  passed: claims a pending command once across concurrent recovery workers
+  passed: expires a pending command rather than recovering a stale physical action
+  passed: does not automatically replay an unknown recovery publish outcome
+  passed: keeps one immutable inbound-event record for a duplicate event ID
+  passed: does not change lifecycle state on a duplicate acknowledgement
+  passed: projects executing and completed feedback without regressing on late status
+  passed: records a late accepted ACK exactly once after the run reports executing, without regressing state (D-04)
+  passed: rejects a stale sequence without persisting an inbound event
+  passed: rejects robot, session, and experiment mismatches without a ledger write
+  passed: times out an expired command and records the triggering event
+  passed: rolls back every write when a future event is rejected
+  passed: serializes two concurrent workers for the same event without a duplicate transition
+  passed: waits on SELECT FOR UPDATE before persisting a competing worker event
+  passed: persists PhysicalExecution publish intent before publishing and stores the payload
+  passed: does not overwrite an ACK that arrives while PhysicalExecution publish is in flight
+  passed: publishes one command when concurrent dispatches target the same physical experiment
+  passed: records a definite PhysicalExecution publish failure without an unknown-outcome replay
+  passed: marks reconciliation required when the database fails after a successful physical publish
+  passed: commits a valid SQS delivery before deleting its receipt and handles duplicate redelivery
+  passed: survives DeleteMessage failure: redelivery is idempotent and deletes only after the committed retry
+  passed: extends visibility while a real PostgreSQL feedback transaction is blocked
+  passed: stops gracefully during an in-flight delivery and does not poll again
+  passed: does not delete a malformed delivery's unknown-command retry
+  passed: deletes a malformed SQS body as a permanent rejection
+services/education-api/src/modules/learning/lab-session.db.spec.ts
+  passed: reserves a robot for one classroom, refuses the other, is idempotent, and survives a fresh service instance (restart)
+  passed: lets the School Admin of the school list a classroom's robots without membership, and nobody from another school
+  passed: serializes simultaneous Start requests from two classrooms: exactly one wins, never two open rows
+  passed: enforces authorization, entitlement, allocation and robot status when starting
+  passed: refuses to reserve a robot that still has an unfinished control session
+  passed: extends within limits using database time and never revives an expired or ending session
+  passed: ends a session safely: waits for the active control session, releases only afterwards, then another classroom can reserve
+  passed: quarantines when the runtime cannot confirm the stop, and never releases or transfers the robot
+  passed: expiry moves to controlled termination, blocks new students, and does not release while a controller may be active
+  passed: School Admin Force End needs confirmation, a reason and their own organization, and uses the same safe termination
+  passed: keeps the reservation while allocation removal is refused, and derives per-classroom robot status without leaking the other classroom
+  passed: allows the same robot in several classrooms and several robots in one classroom, but never a duplicate pair
+  passed: Stop Execution stops only the current run: the reservation stays active, only the session's instructor may use it, and an ended session refuses it
+services/education-api/src/modules/learning/physical-execution.abandon-prepared.db.spec.ts
+  passed: closes a rejected reservation with a state the CHECK accepts, ends it, fails the experiment and records the reason
+services/education-api/src/modules/education-admin/robot-allocation.db.spec.ts
+  passed: lists only available robots with current organization entitlements
+  passed: allocates several robots (many-to-many), rejects a duplicate, removes one, and the instructor sees only current valid allocations
+  passed: rejects unauthorized, cross-organization and unavailable resource allocations
+  passed: does not let an instructor inspect a classroom outside their membership scope
+
+TRANSITION-REVIEW-UNIT: 152 passed, 0 failed, 0 skipped
+The component run used RUN_POSTGRES_INTEGRATION=0 and RUN_IOT_FEEDBACK_INTEGRATION=0.
+Runner: npm --prefix services/education-api test -- --runTestsByPath <suite paths relative to services/education-api>
+services/education-api/src/modules/learning/assignment-config.schedule.spec.ts
+  passed: TC-FR03-06 saves opening and due times in chronological order
+  passed: TC-FR03-07 accepts a schedule with opening and without a due time
+  passed: TC-FR03-08 refuses a due time just before opening and performs no write
+services/education-api/src/modules/learning/attempt-lifecycle.spec.ts
+  passed: accepts an in-progress attempt of a published, available, open delivery
+  passed: uses the current clock and allows work at the opening instant and just before closing
+  passed: rejects an attempt that is submitted (invalid transition / repeated final submission)
+  passed: rejects an attempt that is evaluated (invalid transition / repeated final submission)
+  passed: rejects an attempt that is abandoned (invalid transition / repeated final submission)
+  passed: rejects a draft delivery
+  passed: rejects a closed delivery
+  passed: rejects a archived delivery
+  passed: rejects work before available_from and after close_at, but not merely after due date
+  passed: {"kind":"symbolic_program","attachments":{"enabled":true}} -> true
+  passed: {"attachments":{"enabled":true}} -> true
+  passed: {"kind":"symbolic_program"} -> false
+  passed: {} -> false
+  passed: null -> false
+  passed: {"attachments":true} -> false
+  passed: {"attachments":{"enabled":false}} -> false
+  passed: {"kind":"knowledge_check","attachments":{"enabled":true}} -> false
+  passed: {"kind":"physical_lab","attachments":{"enabled":true}} -> false
+  passed: returns only the caller's attempt and hides every other attempt as not found
+  passed: reads the latest matching attempt scoped to the learner by default
+  passed: locks the requested attempt for writes and returns not found for an unmatched learner
+services/education-api/src/modules/learning/experiment.service.spec.ts
+  passed: reuses evidence only for the same attempt and program version
+  passed: creates only an own authorized version as a pending schematic experiment
+  passed: denies another student's version or unrelated classroom without disclosure
+  passed: rejects unsupported simulation experiment creation before persistence
+  passed: rejects unsupported offline_replay experiment creation before persistence
+  passed: rejects unsupported real_robot experiment creation before persistence
+  passed: denies suspended membership or missing experiment capability
+  passed: projects persisted BIGINT event IDs as precision-safe decimal strings
+  passed: denies invalid lifecycle transitions
+  passed: does not disclose artifacts outside experiment ownership
+  passed: persists the small schematic result in output_snapshot without creating an external artifact row
+  passed: does not claim a run when another request already changed pending lifecycle
+  passed: rejects malformed canonical input before it claims the pending experiment
+  passed: cannot publish terminal success when the transactional output write fails
+  passed: checks the experiment's own classroom with the enrollment-aware guard before any run work
+  passed: scopes the lookup to the caller and resolves the classroom from attempt provenance
+  passed: denies a caller without the execute capability
+  passed: only compares experiments the caller owns, and a foreign or unknown id is indistinguishable from a missing one
+  passed: rejects duplicate ids and callers without the execute capability before touching the database
+  passed: stores only the caller's identity and returns no classroom, organization or other learner data; historical comparison stays possible after revocation
+services/education-api/src/modules/learning/iot-feedback.repository.spec.ts
+  passed: records a ledger event and advances the locked lifecycle atomically
+  passed: does not transition a duplicate redelivery
+  passed: rejects a telemetry message as a lifecycle event before any database access (it can never fail or complete a command)
+  passed: records the ACK once as iot_ack_acknowledged without changing the executing state
+  passed: records the ACK once as iot_ack_acknowledged without changing the completed state
+  passed: records the ACK once as iot_ack_acknowledged without changing the failed state
+  passed: rejects a second acknowledgement for the same command as stale (exactly one ACK event)
+  passed: still rejects a stale ACK while the lifecycle is queued
+  passed: still rejects a stale ACK while the lifecycle is acknowledged
+  passed: still rejects a stale ACK while the lifecycle is timed_out
+  passed: still rejects a stale status event and a rejected ACK
+  passed: rejects a late ACK whose occurredAt is more than 60 s in the future
+services/education-api/src/modules/learning/lab-session-safe-stop.spec.ts
+  passed: treats timed_out (cloud gave up, outcome unknown) as UNCONFIRMED without a fresh idle Edge Shadow
+  passed: treats reconciliation_required (cloud gave up, outcome unknown) as UNCONFIRMED without a fresh idle Edge Shadow
+  passed: accepts a connected, fresh Edge Shadow reported after the cloud gave up with no active run
+  passed: does not withhold when the Edge itself reported the terminal status (completed/failed) or no MQTT command exists
+services/education-api/src/modules/learning/lab-session-stop.spec.ts
+  passed: publishes ONE cancel bound to the robot, the active command and its run, and does not claim the stop
+  passed: is idempotent: a second request for the same experiment publishes nothing
+  passed: does not publish when the run has no dispatched, unfinished command (nothing to cancel yet, or already terminal)
+  passed: reports the runtime as unavailable when the publish fails, so the session stays blocked
+services/education-api/src/modules/learning/physical-execution.service.spec.ts
+  passed: returns sanitized eligibility for the exact submitted ProgramVersion and matching PASS
+  passed: does not reveal a forged or another student's Attempt
+  passed: fails closed for incomplete authoritative provenance {"submission_id": null}
+  passed: fails closed for incomplete authoritative provenance {"program_version_id": null}
+  passed: fails closed for incomplete authoritative provenance {"symbolic_evaluation_id": null}
+  passed: fails closed for incomplete authoritative provenance {"symbolic_verdict": "failed"}
+  passed: fails closed for incomplete authoritative provenance {"robot_id": null}
+  passed: fails closed for incomplete authoritative provenance {"entitlement_id": null}
+  passed: fails closed for incomplete authoritative provenance {"lab_session_id": null}
+  passed: fails closed for incomplete authoritative provenance {"lab_session_id": null, "reserved_by_other": true}
+  passed: keeps mutable Program edits irrelevant by using only the submitted ProgramVersion
+  passed: resolves an exact persisted PASS instead of letting a later failed evaluation mask it
+  passed: creates Control Session, a new physical Experiment and initial event under the Robot advisory lock
+  passed: returns the authoritative existing execution for an equivalent active request
+  passed: refuses a new student control session while the previous run's stop is unconfirmed (cloud-only timeout)
+  passed: rejects another Student or Classroom when the allocated Robot is busy
+  passed: fails closed when allocation changes after locking the originally resolved Robot
+  passed: allows acquisition after a terminal old session
+  passed: rolls back session ownership when physical Experiment persistence fails
+  passed: rejects inactive users before querying and never calls a runtime
+  passed: starts the prepared execution with the exact server-loaded ProgramVersion and a server-owned run ID
+  passed: refuses an enabled IoT dispatch before sending anything outside the local fake runtime
+  passed: refuses a Thing that never reported and never dispatches
+  passed: refuses a disconnected edge and never dispatches
+  passed: refuses a stale shadow and never dispatches
+  passed: refuses a stopped runtime and never dispatches
+  passed: refuses a runtime with the hardware driver enabled and never dispatches
+  passed: refuses an unverified runtime kind and never dispatches
+  passed: refuses a runtime that claims to be physical and never dispatches
+  passed: treats a Device Shadow read failure as the runtime being unavailable
+  passed: accepts a fresh connected MOCK_RUNTIME with hardware disabled: reaches the IoT dispatch without consulting the loopback runtime
+  passed: accepts a fresh MuJoCo edge (hardware disabled, model pinned, mode declared, attestation key present) and dispatches through IoT
+  passed: still refuses a MuJoCo edge with no attestation key for this robot
+  passed: still refuses a MuJoCo edge with no pinned model
+  passed: still refuses a MuJoCo edge with the mode not declared as a simulation
+  passed: never treats hardware enabled as a simulation edge
+  passed: never treats a physical runtime kind as a simulation edge
+  passed: never treats a fake/mock adapter mode as a simulation edge
+  passed: refuses not configured and never dispatches
+  passed: refuses a closed window and never dispatches
+  passed: refuses an unapproved robot and never dispatches
+  passed: refuses a user outside the allowlist and never dispatches
+  passed: refuses a disarmed runtime and never dispatches
+  passed: refuses an armed flag that is missing and never dispatches
+  passed: refuses an uncalibrated runtime and never dispatches
+  passed: refuses a runtime with a fault and never dispatches
+  passed: refuses hardware disabled and never dispatches
+  passed: refuses a stopped runtime and never dispatches
+  passed: refuses a stale shadow and never dispatches
+  passed: refuses a mock adapter and never dispatches
+  passed: refuses a MOCK_RUNTIME kind and never dispatches
+  passed: refuses an undeclared adapter mode and never dispatches
+  passed: dispatches only when the approved robot, user, window, fresh armed calibrated declared-physical shadow and safety confirmation all hold
+  passed: still requires the student's explicit safety confirmation
+  passed: refuses to dispatch unless the configured runtime declares fake_follower mode
+  passed: does not publish IoT commands when startup preflight rejects after preparation
+  passed: reconciles runtime terminal success before returning it and completes C1-L5
+  passed: maps the R1 running state to the database-supported active ControlSession state
+  passed: stops only an owned execution through R1
+  passed: recovers a server-owned R1 run after its first DB metadata write failed
+  passed: A. unauthenticated execution rejected
+  passed: B. another learner cannot execute someone else's ProgramVersion
+  passed: C. unqualified ProgramVersion rejected
+  passed: D. failed symbolic evaluation rejected
+  passed: E. no entitlement rejected
+  passed: F. no classroom allocation rejected
+  passed: G. conflicting ControlSession rejected
+  passed: H. runtime offline or not-ready rejected
+  passed: I. unsafe/E-stop state rejected where Runtime exposes it
+  passed: J. missing explicit safety confirmation rejected
+  passed: K. arbitrary frontend programVersionId cannot bypass backend qualification
+  passed: L. qualified version + all gates pass -> Runtime dispatch occurs once
+  passed: M. dispatch uses exact immutable qualified ProgramVersion
+  passed: N. physical Experiment is persisted with execution_mode = real_robot
+  passed: O. lifecycle events are persisted
+  passed: P. Runtime success -> Experiment succeeded
+  passed: Q2. a successful run on a FAKE FOLLOWER runtime records its result but never completes the physical lesson
+  passed: Q3. a runtime that does not state what drove the robot does not complete the physical lesson
+  passed: Q4. an undeclared adapter mode is unverified and does not complete the lesson; a declared one does
+  passed: Q. Runtime success -> C1-L5 completed
+  passed: R. Runtime success -> Course 1 reaches 100%
+  passed: S. Runtime failure -> L5 remains incomplete
+  passed: T. Runtime stopped/cancelled -> L5 remains incomplete
+  passed: U. timeout -> L5 remains incomplete
+  passed: V. duplicate success finalization is idempotent
+  passed: W. refresh during running does not create another execution
+  passed: X. retry after failure does not mutate the qualified ProgramVersion
+  passed: records runtime loss without falsely terminating the session or confirming stop
