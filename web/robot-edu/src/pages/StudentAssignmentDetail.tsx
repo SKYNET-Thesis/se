@@ -11,8 +11,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
-import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
-import { requiresDesktopLab } from '../lib/desktopLabLink';
+import { STUDENT_ROBOT_DEMO_NOTE, isRobotDemoOnly } from '../lib/studentPhysical';
 import { practicalLabPath } from '../lib/pythonLabModel';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
@@ -71,7 +70,7 @@ export function StudentAssignmentDetail() {
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
     <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
     {locked && <p role="note" className="mt-4 max-w-2xl rounded-md bg-warn-soft p-3 text-sm text-ink">{locked}</p>}
-    {!locked && requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
+    {!locked && isRobotDemoOnly(item.constraints, item.assignment_type) && <p role="status" className="mt-4 rounded-lg border border-line bg-sunken p-4 text-sm text-ink-muted" data-testid="robot-demo-note">{STUDENT_ROBOT_DEMO_NOTE}</p>}
     {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}

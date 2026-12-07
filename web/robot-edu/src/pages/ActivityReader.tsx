@@ -33,8 +33,6 @@ import { createRobotExecutionClient, preRunRuntimeKind, runtimeProvenanceLabel, 
 import { DigitalTwinPanel } from '../components/digital-twin/DigitalTwinPanel';
 import { useAttemptViewerScope } from '../components/digital-twin/useAttemptViewerScope';
 import { useActivityProgress } from '../components/learning/useActivityProgress';
-import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
-import { requiresDesktopLab } from '../lib/desktopLabLink';
 
 function RobotReadinessPanel({
   lesson,
@@ -1517,7 +1515,6 @@ export function ActivityReader() {
               )}
             </>
           )}
-          {activity.type === 'physical_lab' && lesson.assignment?.classroomAssignmentId && requiresDesktopLab(lesson.assignment.constraints) && <DesktopLabLauncher classroomAssignmentId={lesson.assignment.classroomAssignmentId} />}
         </article>
 
         <nav

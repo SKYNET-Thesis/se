@@ -30,23 +30,25 @@ const render = async () => {
 };
 const toggle = () => container.querySelector<HTMLInputElement>('input[aria-label="Requires Desktop"]');
 
-describe('Requires Desktop toggle', () => {
+describe('Teacher editor: no Desktop requirement for students (PR-S2)', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); vi.clearAllMocks(); mocks.update.mockResolvedValue({}); });
   afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ''; });
 
-  it('reads the saved value of an existing Python draft and saves a change', async () => {
+  it('does not offer "Requires Desktop" any more, even for a Python draft that has it saved', async () => {
     mocks.list.mockResolvedValue([draft({ language: 'python', requiresDesktop: true })]);
     await render();
-    expect(toggle()?.checked).toBe(true);
-    await act(async () => { toggle()!.click(); });
-    await act(async () => { (Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save Draft') as HTMLButtonElement).click(); });
-    expect(mocks.update).toHaveBeenCalledWith('room-1', 'a-1', 'tok', expect.objectContaining({ requiresDesktop: false }));
+    expect(toggle()).toBeNull();
+    expect(container.textContent).not.toMatch(/Open VISTA Desktop|Requires Desktop/);
   });
 
-  it('is not offered for an assignment the Desktop cannot run', async () => {
-    mocks.list.mockResolvedValue([draft({})]);
+  it('saving a draft leaves the stored requirement untouched (nothing is sent for it)', async () => {
+    mocks.list.mockResolvedValue([draft({ language: 'python', requiresDesktop: true })]);
     await render();
-    expect(toggle()).toBeNull();
+    const title = container.querySelector<HTMLInputElement>('input') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Patrol 2'); title.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { (Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save Draft') as HTMLButtonElement).click(); });
+    expect(mocks.update).toHaveBeenCalled();
+    expect(mocks.update.mock.calls[0][3]).not.toHaveProperty('requiresDesktop');
   });
 
   it('only sends the flag for a Python or Blockly assignment', () => {
