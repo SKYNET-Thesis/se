@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { labSessionApi } from '../../lib/api';
 import { robotExecutionApi, type RobotExecution } from '../../lib/robotExecutionApi';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
 const OPEN = new Set(['APPROVED', 'CLAIMED', 'RUNNING']);
@@ -20,6 +21,8 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
   const [physical, setPhysical] = useState(false);
   const executions = useQuery({ queryKey: key, queryFn: () => robotExecutionApi.forSubmission(token, submissionId), retry: false, refetchInterval: 3000 });
   const robots = useQuery({ queryKey: ['robot-executions', 'robots', classroomId], queryFn: () => labSessionApi.robots(classroomId, token), enabled: executions.isSuccess, refetchInterval: 10000 });
+  // Read only: the server decides again when Approve is pressed. A server that cannot answer never blocks the button here (it enforces the same rules).
+  const eligibility = useQuery({ queryKey: ['robot-executions', 'eligibility', submissionId], queryFn: () => robotExecutionApi.eligibility(token, submissionId), enabled: executions.isSuccess, retry: false });
   const capabilities = useQuery({ queryKey: ['robot-executions', 'capabilities'], queryFn: () => robotExecutionApi.capabilities(token), enabled: executions.isSuccess, retry: false });
   const realAllowed = capabilities.data?.physicalEnabled === true;
   const act = useMutation({ mutationFn: (action: () => Promise<unknown>) => action(), onSettled: () => client.invalidateQueries({ queryKey: key }) });
@@ -27,16 +30,27 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
   const reserved = (robots.data ?? []).filter((r) => r.reservation === 'this_classroom');
   const chosen = reserved.some((r) => r.robotId === robotId) ? robotId : reserved[0]?.robotId ?? '';
   const open = executions.data.find((e) => OPEN.has(e.state));
+  const blocked = eligibility.data?.eligible === false;
   return (
     <section aria-label="Robot execution" className="mt-4 rounded-md border border-line p-4">
       <h4 className="text-[13px] font-semibold text-ink">Robot execution</h4>
       <p className="mt-1 text-xs text-ink-muted">Submitting never starts a robot. Your approval sends this plan to the school&apos;s Edge device, where an Operator must confirm. {realAllowed ? 'It runs on the fake follower unless you tick the real robot.' : 'Fake follower only: real-robot execution is switched off on this server.'}</p>
+      {eligibility.data ? (
+        <div data-testid="approval-eligibility" data-eligible={String(eligibility.data.eligible)} className="mt-3 rounded-md bg-sunken p-3 text-xs">
+          <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+            <Badge tone={eligibility.data.eligible ? 'ok' : 'warn'} dot>{eligibility.data.eligible ? 'Ready for approval' : 'Not ready for approval'}</Badge>
+            <span className="text-ink-muted">Simulation: {eligibility.data.simulation.engine ?? 'none'}{eligibility.data.simulation.state ? ` · ${eligibility.data.simulation.state.toLowerCase()}` : ''}{eligibility.data.simulation.verdict ? ` · ${eligibility.data.simulation.verdict.replace('_', ' ').toLowerCase()}` : ''}</span>
+          </p>
+          {eligibility.data.problems.length ? <ul className="mt-2 list-disc space-y-1 pl-4 text-warn">{eligibility.data.problems.map((p) => <li key={p.code}>{p.message}</li>)}</ul> : null}
+          <p className="mt-2 text-ink-muted">Approving is separate from grading: a grade, released or not, never starts a robot, and a failed check does not stop you grading.</p>
+        </div>
+      ) : null}
       {reserved.length === 0 ? <p className="mt-2 text-xs text-ink-muted">Start a Lab Session for this classroom first.</p> : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select aria-label="Robot" className="h-9 rounded-md border border-line-strong bg-surface px-2 text-sm" value={chosen} onChange={(e) => setRobotId(e.target.value)}>
             {reserved.map((r) => <option key={r.robotId} value={r.robotId}>{r.name} · {r.serialNo}</option>)}
           </select>
-          <Button variant="primary" disabled={act.isPending || Boolean(open)} onClick={() => { const real = realAllowed && physical; setPhysical(false); act.mutate(() => robotExecutionApi.approve(token, submissionId, chosen, real)); }}>{realAllowed && physical ? 'Approve for the REAL robot' : 'Approve and send to Edge'}</Button>
+          <Button variant="primary" disabled={act.isPending || Boolean(open) || blocked} onClick={() => { const real = realAllowed && physical; setPhysical(false); act.mutate(() => robotExecutionApi.approve(token, submissionId, chosen, real)); }}>{realAllowed && physical ? 'Approve for the REAL robot' : 'Approve and send to Edge'}</Button>
           {realAllowed && <label className="flex w-full items-center gap-2 text-xs text-danger"><input type="checkbox" aria-label="Run on the real robot" checked={physical} onChange={(event) => setPhysical(event.target.checked)} />Run on the REAL robot — the arm will move after the Operator confirms at the robot.</label>}
         </div>
       )}

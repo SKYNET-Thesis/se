@@ -16,7 +16,7 @@ describe("Instructor approval and Operator pull still route (HTTP)", () => {
   const execution = "7058bc9a-f3f0-417a-bdb1-98bf51ec6960";
   const instructor = { vistaUserId: "teacher-1", memberships: [] };
   const device = { id: "2dada88f-f2ae-4ae5-88bf-2ef2b2d26d0e", organizationId: "org" };
-  const svc = { approve: jest.fn(), forSubmission: jest.fn(), stop: jest.fn(), pending: jest.fn(), claim: jest.fn(), heartbeat: jest.fn(), result: jest.fn(), capabilities: jest.fn(), mine: jest.fn() };
+  const svc = { approve: jest.fn(), forSubmission: jest.fn(), stop: jest.fn(), pending: jest.fn(), claim: jest.fn(), heartbeat: jest.fn(), result: jest.fn(), capabilities: jest.fn(), mine: jest.fn(), eligibility: jest.fn() };
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -34,6 +34,14 @@ describe("Instructor approval and Operator pull still route (HTTP)", () => {
     svc.approve.mockResolvedValue({ id: execution, state: "APPROVED" });
     await request(app.getHttpServer()).post(`/submissions/${submission}/robot-executions`).send({ robotId: robot }).expect(201);
     expect(svc.approve).toHaveBeenCalledWith(instructor, submission, { robotId: robot });
+  });
+
+  it("the Instructor asks whether a submission may go to a robot (read only, authenticated identity)", async () => {
+    svc.eligibility.mockResolvedValue({ eligible: false, problems: [{ code: "SIMULATION_NOT_MUJOCO" }] });
+    const res = await request(app.getHttpServer()).get(`/submissions/${submission}/robot-executions/eligibility`).expect(200);
+    expect(res.body.eligible).toBe(false);
+    expect(svc.eligibility).toHaveBeenCalledWith(instructor, submission);
+    expect(svc.approve).not.toHaveBeenCalled();
   });
 
   it("the Operator's Edge reads the approved programs of its own device and reports back", async () => {

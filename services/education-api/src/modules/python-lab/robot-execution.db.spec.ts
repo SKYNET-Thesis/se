@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { planSha256, RobotExecutionService } from './robot-execution.service';
+import { attachSimulationJob } from './robot-execution-seed';
 
 /** Real PostgreSQL: needs migration AA (python_robot_executions) on the disposable database; skipped without it. */
 describeDb('real PostgreSQL WF-03 robot execution', () => {
@@ -39,6 +40,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
     const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } } });
+    await attachSimulationJob(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, submissionId: submission.id });
     const device = async (organizationId: string) => {
       const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${teacher.id}::uuid) RETURNING id`;
       return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId: null };

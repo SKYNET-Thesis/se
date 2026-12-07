@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { RobotExecutionService } from './robot-execution.service';
+import { attachSimulationJob } from './robot-execution-seed';
 
 /** Real PostgreSQL, fake follower: five students of one classroom share one robot. */
 describeDb('real PostgreSQL WF-03 one classroom, five students, one robot', () => {
@@ -40,6 +41,7 @@ describeDb('real PostgreSQL WF-03 one classroom, five students, one robot', () =
       const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
       const steps = [{ op: 'move_joint', joint: 'shoulder_pan', degrees: 10 + i, duration_s: 2 }];
       const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps } } });
+      await attachSimulationJob(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, submissionId: submission.id });
       students.push({ id: student.user.id, submissionId: submission.id, degrees: 10 + i });
     }
     const device = async () => {

@@ -20,6 +20,26 @@ export interface ExecutionRow {
   result_code: string | null; steps_done: number | null; created_at: Date; finished_at: Date | null;
 }
 
+/** What the server knows about a submission before an Instructor may send it to a robot. Grading is NOT part of it: approving never depends on a grade. */
+export interface ApprovalEvidence { planKind: string | null; studentActive: boolean; jobFound: boolean; jobState: string | null; engine: string | null; verdict: string | null }
+export type IneligibleCode = "NOT_A_PYTHON_PLAN" | "STUDENT_NOT_IN_CLASS" | "SIMULATION_MISSING" | "SIMULATION_NOT_COMPLETED" | "SIMULATION_NOT_MUJOCO";
+const INELIGIBLE_TEXT: Record<IneligibleCode, string> = {
+  NOT_A_PYTHON_PLAN: "Only a submitted Python or Blockly robot plan can be executed.",
+  STUDENT_NOT_IN_CLASS: "The student is no longer an active member of this classroom.",
+  SIMULATION_MISSING: "The simulation run behind this submission could not be found.",
+  SIMULATION_NOT_COMPLETED: "The simulation run behind this submission did not complete.",
+  SIMULATION_NOT_MUJOCO: "Only a program that was simulated with MuJoCo can be sent to a robot (this run used a different engine).",
+};
+export function approvalProblems(e: ApprovalEvidence): Array<{ code: IneligibleCode; message: string }> {
+  const codes: IneligibleCode[] = [];
+  if (e.planKind !== "so101_plan") codes.push("NOT_A_PYTHON_PLAN");
+  if (!e.studentActive) codes.push("STUDENT_NOT_IN_CLASS");
+  if (!e.jobFound) codes.push("SIMULATION_MISSING");
+  else if (e.jobState !== "COMPLETED") codes.push("SIMULATION_NOT_COMPLETED");
+  else if (e.engine !== "mujoco") codes.push("SIMULATION_NOT_MUJOCO");
+  return codes.map((code) => ({ code, message: INELIGIBLE_TEXT[code] }));
+}
+
 const project = (r: ExecutionRow) => ({
   id: r.id, submissionId: r.submission_id, classroomId: r.classroom_id, robotId: r.robot_id, state: r.state, planSha256: r.plan_sha256, startBefore: r.start_before,
   stopRequested: r.stop_requested_at !== null, engine: r.engine, physical: r.physical, resultCode: r.result_code, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
@@ -82,15 +102,39 @@ export class RobotExecutionService {
 
   async capabilities() { await this.ready(); return { physicalEnabled: this.physicalEnabled() }; }
 
+  private async evidence(submissionId: string, context: { classroom_id: string; student_user_id: string; robot_program: { kind?: string } | null }): Promise<ApprovalEvidence> {
+    const [row] = await this.prisma.$queryRaw<Array<{ student_active: boolean; job_id: string | null; job_state: string | null; engine: string | null; verdict: string | null }>>`
+      SELECT EXISTS (
+               SELECT 1 FROM public.learning_classroom_members cm JOIN public.memberships m ON m.id=cm.membership_id
+               WHERE cm.classroom_id=${context.classroom_id}::uuid AND cm.user_id=${context.student_user_id}::uuid AND cm.classroom_role='student' AND cm.status='active'
+                 AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())) AS student_active,
+             j.id::text AS job_id, j.state AS job_state, j.result->'simulation'->>'engine' AS engine, j.result->'evaluation'->>'verdict' AS verdict
+      FROM public.learning_submissions s
+      LEFT JOIN public.python_lab_jobs j ON j.id::text = s.submitted_workspace->>'jobId' AND j.learner_user_id = s.learner_user_id
+      WHERE s.id=${submissionId}::uuid`;
+    return { planKind: context.robot_program?.kind ?? null, studentActive: row?.student_active === true, jobFound: Boolean(row?.job_id), jobState: row?.job_state ?? null, engine: row?.engine ?? null, verdict: row?.verdict ?? null };
+  }
+
+  /** Instructor view: may this submission be approved for a robot, and if not, why. Read only; the same rules approve() enforces. */
+  async eligibility(user: AuthenticatedUser, submissionId: string) {
+    await this.ready();
+    const context = await this.submissionContext(submissionId);
+    await this.instructorOf(user, context.classroom_id);
+    const evidence = await this.evidence(submissionId, context);
+    const problems = approvalProblems(evidence);
+    return { eligible: problems.length === 0, problems, simulation: { engine: evidence.engine, state: evidence.jobState, verdict: evidence.verdict } };
+  }
+
   async approve(user: AuthenticatedUser, submissionId: string, dto: { robotId: string; physical?: boolean }) {
     await this.ready();
     const physical = dto.physical === true;
     if (physical && !this.physicalEnabled()) this.blockPhysical();
     const context = await this.submissionContext(submissionId);
     await this.instructorOf(user, context.classroom_id);
-    if (context.robot_program?.kind !== "so101_plan") throw new ConflictException({ code: "NOT_A_PYTHON_PLAN", message: "Only a submitted Python robot plan can be executed." });
+    const problems = approvalProblems(await this.evidence(submissionId, context));
+    if (problems.length) throw new ConflictException({ code: problems[0]!.code, message: problems[0]!.message, problems });
     let plan: unknown;
-    try { plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program.steps }); }
+    try { plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps }); }
     catch (error) { if (error instanceof PlanError) throw new ConflictException({ code: "PLAN_REJECTED", message: error.message }); throw error; }
     const sessionId = await this.openSession(context.classroom_id, dto.robotId);
     if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
