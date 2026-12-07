@@ -5,11 +5,14 @@ import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import type { AuthenticatedDevice } from "../devices/device-provisioning.service";
 import { PlanError, validatePlan } from "./python-plan";
+import { evaluatePythonRun } from "./python-evaluation";
 import { ProgressionService } from "../learning/progression.service";
 
 export const LEASE_SECONDS = 30;
 export const MAX_SOURCE_BYTES = 32 * 1024;
 export const MAX_ACTIVE_JOBS_PER_LEARNER = 5;
+/** The simulation worker reports in every 15 s (agent.py); four missed beats mean it is gone. */
+export const EDGE_ONLINE_WINDOW_SECONDS = 60;
 const STUDENT_PERMISSION = "learning.work.write";
 const STAFF_ROLES = new Set(["instructor", "school_admin"]);
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"]);
@@ -136,6 +139,19 @@ export class PythonLabService {
     });
   }
 
+  /**
+   * Is a Simulation Edge reachable for this organization? True when an active edge_runtime device reported in within EDGE_ONLINE_WINDOW_SECONDS (the database clock decides).
+   * This is a liveness hint for the UI ("queued, but no Edge seen recently"), not a guarantee that the worker will claim the job. It exposes no device identity.
+   */
+  async simulationStatus(user: AuthenticatedUser, organizationId: string) {
+    if (!user.memberships.some((m) => m.organizationId === organizationId && m.status === "active")) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot view this organization's simulation status." });
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ last_seen_at: Date | null; online: boolean | null }>>(
+      `SELECT max(last_seen_at) AS last_seen_at, bool_or(last_seen_at > now() - make_interval(secs => $2)) AS online
+       FROM public.robot_devices WHERE organization_id=$1::uuid AND device_kind='edge_runtime' AND status='active'`, organizationId, EDGE_ONLINE_WINDOW_SECONDS);
+    const row = rows[0];
+    return { edgeOnline: row?.online === true, lastSeenAt: row?.last_seen_at ? new Date(row.last_seen_at).toISOString() : null, windowSeconds: EDGE_ONLINE_WINDOW_SECONDS };
+  }
+
   // ------------------------------------------------------------- instructor
   async listForOrganization(user: AuthenticatedUser, organizationId: string) {
     const ok = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && STAFF_ROLES.has(m.roleCode));
@@ -256,7 +272,16 @@ export class PythonLabService {
           plan = null; diagnostic = { kind: "server_validation", ...e.toJSON() };
         }
       }
-      const result = { ...((job.result && typeof job.result === "object") ? job.result as Record<string, unknown> : {}), reportSha256: digest, simulation, deviceName: device.name };
+      // The verdict is decided here, from the validated plan and the MuJoCo report, never by the browser. A COMPLETED job is not a "pass".
+      let criteria: unknown;
+      const classroomAssignmentId = (job.result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
+      if (state === "COMPLETED" && classroomAssignmentId) {
+        const found = await tx.$queryRawUnsafe<Array<{ criteria: unknown }>>(
+          `SELECT a.constraints->'simulationCriteria' AS criteria FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id WHERE ca.id=$1::uuid`, classroomAssignmentId);
+        criteria = found[0]?.criteria ?? undefined;
+      }
+      const evaluation = evaluatePythonRun({ state, plan, simulation, criteria });
+      const result = { ...((job.result && typeof job.result === "object") ? job.result as Record<string, unknown> : {}), reportSha256: digest, simulation, deviceName: device.name, evaluation };
       const rows = await tx.$queryRawUnsafe<JobRow[]>(
         `UPDATE public.python_lab_jobs SET state=$2, plan=$3::jsonb, stdout=$4, diagnostic=$5::jsonb, result=$6::jsonb, finished_at=now(), updated_at=now(), lease_expires_at=NULL WHERE id=$1::uuid RETURNING ${COLS}`,
         id, state, plan === null ? null : JSON.stringify(plan), stdout, diagnostic === null ? null : JSON.stringify(diagnostic), JSON.stringify(result));
