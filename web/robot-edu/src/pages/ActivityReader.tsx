@@ -1,3 +1,5 @@
+import { STUDENT_PHYSICAL_RUN_UI } from '../lib/studentPhysical';
+import { StudentPhysicalNotice } from '../components/robot/StudentPhysicalNotice';
 import { isBlocklyAssignment, isPythonAssignment, practicalLabPath } from '../lib/pythonLabModel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -1511,7 +1513,7 @@ export function ActivityReader() {
               {activity.id.includes('readiness') ? (
                 <RobotReadinessPanel lesson={lesson} courseId={courseId} />
               ) : (
-                <PhysicalExperimentPanel lesson={lesson} courseId={courseId} />
+                STUDENT_PHYSICAL_RUN_UI ? <PhysicalExperimentPanel lesson={lesson} courseId={courseId} /> : <StudentPhysicalNotice />
               )}
             </>
           )}

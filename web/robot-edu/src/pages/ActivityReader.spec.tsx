@@ -5,8 +5,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityReader } from './ActivityReader';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), complete: vi.fn(), invalidate: vi.fn(), setQueryData: vi.fn(), progressData: { courseId: 'course-1', activities: [] as Array<{ activityId: string; status: 'completed' | 'not_started'; completedAt: string | null }> } }));
+const mocks = vi.hoisted(() => ({ legacyStudentPhysicalUi: false, query: vi.fn(), complete: vi.fn(), invalidate: vi.fn(), setQueryData: vi.fn(), progressData: { courseId: 'course-1', activities: [] as Array<{ activityId: string; status: 'completed' | 'not_started'; completedAt: string | null }> } }));
 
+// PR-S1: the student robot controls are hidden by default; one test turns the legacy UI back on to keep covering its safety checklist.
+vi.mock('../lib/studentPhysical', async (original) => ({ ...(await original<typeof import('../lib/studentPhysical')>()), get STUDENT_PHYSICAL_RUN_UI() { return mocks.legacyStudentPhysicalUi; } }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: () => mocks.query(),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate, setQueryData: mocks.setQueryData }),
@@ -52,7 +54,7 @@ describe('ActivityReader loading isolation', () => {
     });
   });
 
-  afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); mocks.legacyStudentPhysicalUi = false; });
 
   it('shows loading instead of rendering a previous lesson payload for a new activity route', async () => {
     await act(async () => {
@@ -428,7 +430,19 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('eval-l4-pass-v3');
     });
 
-    it('TEST Q: Physical Experiment requires explicit confirmation of all 3 checkboxes to enable execution', async () => {
+    it('TEST Q0 (S1): a student sees no robot controls on the physical lab step, only who runs the robot', async () => {
+      mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
+      await act(async () => {
+        root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-5/activities/lesson-5-physical']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#confirm-and-execute-btn')).toBeNull();
+      expect(container.textContent).not.toContain('Confirm & Execute on Robot');
+      expect(container.querySelector('[data-testid="student-physical-notice"]')?.textContent).toMatch(/instructor/i);
+    });
+
+    it('TEST Q (legacy UI, off in normal builds): Physical Experiment requires explicit confirmation of all 3 checkboxes to enable execution', async () => {
+      mocks.legacyStudentPhysicalUi = true;
       mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
       await act(async () => {
         root.render(

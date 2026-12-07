@@ -45,6 +45,10 @@ const scope = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// This spec covers the LEGACY student path (prepare/start), which is locked by default (see physical-execution.student-lock.spec.ts). It runs with the legacy flag on.
+beforeAll(() => { process.env.VISTA_LEGACY_STUDENT_PHYSICAL_ENABLED = "true"; });
+afterAll(() => { delete process.env.VISTA_LEGACY_STUDENT_PHYSICAL_ENABLED; });
+
 describe("PhysicalExecutionService Gate 1", () => {
   const queryRaw = jest.fn();
   const executeRaw = jest.fn();
