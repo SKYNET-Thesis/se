@@ -11,11 +11,11 @@ export function buttonClasses(variant: ButtonVariant = 'secondary', size: Button
     'transition-[background-color,color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98]',
     'disabled:pointer-events-none disabled:opacity-45',
     size === 'sm' ? 'h-8 px-3 text-[13px]' : 'h-9 px-3.5 text-sm',
-    variant === 'primary' && 'bg-accent text-white shadow-sm shadow-accent/20 hover:bg-accent-hover',
+    variant === 'primary' && 'bg-accent text-on-accent shadow-sm shadow-accent/20 hover:bg-accent-hover',
     variant === 'secondary' && 'border border-line-strong bg-surface text-ink shadow-sm hover:border-ink-subtle/40 hover:bg-sunken',
     variant === 'ghost' && 'text-ink-muted hover:bg-sunken hover:text-ink',
     variant === 'subtle' && 'bg-sunken text-ink hover:bg-line',
-    variant === 'danger' && 'bg-danger text-white hover:bg-danger/90',
+    variant === 'danger' && 'bg-danger text-on-accent hover:bg-danger/90 focus-visible:outline-danger',
     className
   );
 }
@@ -32,7 +32,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
 ref)
 {
   return (
-    <button ref={ref} type={type} disabled={disabled || loading} className={buttonClasses(variant, size, className)} {...rest}>
+    <button ref={ref} type={type} disabled={disabled || loading} aria-busy={loading || undefined} className={buttonClasses(variant, size, className)} {...rest}>
       {loading ? <Loader2Icon className="h-4 w-4 animate-spin" aria-hidden /> : icon}
       {children}
     </button>);

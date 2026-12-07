@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
 
-export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger' | 'outline';
+export type BadgeTone = 'neutral' | 'accent' | 'info' | 'ok' | 'warn' | 'danger' | 'outline';
 
 interface BadgeProps {
   tone?: BadgeTone;
@@ -14,9 +14,10 @@ export function Badge({ tone = 'neutral', children, className, dot }: BadgeProps
   return (
     <span
       className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium ring-1 ring-inset ring-black/[0.04]',
+        'inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium ring-1 ring-inset ring-ink/5',
         tone === 'neutral' && 'bg-sunken text-ink-muted',
         tone === 'accent' && 'bg-accent-soft text-accent-ink',
+        tone === 'info' && 'bg-info-soft text-info',
         tone === 'ok' && 'bg-ok-soft text-ok',
         tone === 'warn' && 'bg-warn-soft text-warn',
         tone === 'danger' && 'bg-danger-soft text-danger',

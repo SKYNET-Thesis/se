@@ -30,6 +30,8 @@ export default {
         ok: { DEFAULT: token('ok'), soft: token('ok-soft') },
         warn: { DEFAULT: token('warn'), soft: token('warn-soft') },
         danger: { DEFAULT: token('danger'), soft: token('danger-soft') },
+        info: { DEFAULT: token('info'), soft: token('info-soft') },
+        'on-accent': token('on-accent'),
         highlight: { DEFAULT: token('highlight'), ink: token('highlight-ink'), soft: token('highlight-soft') },
         ocean: token('ocean'),
       },
@@ -47,6 +49,10 @@ export default {
       boxShadow: {
         pop: '0 1px 2px rgb(25 36 78 / 0.06), 0 12px 32px -12px rgb(25 36 78 / 0.22)',
         hairline: '0 1px 0 rgb(25 36 78 / 0.04)',
+      },
+      maxWidth: {
+        page: '80rem',
+        prose: '42rem',
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0.23, 1, 0.32, 1)',
