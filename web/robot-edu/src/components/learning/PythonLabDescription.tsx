@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ApiAttemptHistoryItem, ApiClassroomAssignment } from '../../lib/api';
-import { pythonLabAssignmentPath, type PythonAssignment } from '../../lib/pythonLabModel';
+import { practicalLabPath, type PythonAssignment } from '../../lib/pythonLabModel';
 import { Tabs } from '../ui/Tabs';
 import { PythonLabHints } from './PythonLabHints';
 import { RobotApiReference } from './RobotApiReference';
@@ -48,7 +48,7 @@ function Submissions({ summary, attempts }: { summary: PythonAssignment; attempt
             <li key={a.id} className="space-y-0.5 px-3 py-2 text-xs text-ink-muted">
               <p className="font-medium text-ink">Attempt {a.attempt_number} · {a.submitted_at ? `submitted ${new Date(a.submitted_at).toLocaleString()}` : 'not submitted'}</p>
               <p>{!a.submitted_at ? 'In progress.' : a.grading_released ? `Result: ${a.score === null ? 'released' : `score ${a.score}`}${a.passed === null ? '' : a.passed ? ' · passed' : ' · not passed'}` : 'Waiting for your instructor to release the grade.'}</p>
-              {a.submitted_at && <Link className="text-accent-ink underline-offset-4 hover:underline" to={pythonLabAssignmentPath(summary.classroomAssignmentId, a.id)}>Show the submitted run</Link>}
+              {a.submitted_at && <Link className="text-accent-ink underline-offset-4 hover:underline" to={practicalLabPath(summary.language, summary.classroomAssignmentId, a.id)}>Show the submitted run</Link>}
             </li>))}
         </ul>
       )}
@@ -95,7 +95,7 @@ export function PracticePanel({ assignments }: { assignments: PythonAssignment[]
         description: (
           <div className="space-y-5" data-testid="lab-description">
             <section aria-label="Simulation instructions" className="space-y-1"><Heading>Practice workspace</Heading><p className="text-sm leading-6 text-ink-muted">Write Python for the SO-101 arm and press Run simulation. An Edge device runs it in a sandbox; the Digital Twin replays the recorded MuJoCo motion. Nothing here moves a real robot, and nothing is handed in.</p></section>
-            {assignments.length > 0 && <section aria-label="Open Python practicals" className="space-y-1"><Heading>Your open practicals</Heading><ul className="space-y-1 text-sm">{assignments.map((a) => <li key={a.classroomAssignmentId}><Link className="text-accent-ink underline-offset-4 hover:underline" to={pythonLabAssignmentPath(a.classroomAssignmentId)}>{a.title}</Link> <span className="text-xs text-ink-subtle">{a.classroomName}</span></li>)}</ul></section>}
+            {assignments.length > 0 && <section aria-label="Open Python practicals" className="space-y-1"><Heading>Your open practicals</Heading><ul className="space-y-1 text-sm">{assignments.map((a) => <li key={a.classroomAssignmentId}><Link className="text-accent-ink underline-offset-4 hover:underline" to={practicalLabPath(a.language, a.classroomAssignmentId)}>{a.title}</Link> <span className="text-xs text-ink-subtle">{a.classroomName}</span></li>)}</ul></section>}
             {CHECKS}
           </div>
         ),

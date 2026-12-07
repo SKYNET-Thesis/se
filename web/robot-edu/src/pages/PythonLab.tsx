@@ -13,7 +13,7 @@ import { pythonLabApi } from '../lib/pythonLabApi';
 import { MyRobotExecutions } from '../components/robot/RobotExecutionPanel';
 import { simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
 import { useSimulationRun } from '../hooks/useSimulationRun';
-import { STARTER_CODE, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const DRAFT_KEY = 'vista.pythonLab.draft.v1';
@@ -53,7 +53,9 @@ export function PythonLab() {
   const [submitting, setSubmitting] = useState(false);
   const restored = useRef(false);
 
-  const linked = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId) ?? null : null;
+  // A Blockly assignment is answered in the Blockly Lab: the Python Lab never takes it as its own practical (the server refuses it too: it needs the blocks).
+  const blocklyAssignment = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
+  const linked = linkedAssignmentId && !blocklyAssignment ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId) ?? null : null;
   const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
   const simRun = useSimulationRun({ token, organizationId: linked?.organizationId ?? organizationId, lessonRef, classroomAssignmentId: linked?.classroomAssignmentId });
   const current = simRun.job;
@@ -212,7 +214,8 @@ export function PythonLab() {
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       </header>
       {detail?.lock_reason && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">{detail.lock_reason}</div>}
-      {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
+      {blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink" data-testid="blockly-assignment-redirect">“{blocklyAssignment.title}” is a Blockly assignment. Build it with blocks in the <Link className="font-semibold text-accent-ink underline" to={blocklyLabAssignmentPath(blocklyAssignment.classroomAssignmentId)}>Blockly Lab</Link>; it cannot be answered with Python.</div>}
+      {unavailable && !blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
       {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
       <div className="min-h-0 flex-1 overflow-auto">
         <div className={wide ? 'h-full min-h-[34rem]' : ''}>

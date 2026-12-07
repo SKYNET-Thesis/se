@@ -40,6 +40,8 @@ export function BlocklyLab() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
+  // The blocks AS THEY WERE when Run & Evaluate was pressed: the server checks that they regenerate exactly the program that ran, so these (not later edits) are handed in.
+  const ranState = useRef<BlocklyState | null>(null);
 
   const linked = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
   const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
@@ -65,13 +67,14 @@ export function BlocklyLab() {
   const run = async () => {
     setError(null);
     if (!generated.ok) return;
+    ranState.current = state;
     await simRun.run(generated.python);
   };
   const submit = async () => {
     if (!current || !linked) return;
     setSubmitting(true); setError(null);
     try {
-      await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined, blocklyWorkspace: state as Record<string, unknown> });
+      await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined, blocklyWorkspace: (ranState.current ?? state) as Record<string, unknown> });
       await simRun.reload();
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
     finally { setSubmitting(false); }
@@ -133,7 +136,7 @@ export function BlocklyLab() {
                     <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
                       <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
                     <Button size="sm" variant="primary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
-                    <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks as they are now.' : 'Submitting hands in the run shown and your blocks.'}</p>
+                    <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks it was made from, not your later edits.' : 'Submitting hands in the run shown and your blocks.'}</p>
                   </div>)}
               </div>)}
           </section>

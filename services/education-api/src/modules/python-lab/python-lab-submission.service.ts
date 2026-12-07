@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
+import { generatePythonFromBlockly } from "./blockly-program";
 import { LearningService } from "../learning/learning.service";
 import { ProgrammingService } from "../learning/programming.service";
 
@@ -67,6 +68,13 @@ export class PythonLabSubmissionService {
     if (!target) throw new NotFoundException({ code: "ASSIGNMENT_NOT_FOUND", message: "Assignment was not found." });
     if (target.language !== "python" && target.language !== "blockly") throw new ConflictException({ code: "NOT_A_PYTHON_ASSIGNMENT", message: "This assignment does not take Python or Blockly programs." });
     if (dto.blocklyWorkspace !== undefined && target.language !== "blockly") throw new ConflictException({ code: "WORKSPACE_NOT_ALLOWED", message: "Only a Blockly assignment takes a Blockly workspace." });
+    if (target.language === "blockly") {
+      // A Blockly practical is answered with blocks: the blocks must be there, valid, and regenerate EXACTLY the Python this job ran (no hand-written Python, no other blocks).
+      if (dto.blocklyWorkspace === undefined) throw new ConflictException({ code: "BLOCKLY_WORKSPACE_REQUIRED", message: "This is a Blockly assignment: submit the run together with the blocks that made it." });
+      const program = generatePythonFromBlockly(dto.blocklyWorkspace);
+      if (!program.ok) throw new ConflictException({ code: "WORKSPACE_INVALID", message: "The blocks cannot be turned into a valid robot program.", problems: program.problems });
+      if (program.python !== job.source_code) throw new ConflictException({ code: "WORKSPACE_SOURCE_MISMATCH", message: "These blocks are not the program that was simulated. Run & Evaluate your blocks again, then submit." });
+    }
     // The server-stored job source (and its hash) is the truth; the workspace is kept only so the instructor can see the blocks.
     const workspaceJson = { language: target.language, jobId: job.id, sourceSha256: job.source_sha256, source: job.source_code, ...(dto.blocklyWorkspace !== undefined ? { blocklyWorkspace: dto.blocklyWorkspace } : {}) };
     if (target.organization_id !== job.organization_id) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "This run belongs to another organization." });

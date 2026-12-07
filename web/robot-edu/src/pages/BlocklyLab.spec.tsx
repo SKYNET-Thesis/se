@@ -3,12 +3,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import * as Blockly from 'blockly';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlocklyLab } from './BlocklyLab';
 import { registerVistaBlocks } from '../components/studio/blocklyConfig';
 import recorded from '../lib/__fixtures__/mujoco-trajectory.v1.json';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const actGlobal = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+const hadActFlag = 'IS_REACT_ACT_ENVIRONMENT' in actGlobal; const priorActFlag = actGlobal.IS_REACT_ACT_ENVIRONMENT;
+actGlobal.IS_REACT_ACT_ENVIRONMENT = true;
+// singleFork runs every file in one process: put the global back so this file cannot change how other files' React behaves.
+afterAll(() => { if (hadActFlag) actGlobal.IS_REACT_ACT_ENVIRONMENT = priorActFlag; else delete actGlobal.IS_REACT_ACT_ENVIRONMENT; });
 
 // Blockly Lab: blocks -> generated Python -> ONE Run & Evaluate -> Digital Twin replays the MuJoCo trajectory by itself -> explicit Submit.
 // The trajectory is RECORDED from the Edge MuJoCo engine (lib/__fixtures__); only the WebGL viewer and the Blockly canvas chrome are replaced. The block edits go
@@ -58,7 +62,12 @@ describe('BlocklyLab', () => {
     mocks.create.mockResolvedValue(job('CREATED')); mocks.get.mockResolvedValue(job('CREATED')); mocks.submit.mockResolvedValue({ submissionId: 's1', attemptId: 'a1', alreadySubmitted: false });
     mocks.simulationStatus.mockResolvedValue({ edgeOnline: true, lastSeenAt: null, windowSeconds: 60 });
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.clearAllMocks(); mocks.workspace = null; });
+  afterEach(async () => {
+    act(() => root.unmount()); container.remove();
+    // React's scheduler (shared by every file when they run in one process) queues its work with setImmediate, which the fake clock replaced: uninstalling the clock with that callback still pending leaves the scheduler believing a flush is under way, so later files never get their non-act renders flushed. Let the pending callbacks run first.
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    vi.useRealTimers(); vi.clearAllMocks(); mocks.workspace = null;
+  });
 
   it('an empty program cannot be run and says what to do', async () => {
     await open();
@@ -119,6 +128,18 @@ describe('BlocklyLab', () => {
     expect(jobId).toBe('job-1');
     expect(body).toMatchObject({ classroomAssignmentId: 'ca-1' });
     expect(JSON.stringify(body.blocklyWorkspace)).toContain('so101_move_joint');
+  });
+
+  it('blocks edited AFTER the run: Submit still hands in the blocks that were run, not the later edit', async () => {
+    mocks.get.mockResolvedValue(done());
+    await open(); await build(blocks(home, joint(30)));
+    await act(async () => { button('Run & Evaluate')!.click(); }); await flush(1500);
+    await build(blocks(home, joint(75)));
+    await act(async () => { button('Submit to assignment')!.click(); }); await flush();
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(mocks.submit.mock.calls[0][2].blocklyWorkspace);
+    expect(sent).toContain('"ANGLE":30');
+    expect(sent).not.toContain('"ANGLE":75');
   });
 
   it('the workspace is kept as a draft per assignment', async () => {

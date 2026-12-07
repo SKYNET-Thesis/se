@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCKLY_MAX_STEPS, blocklyToPython, type BlocklyState } from './blocklyToPython';
+import golden from './__fixtures__/blockly-python-golden.json';
+import { BLOCKLY_GRIPPER_S, BLOCKLY_HOME_S, BLOCKLY_MAX_STEPS, BLOCKLY_MAX_TOTAL_S, blocklyToPython, type BlocklyState } from './blocklyToPython';
 
 type B = Record<string, unknown>;
 /** Chain blocks top to bottom the way Blockly serializes a stack (`next`). */
@@ -40,10 +41,10 @@ describe('blocklyToPython', () => {
   });
 
   it('more than the step limit is an error BEFORE anything is sent', () => {
-    const r = blocklyToPython(state(start(repeat(50, repeat(5, wait(1))))));
+    const r = blocklyToPython(state(start(repeat(50, repeat(5, wait(0.1))))));
     expect(r.ok).toBe(false);
     expect(!r.ok && r.problems[0]).toMatchObject({ code: 'TOO_MANY_STEPS' });
-    expect(code(state(start(repeat(50, repeat(4, wait(1)))))).steps).toBe(BLOCKLY_MAX_STEPS);
+    expect(code(state(start(repeat(50, repeat(4, wait(0.1)))))).steps).toBe(BLOCKLY_MAX_STEPS); // 200 steps of 0.1 s: inside the 120 s limit too
   });
 
   it.each([
@@ -95,5 +96,76 @@ describe('blocklyToPython', () => {
   it('is deterministic: the same blocks give byte-identical code (same idempotency signature)', () => {
     const s = state(start(move('elbow_flex', 10), wait(1)));
     expect(code(s).python).toBe(code(JSON.parse(JSON.stringify(s))).python);
+  });
+
+  // D1: the Edge (vista_edge/plan.py validate_plan) and the API (python-plan.ts) reject a plan longer than 120 s: home counts 3 s, a move its duration, a wait its
+  // seconds, a gripper command 1 s (robot.open_gripper()/close_gripper() default duration_s=1.0). The generator uses the same rule so the student hears it at once.
+  describe('total duration (same rule as the Edge)', () => {
+    const homes = (n: number) => Array.from({ length: n }, () => ({ type: 'so101_home' } as B));
+    const result = (...body: B[]) => blocklyToPython(state(start(...body)));
+
+    it('uses the Edge constants: 120 s limit, home 3 s, gripper 1 s', () => {
+      expect([BLOCKLY_MAX_TOTAL_S, BLOCKLY_HOME_S, BLOCKLY_GRIPPER_S]).toEqual([120, 3, 1]);
+    });
+    it('Home: 40 homes are exactly 120 s (accepted), 41 are 123 s (rejected)', () => {
+      const ok = result(...homes(40));
+      expect(ok.ok && ok.durationS).toBe(120);
+      const bad = result(...homes(41));
+      expect(bad.ok).toBe(false);
+      expect(!bad.ok && bad.problems[0]).toMatchObject({ code: 'TOO_LONG' });
+      expect(!bad.ok && bad.problems[0].message).toContain('123');
+    });
+    it('Move Joint counts its own duration: 12 x 10 s = 120 s accepted, 13 x 10 s rejected', () => {
+      const moves = (n: number) => Array.from({ length: n }, () => move('elbow_flex', 10, 10));
+      expect(code(state(start(...moves(12)))).steps).toBe(12);
+      const ok = result(...moves(12)); expect(ok.ok && ok.durationS).toBe(120);
+      expect(result(...moves(13))).toMatchObject({ ok: false });
+    });
+    it('Wait counts its seconds: 4 x 30 s = 120 s accepted, 4 x 30 s + 0.1 s rejected', () => {
+      expect(result(wait(30), wait(30), wait(30), wait(30))).toMatchObject({ ok: true, durationS: 120 });
+      const bad = result(wait(30), wait(30), wait(30), wait(30), wait(0.1));
+      expect(!bad.ok && bad.problems.map((p) => p.code)).toContain('TOO_LONG');
+    });
+    it('Gripper counts 1 s per command: 120 commands accepted, 121 rejected', () => {
+      const grips = (n: number) => Array.from({ length: n }, (_, i) => ({ type: i % 2 ? 'so101_gripper_close' : 'so101_gripper_open' } as B));
+      expect(result(...grips(120))).toMatchObject({ ok: true, durationS: 120 });
+      expect(result(...grips(121))).toMatchObject({ ok: false });
+    });
+    it('Repeat multiplies: 3 x (home + 10 s move) = 39 s; 10 x 13 s = 130 s rejected', () => {
+      expect(result(repeat(3, { type: 'so101_home' }, move('elbow_flex', 10, 10)))).toMatchObject({ ok: true, durationS: 39 });
+      const bad = result(repeat(10, { type: 'so101_home' }, move('elbow_flex', 10, 10)));
+      expect(bad).toMatchObject({ ok: false });
+      expect(!bad.ok && bad.problems[0].message).toContain('130');
+    });
+    it('a mixed program sums every kind of command', () => {
+      expect(result({ type: 'so101_home' }, move('shoulder_pan', 30, 2.5), { type: 'so101_gripper_open' }, wait(1.5), { type: 'so101_gripper_close' })).toMatchObject({ ok: true, durationS: 3 + 2.5 + 1 + 1.5 + 1 });
+    });
+    it('decimal durations add up the way the Edge adds them (no rounding in the student\'s favour)', () => {
+      // 1200 waits of 0.1 s would be 120 s but is also past the 200-step cap; 200 x 0.6 s = 120 s exactly is the largest 200-step wait program
+      expect(result(...Array.from({ length: 200 }, () => wait(0.6)))).toMatchObject({ ok: true });
+      expect(result(...Array.from({ length: 200 }, () => wait(0.7)))).toMatchObject({ ok: false });
+    });
+    it('invalid durations are still reported as their own error and never counted as valid time', () => {
+      const r = result(move('elbow_flex', 10, 0.4), wait(31));
+      expect(r.ok).toBe(false);
+      expect(!r.ok && r.problems.map((p) => p.code).sort()).toEqual(['DURATION_OUT_OF_RANGE', 'WAIT_OUT_OF_RANGE']);
+    });
+    it('the program is never shortened or changed: a too-long program yields no code', () => {
+      const r = result(...homes(41));
+      expect(r).not.toHaveProperty('python');
+    });
+    it('a program with a TOO_LONG problem still says how long it is', () => {
+      const r = result(...homes(45));
+      expect(!r.ok && r.problems[0].message).toMatch(/135 s.*120/);
+    });
+  });
+
+  // The API re-generates the Python from the submitted blocks (python-lab/blockly-program.ts) and compares it with the job's source: both generators must agree on these vectors.
+  describe('shared golden vectors (same file as the API generator)', () => {
+    it.each(golden.vectors.map((v) => [v.name, v] as const))('%s', (_name, v) => {
+      const r = blocklyToPython(v.state as BlocklyState);
+      if ('python' in v) { expect(r).toMatchObject({ ok: true, python: v.python, durationS: v.durationS }); }
+      else { expect(r.ok).toBe(false); expect(!r.ok && r.problems.map((p) => p.code)).toEqual(expect.arrayContaining(v.problems)); }
+    });
   });
 });

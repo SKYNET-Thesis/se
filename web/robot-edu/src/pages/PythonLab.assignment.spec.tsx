@@ -59,6 +59,19 @@ describe('PythonLab opened from an assignment', () => {
     expect(text('editor')).toBe('# done');
     expect(text('submitted-note')).toContain('Submitted');
   });
+  it('refuses a Blockly assignment: points to the Blockly Lab, never runs or submits it as Python', async () => {
+    mocks.assignments.mockResolvedValue([{ ...assignment, language: 'blockly' }]);
+    await open('/python-lab?assignment=ca-1');
+    const note = container.querySelector('[data-testid="blockly-assignment-redirect"]')!;
+    expect(note.textContent).toContain('Blockly assignment');
+    expect(note.querySelector('a')!.getAttribute('href')).toContain('/blockly-lab');
+    expect(note.querySelector('a')!.getAttribute('href')).toContain('ca-1');
+    expect(button('Run & Evaluate').disabled).toBe(true);
+    expect(container.textContent).not.toContain('not open for new Python runs');
+    await act(async () => { button('Run & Evaluate').click(); });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
   it('does not run when the assignment is not open', async () => {
     mocks.assignments.mockResolvedValue([]);
     await open('/python-lab?assignment=ca-1');
