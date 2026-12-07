@@ -62,7 +62,7 @@ export class PythonLabService {
       const targets = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; lesson_id: string; lesson_ref: string }>>(
         `SELECT c.organization_id, c.id AS classroom_id, lesson.id AS lesson_id, left(concat_ws(' / ', course.title, lesson.title), 120) AS lesson_ref
          FROM public.learning_classroom_assignments ca
-         JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language'='python'
+         JOIN public.learning_assignments a ON a.id=ca.assignment_id AND a.constraints->>'language' IN ('python','blockly')
          JOIN public.learning_lessons lesson ON lesson.id=a.lesson_id
          JOIN public.learning_courses course ON course.id=lesson.course_id
          JOIN public.learning_classrooms c ON c.id=ca.classroom_id AND c.status='active'

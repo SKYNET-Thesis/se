@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import { IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { CurrentUser } from "../identity/auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
@@ -20,6 +20,8 @@ export class CreatePythonJobDto {
 export class SubmitPythonJobDto {
   @IsUUID() classroomAssignmentId!: string;
   @IsOptional() @IsString() @MaxLength(5000) reflection?: string;
+  /** Blockly assignments only: the serialized workspace (<= 256 KB, checked by the service). */
+  @IsOptional() @IsObject() blocklyWorkspace?: Record<string, unknown>;
 }
 export class SimulationStatusQuery { @IsUUID() organizationId!: string; }
 export class ProgressDto { @IsIn(["SIMULATING"]) state!: string; }

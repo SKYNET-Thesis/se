@@ -251,7 +251,7 @@ export function StudentAssignments() {
                                 <Button
                                   variant="primary"
                                   onClick={() =>
-                                    item.attempt_id && assignmentKind(item.constraints) !== 'python'
+                                    item.attempt_id && assignmentKind(item.constraints) !== 'python' && assignmentKind(item.constraints) !== 'blockly'
                                       ? navigate(`/practice/${item.attempt_id}`, { state: { kind: assignmentKind(item.constraints) } })
                                       : navigate(`/my-learning/${item.classroom_assignment_id}`)
                                   }

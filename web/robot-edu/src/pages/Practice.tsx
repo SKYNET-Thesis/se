@@ -3,7 +3,7 @@ import { perfMark } from '../utils/perf';
 import { prefetchSo101Assets } from '../components/studio/so101Assets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
-import { isPythonAssignment, pythonLabAssignmentPath } from '../lib/pythonLabModel';
+import { isBlocklyAssignment, isPythonAssignment, practicalLabPath } from '../lib/pythonLabModel';
 import * as Blockly from 'blockly';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpenIcon, CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, CircleIcon, FileQuestionIcon, PauseIcon, PlayIcon, RotateCcwIcon, SparklesIcon, TriangleAlertIcon, XCircleIcon } from 'lucide-react';
@@ -143,7 +143,7 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
       const assignment = await assignmentApi.detail(attempt.classroom_assignment_id, token);
       perfMark('practice:assignment');
       // A Python practical never opens the block editor (deep link, history or refresh): hand over to the Python Lab before any program is created.
-      if (isPythonAssignment(assignment.constraints)) { if (active) navigate(pythonLabAssignmentPath(attempt.classroom_assignment_id, attempt.id), { replace: true }); return; }
+      if (isPythonAssignment(assignment.constraints) || isBlocklyAssignment(assignment.constraints)) { if (active) navigate(practicalLabPath(isBlocklyAssignment(assignment.constraints) ? 'blockly' : 'python', attempt.classroom_assignment_id, attempt.id), { replace: true }); return; }
       if (active && (quizAttempt || (assignment.constraints as { kind?: string } | null | undefined)?.kind === 'knowledge_check')) setLoadingQuiz(true);
       if (active) { setEarly({ title: assignment.title, instructions: assignment.instructions ?? null }); setLoadStage('program'); }
       // Lesson and challenge objects only decorate the page; they must never delay the editor.

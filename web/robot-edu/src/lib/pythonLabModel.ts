@@ -94,7 +94,7 @@ export function describeFailure(job: Pick<PythonJob, 'state' | 'diagnostic'>): s
   return `Runtime error${where}: ${d.message ?? d.type ?? 'the program stopped'}`;
 }
 
-export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null }
+export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null; /** 'python' | 'blockly' (the assignment's own constraints.language). Absent on older servers = python. */ language?: string }
 export const canSubmit = (job: Pick<PythonJob, 'state' | 'submission'> | null) => Boolean(job && job.state === 'COMPLETED' && !job.submission?.submissionId);
 export const newIdempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/-/g, '').slice(0, 40).padEnd(8, '0');
 export function pickOrganizationId(memberships: Array<{ organizationId: string; status: string; roleCode: string }>): string | null {
@@ -118,3 +118,12 @@ export const isPythonAssignment = (constraints: unknown): boolean =>
   Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'python';
 export const pythonLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
   `/python-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;
+
+/** A Blockly practical (Level 1) is a normal assignment whose `constraints.language` is 'blockly'; it generates Python and runs through the same simulation. */
+export const isBlocklyAssignment = (constraints: unknown): boolean =>
+  Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'blockly';
+export const blocklyLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
+  `/blockly-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;
+/** Where a practical opens: its own lab, chosen from the assignment's language. */
+export const practicalLabPath = (language: string | null | undefined, classroomAssignmentId: string, attemptId?: string | null) =>
+  language === 'blockly' ? blocklyLabAssignmentPath(classroomAssignmentId, attemptId) : pythonLabAssignmentPath(classroomAssignmentId, attemptId);

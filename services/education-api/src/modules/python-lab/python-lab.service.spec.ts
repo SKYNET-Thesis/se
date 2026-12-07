@@ -33,7 +33,7 @@ describe("PythonLabService assignment context", () => {
     const service = new PythonLabService(prisma, unlocked());
     const result = await service.create(user, { organizationId, classroomAssignmentId: assignmentId, classroomId, source: "robot.home()", idempotencyKey: "assignment-key-1" });
     expect(result).toMatchObject({ classroomId, lessonRef: "Course / Lesson", assignmentContext: { classroomAssignmentId: assignmentId } });
-    expect(prisma.$queryRawUnsafe.mock.calls[0][0]).toContain("a.constraints->>'language'='python'");
+    expect(prisma.$queryRawUnsafe.mock.calls[0][0]).toContain("a.constraints->>'language' IN ('python','blockly')");
     const insert = tx.$queryRawUnsafe.mock.calls[1];
     expect(insert[0]).toContain("idempotency_key, result");
     expect(insert[8]).toBe(JSON.stringify({ assignmentContext: { classroomAssignmentId: assignmentId } }));

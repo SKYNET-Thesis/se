@@ -1,0 +1,143 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import * as Blockly from 'blockly';
+import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
+import { SimulationRunPanel } from '../components/learning/SimulationRunPanel';
+import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
+import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
+import { useRole } from '../contexts/RoleContext';
+import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
+import { ApiError } from '../lib/api';
+import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
+import { pythonLabApi } from '../lib/pythonLabApi';
+import { canSubmit, describeFailure, isActive, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { useSimulationRun } from '../hooks/useSimulationRun';
+
+const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
+const DRAFT_KEY = 'vista.blocklyLab.workspace.v1';
+const readDraft = (key: string): BlocklyState | null => { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as BlocklyState : null; } catch { return null; } };
+
+/**
+ * Student Blockly Lab (Level 1). The blocks generate the same `robot.*` Python as the Python Lab, so there is ONE pipeline: Run & Evaluate sends that Python to a
+ * Simulation Edge (MuJoCo), the Digital Twin opens and replays the reported trajectory by itself, and the server's evaluation is shown. Running never submits and
+ * nothing here can move a robot. Submit hands in the run shown (its Python and plan are the truth) together with the blocks, for the instructor to read.
+ */
+export function BlocklyLab() {
+  const { session } = useSupabaseSession();
+  const { memberships } = useRole();
+  const token = session?.access_token ?? '';
+  const search = useLocation().search;
+  const lessonRef = lessonRefFromSearch(search);
+  const params = new URLSearchParams(search);
+  const linkedAssignmentId = params.get('assignment') ?? '';
+  const draftKey = linkedAssignmentId ? `${DRAFT_KEY}.${linkedAssignmentId}` : DRAFT_KEY;
+  const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
+  const [initialState] = useState<Record<string, unknown>>(() => (readDraft(draftKey) ?? PRACTICAL_START_STATE) as Record<string, unknown>);
+  const [state, setState] = useState<BlocklyState>(initialState as BlocklyState);
+  const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
+  const [reflection, setReflection] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
+
+  const linked = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
+  const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
+  const simRun = useSimulationRun({ token, organizationId: linked?.organizationId ?? organizationId, lessonRef, classroomAssignmentId: linked?.classroomAssignmentId });
+  const current: PythonJob | null = simRun.job;
+  const generated = useMemo(() => blocklyToPython(state), [state]);
+
+  useEffect(() => {
+    if (!token) return;
+    pythonLabApi.assignments(token).then(setAssignments).catch(() => setAssignments([]));
+  }, [token]);
+
+  const onChange = useCallback((event: Blockly.Events.Abstract) => {
+    if (event.isUiEvent) return;
+    const ws = workspaceRef.current;
+    if (!ws) return;
+    const next = Blockly.serialization.workspaces.save(ws) as BlocklyState;
+    setState(next);
+    try { localStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* optional convenience */ }
+  }, [draftKey]);
+
+  // ONE click: generate the Python, create the job once (the hook guards double clicks) and open the Digital Twin. Running never submits.
+  const run = async () => {
+    setError(null);
+    if (!generated.ok) return;
+    await simRun.run(generated.python);
+  };
+  const submit = async () => {
+    if (!current || !linked) return;
+    setSubmitting(true); setError(null);
+    try {
+      await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined, blocklyWorkspace: state as Record<string, unknown> });
+      await simRun.reload();
+    } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
+    finally { setSubmitting(false); }
+  };
+
+  const failure = current ? describeFailure(current) : null;
+  const ownRun = Boolean(current && linked && current.assignmentContext?.classroomAssignmentId === linked.classroomAssignmentId);
+  const problems = generated.ok ? [] : generated.problems;
+  const edited = Boolean(generated.ok && current?.source && current.source !== generated.python);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={`/my-learning/${linkedAssignmentId}`}>← Back to the assignment</Link>}
+        <h1 className="min-w-0 break-words text-lg font-semibold text-ink">{linked ? linked.title : 'Blockly Lab'}</h1>
+        <Badge tone="outline">{linkedAssignmentId ? 'Blockly practical' : 'Practice'}</Badge><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge>
+        {lessonRef && <p className="text-sm text-ink-muted">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
+      </header>
+      {linked?.instructions && <p className="max-h-16 overflow-auto text-sm text-ink-muted" data-testid="blockly-instructions">{linked.instructions}</p>}
+      {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This Blockly assignment is not open for new runs.</div>}
+      {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto lg:grid-cols-2">
+        <section aria-label="Blocks" className="flex min-h-[26rem] min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+            <h2 className="mr-auto text-sm font-semibold text-ink">Blocks</h2>
+            {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
+            <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || !generated.ok}>Run &amp; Evaluate</Button>
+          </div>
+          <div className="relative min-h-[18rem] flex-1">
+            <BlocklyCanvas initialState={initialState} toolbox={practicalToolbox as Blockly.utils.toolbox.ToolboxDefinition} onReady={(ws) => { workspaceRef.current = ws; }} onChange={onChange} />
+          </div>
+          {(problems.length > 0 || (generated.ok && generated.warnings.length > 0)) && (
+            <ul className="space-y-0.5 border-t border-line px-3 py-2 text-xs" data-testid="blockly-problems">
+              {problems.map((p) => <li key={p.code + p.message} className="text-danger">{p.message}</li>)}
+              {generated.ok && generated.warnings.map((w) => <li key={w.code} className="text-warn">{w.message}</li>)}
+            </ul>)}
+        </section>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          <section aria-label="Generated Python" className="flex h-56 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <h2 className="border-b border-line px-3 py-2 text-sm font-semibold text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+            <div className="min-h-0 flex-1" data-testid="generated-python">
+              <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
+                <PythonEditor value={generated.ok ? generated.python : '# Fix the problems listed under the blocks to see the Python here.'} readOnly height="100%" fill testId="generated-python-editor" label="Generated Python code" />
+              </Suspense>
+            </div>
+          </section>
+          <section aria-label="Simulation workspace" className="flex min-h-[22rem] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            {(edited || failure) && <div className="border-b border-line px-3 py-1">
+              {edited && <p className="text-xs text-warn">The blocks changed after this run. Run &amp; Evaluate again to update the result.</p>}
+              {failure && <p role="alert" className="break-words text-sm text-danger">{failure}</p>}
+            </div>}
+            <div className="min-h-0 flex-1 overflow-auto p-2"><SimulationRunPanel job={current} starting={simRun.starting} notice={simRun.notice} onCancel={simRun.cancel} /></div>
+            {linkedAssignmentId && (
+              <div className="border-t border-line px-2 py-1.5" aria-label="Submit to an assignment" role="region" data-testid="submit-panel">
+                {current?.submission?.submissionId && ownRun ? (
+                  <p className="text-sm text-ok" data-testid="submitted-note">Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
+                      <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
+                    <Button size="sm" variant="primary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
+                    <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks as they are now.' : 'Submitting hands in the run shown and your blocks.'}</p>
+                  </div>)}
+              </div>)}
+          </section>
+        </div>
+      </div>
+    </div>);
+}

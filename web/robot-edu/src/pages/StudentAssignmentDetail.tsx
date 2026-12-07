@@ -13,7 +13,7 @@ import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
 import { requiresDesktopLab } from '../lib/desktopLabLink';
-import { pythonLabAssignmentPath } from '../lib/pythonLabModel';
+import { practicalLabPath } from '../lib/pythonLabModel';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -53,16 +53,16 @@ export function StudentAssignmentDetail() {
   const locked = item.lock_reason ?? null;
   const action = locked ? { kind: 'blocked' as const, reason: 'Module locked' } : nextAction(attempts, win, max);
   // A Python practical is worked on in the Python Lab; the Lab creates the attempt when the student submits a run.
-  const openAttempt = (attemptId: string) => navigate(kind === 'python' ? pythonLabAssignmentPath(classroomAssignmentId, attemptId) : `/practice/${attemptId}`, { state: { kind } });
+  const openAttempt = (attemptId: string) => navigate(kind === 'python' || kind === 'blockly' ? practicalLabPath(kind, classroomAssignmentId, attemptId) : `/practice/${attemptId}`, { state: { kind } });
   const proceed = () => {
     if (actionLock.current || start.isPending) return;
-    if (kind === 'python') { if (action.kind !== 'blocked') navigate(pythonLabAssignmentPath(classroomAssignmentId)); return; }
+    if (kind === 'python' || kind === 'blockly') { if (action.kind !== 'blocked') navigate(practicalLabPath(kind, classroomAssignmentId)); return; }
     if (action.kind === 'continue') return openAttempt(action.attemptId);
     if (action.kind !== 'start') return;
     actionLock.current = true;
     start.mutate();
   };
-  const label = kind === 'python' && action.kind !== 'blocked' ? 'Open Python Lab' : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
+  const label = (kind === 'python' || kind === 'blockly') && action.kind !== 'blocked' ? (kind === 'blockly' ? 'Open Blockly Lab' : 'Open Python Lab') : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
     <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>

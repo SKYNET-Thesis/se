@@ -144,10 +144,18 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
                 <Meta plain label="Validation" value={validationSummary(item.program_version.validationResult)} />
                 <Meta plain label="Change note" value={item.program_version.changeSummary?.trim() || '—'} />
               </dl>
-              {(item.program_version.workspaceJson as { language?: string } | null)?.language === 'python' ? (
+              {['python', 'blockly'].includes((item.program_version.workspaceJson as { language?: string } | null)?.language ?? '') ? (
                 <div data-testid="python-submission">
-                  <p className="mb-2 text-[13px] text-ink-muted">Python program, run in <strong>simulation only</strong> on an Edge device in a sandbox (no robot was moved). Nothing is graded automatically.</p>
+                  <p className="mb-2 text-[13px] text-ink-muted">{(item.program_version.workspaceJson as { language?: string }).language === 'blockly' ? 'Blockly program (the Python below was generated from the student’s blocks), run in ' : 'Python program, run in '}<strong>simulation only</strong> on an Edge device in a sandbox (no robot was moved). Nothing is graded automatically.</p>
                   <PythonSourceViewer source={String((item.program_version.workspaceJson as { source?: string }).source ?? '')} />
+                  {(item.program_version.workspaceJson as { language?: string; blocklyWorkspace?: Record<string, unknown> }).language === 'blockly' && (item.program_version.workspaceJson as { blocklyWorkspace?: Record<string, unknown> }).blocklyWorkspace && (
+                    <details className="mt-3" data-testid="blockly-submission-blocks"><summary className="cursor-pointer text-[13px] font-semibold text-ink">Student’s blocks (display only; the Python above is what ran)</summary>
+                      <div className="relative mt-2 h-80 overflow-hidden rounded-md border border-line">
+                        <Suspense fallback={<p className="p-4 text-sm text-ink-muted">Loading blocks…</p>}>
+                          <BlocklyCanvas key={`${item.program_version.id}-blocks`} initialState={(item.program_version.workspaceJson as { blocklyWorkspace: Record<string, unknown> }).blocklyWorkspace} readOnly onReady={(workspace) => { const fit = workspace as unknown as { zoomToFit?: () => void }; window.setTimeout(() => fit.zoomToFit?.(), 0); }} />
+                        </Suspense>
+                      </div>
+                    </details>)}
                   <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Simulated robot plan ({(item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps?.length ?? 0} commands)</h4>
                   <ol className="max-h-48 list-decimal overflow-auto rounded-md border border-line bg-white py-2 pl-8 pr-3 text-xs text-ink">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
                   {classroomId ? <RobotExecutionPanel submissionId={submissionId} classroomId={classroomId} token={token} /> : null}

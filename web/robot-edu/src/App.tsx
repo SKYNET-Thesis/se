@@ -14,6 +14,7 @@ import { CourseDetail } from './pages/CourseDetail';
 import { LessonViewer } from './pages/LessonViewer';
 import { CourseInfo } from './pages/CourseInfo';
 import { ActivityReader } from './pages/ActivityReader';
+const BlocklyLab = lazy(() => import('./pages/BlocklyLab').then((module) => ({ default: module.BlocklyLab })));
 const PythonLab = lazy(() => import('./pages/PythonLab').then((module) => ({ default: module.PythonLab })));
 const PythonJobs = lazy(() => import('./pages/teacher/PythonJobs').then((module) => ({ default: module.PythonJobs })));
 const AskInstructor = lazy(() => import('./pages/AskInstructor').then((module) => ({ default: module.AskInstructor })));
@@ -105,6 +106,7 @@ export function App() {
                   <Route path="learning-loop" element={<LearningLoop />} />
                   <Route path="assignments/:assignmentId" element={<Navigate to="/my-learning" replace />} />
                   <Route path="python-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><PythonLab /></Suspense></RequireRole>} />
+                  <Route path="blockly-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><BlocklyLab /></Suspense></RequireRole>} />
                   <Route path="teacher/python-jobs" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><PythonJobs /></Suspense></RequireRole>} />
                   <Route path="ask-instructor" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><AskInstructor /></Suspense></RequireRole>} />
                   <Route path="teacher/questions" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><StudentQuestions /></Suspense></RequireRole>} />

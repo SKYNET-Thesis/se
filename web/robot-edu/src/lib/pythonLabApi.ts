@@ -9,6 +9,6 @@ export const pythonLabApi = {
   get: (token: string, id: string) => apiGet<PythonJob>(`/me/python-jobs/${id}`, token),
   cancel: (token: string, id: string) => apiRequest<PythonJob>(`/me/python-jobs/${id}/cancel`, token, 'POST'),
   assignments: (token: string) => apiGet<PythonAssignment[]>('/me/python-assignments', token),
-  submit: (token: string, id: string, body: { classroomAssignmentId: string; reflection?: string }) => apiRequest<{ submissionId: string; attemptId: string; alreadySubmitted: boolean }>(`/me/python-jobs/${id}/submit`, token, 'POST', body),
+  submit: (token: string, id: string, body: { classroomAssignmentId: string; reflection?: string; blocklyWorkspace?: Record<string, unknown> }) => apiRequest<{ submissionId: string; attemptId: string; alreadySubmitted: boolean }>(`/me/python-jobs/${id}/submit`, token, 'POST', body),
   forOrganization: (token: string, organizationId: string) => apiGet<PythonJob[]>(`/education/organizations/${organizationId}/python-jobs`, token),
 };

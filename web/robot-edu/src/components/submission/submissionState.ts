@@ -1,8 +1,8 @@
 import type { ApiAttemptHistoryItem } from '../../lib/api';
-import { isPythonAssignment } from '../../lib/pythonLabModel';
+import { isBlocklyAssignment, isPythonAssignment } from '../../lib/pythonLabModel';
 
 /** Pure presentation rules for the student assignment lifecycle (no I/O, unit tested). */
-export type AssignmentKind = 'quiz' | 'programming' | 'python' | 'other';
+export type AssignmentKind = 'quiz' | 'programming' | 'python' | 'blockly' | 'other';
 export type WindowState = 'not_open' | 'open' | 'due_soon' | 'past_due' | 'closed';
 export type AttemptTone = 'neutral' | 'accent' | 'ok' | 'warn';
 
@@ -10,11 +10,12 @@ export function assignmentKind(constraints: unknown): AssignmentKind {
   const kind = constraints && typeof constraints === 'object' && !Array.isArray(constraints) ? (constraints as { kind?: unknown }).kind : undefined;
   if (kind === 'knowledge_check') return 'quiz';
   if (isPythonAssignment(constraints)) return 'python';
+  if (isBlocklyAssignment(constraints)) return 'blockly';
   if (kind === 'symbolic_program') return 'programming';
   return 'other';
 }
 
-export const kindLabel: Record<AssignmentKind, string> = { quiz: 'Knowledge check', programming: 'Programming assignment · Blockly', python: 'Python practical', other: 'Assignment' };
+export const kindLabel: Record<AssignmentKind, string> = { quiz: 'Knowledge check', programming: 'Programming assignment · Blockly', python: 'Python practical', blockly: 'Blockly practical', other: 'Assignment' };
 
 /** Mirrors the server rule: attachments are opt-in (`constraints.attachments.enabled === true`) and never offered for quizzes or physical labs. */
 export function acceptsAttachments(constraints: unknown): boolean {
