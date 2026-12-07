@@ -59,6 +59,15 @@ robot.home()
 print("done")
 `;
 
+/** The program a student starts from: the assignment's own `constraints.starterCode` when it is usable text, otherwise null (the generic STARTER_CODE applies). */
+export const MAX_STARTER_BYTES = 32 * 1024; // the server's MAX_SOURCE_BYTES: a starter the Lab could not run is not a starter
+export function starterCodeOf(constraints: unknown): string | null {
+  if (!constraints || typeof constraints !== 'object' || Array.isArray(constraints)) return null;
+  const code = (constraints as { starterCode?: unknown }).starterCode;
+  if (typeof code !== 'string' || !code.trim() || code.includes('\u0000') || new TextEncoder().encode(code).length > MAX_STARTER_BYTES) return null;
+  return code;
+}
+
 export const STATE_LABEL: Record<PythonJobState, string> = {
   CREATED: 'Queued — waiting for an Edge device', VALIDATING: 'Running in the sandbox', SIMULATING: 'Simulating the robot plan',
   READY_FOR_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', RUNNING: 'Running', COMPLETED: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled', TIMED_OUT: 'Timed out',

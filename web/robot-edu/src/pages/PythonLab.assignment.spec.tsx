@@ -30,7 +30,7 @@ describe('PythonLab opened from an assignment', () => {
     await open('/python-lab?assignment=ca-1');
     expect(container.textContent).toContain('Wave the arm');
     expect(text('sim-status')).toBe('IDLE');
-    await act(async () => { button('Run simulation').click(); });
+    await act(async () => { button('Run & Evaluate').click(); });
     expect(mocks.create).toHaveBeenCalledWith('t', expect.objectContaining({ classroomAssignmentId: 'ca-1', organizationId: 'org-9' }));
     expect(mocks.submit).not.toHaveBeenCalled();
   });
@@ -40,7 +40,7 @@ describe('PythonLab opened from an assignment', () => {
     expect(text('editor')).toBe('# draft');
     expect(text('twin')).toBe('has-trajectory');
     // a COMPLETED run without a server verdict is never shown as a pass
-    expect(text('sim-status')).toBe('NOT_EVALUATED');
+    expect(text('sim-status')).toBe('NOT EVALUATED');
   });
   it('shows PASS only when the server evaluated a MuJoCo run as PASS', async () => {
     const evaluated = (verdict: string, engine = 'mujoco') => job('draft', { result: { simulation: { engine, trajectory: [{ t: 0, jointsDeg: [0, 0, 0, 0, 0, 0] }] }, evaluation: { verdict, reason: null, engine, criteriaVersion: 1, checks: [] } } });
@@ -50,7 +50,7 @@ describe('PythonLab opened from an assignment', () => {
     await act(async () => { root.render(null); }); // a fresh page, not a re-render of the same one
     mocks.list.mockResolvedValue([evaluated('PASS', 'mock')]);
     await open('/python-lab?assignment=ca-1');
-    expect(text('sim-status')).toBe('NOT_EVALUATED');
+    expect(text('sim-status')).toBe('NOT EVALUATED');
   });
   it('shows the submitted run when opened from that attempt', async () => {
     localStorage.setItem('vista.pythonLab.draft.v1.ca-1', '# local draft');
@@ -63,7 +63,7 @@ describe('PythonLab opened from an assignment', () => {
     mocks.assignments.mockResolvedValue([]);
     await open('/python-lab?assignment=ca-1');
     expect(container.textContent).toContain('not open for new Python runs');
-    expect(button('Run simulation').disabled).toBe(true);
+    expect(button('Run & Evaluate').disabled).toBe(true);
   });
   it('hands in the passed run of this assignment, and describes the task', async () => {
     mocks.list.mockResolvedValue([job('draft')]);
@@ -76,7 +76,7 @@ describe('PythonLab opened from an assignment', () => {
   it('practice without an assignment offers no submission and invents no task', async () => {
     mocks.list.mockResolvedValue([job('free', { assignmentContext: null })]);
     await open('/python-lab');
-    expect(text('sim-status')).toBe('NOT_EVALUATED');
+    expect(text('sim-status')).toBe('NOT EVALUATED');
     expect(text('submit-panel')).toBeUndefined();
     expect(button('Submit to assignment')).toBeUndefined();
     expect(text('assignment-description')).toBeUndefined();
