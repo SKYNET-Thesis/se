@@ -21,7 +21,7 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
   const [physical, setPhysical] = useState(false);
   const executions = useQuery({ queryKey: key, queryFn: () => robotExecutionApi.forSubmission(token, submissionId), retry: false, refetchInterval: 3000 });
   const robots = useQuery({ queryKey: ['robot-executions', 'robots', classroomId], queryFn: () => labSessionApi.robots(classroomId, token), enabled: executions.isSuccess, refetchInterval: 10000 });
-  // Read only: the server decides again when Approve is pressed. A server that cannot answer never blocks the button here (it enforces the same rules).
+  // Read only; the server is the final authority.
   const eligibility = useQuery({ queryKey: ['robot-executions', 'eligibility', submissionId], queryFn: () => robotExecutionApi.eligibility(token, submissionId), enabled: executions.isSuccess, retry: false });
   const capabilities = useQuery({ queryKey: ['robot-executions', 'capabilities'], queryFn: () => robotExecutionApi.capabilities(token), enabled: executions.isSuccess, retry: false });
   const realAllowed = capabilities.data?.physicalEnabled === true;
@@ -30,11 +30,23 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
   const reserved = (robots.data ?? []).filter((r) => r.reservation === 'this_classroom');
   const chosen = reserved.some((r) => r.robotId === robotId) ? robotId : reserved[0]?.robotId ?? '';
   const open = executions.data.find((e) => OPEN.has(e.state));
-  const blocked = eligibility.data?.eligible === false;
+  // Approve needs a positive answer: a failed or pending check is "not verified", never "fine". The server still decides again when Approve is pressed.
+  const verified = eligibility.data?.eligible === true;
+  const unverifiable = eligibility.isError;
+  const blocked = !verified;
   return (
     <section aria-label="Robot execution" className="mt-4 rounded-md border border-line p-4">
       <h4 className="text-[13px] font-semibold text-ink">Robot execution</h4>
       <p className="mt-1 text-xs text-ink-muted">Submitting never starts a robot. Your approval sends this plan to the school&apos;s Edge device, where an Operator must confirm. {realAllowed ? 'It runs on the fake follower unless you tick the real robot.' : 'Fake follower only: real-robot execution is switched off on this server.'}</p>
+      {unverifiable ? (
+        <div data-testid="approval-eligibility" data-eligible="unknown" role="alert" className="mt-3 rounded-md bg-sunken p-3 text-xs">
+          <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+            <Badge tone="warn" dot>Unable to verify eligibility</Badge>
+            <Button size="sm" variant="secondary" loading={eligibility.isFetching} onClick={() => void eligibility.refetch()}>Retry</Button>
+          </p>
+          <p className="mt-2 text-ink-muted">Approve stays off until the server confirms this program may go to a robot. Grading is not affected.</p>
+        </div>
+      ) : null}
       {eligibility.data ? (
         <div data-testid="approval-eligibility" data-eligible={String(eligibility.data.eligible)} className="mt-3 rounded-md bg-sunken p-3 text-xs">
           <p className="flex flex-wrap items-center gap-2 font-medium text-ink">

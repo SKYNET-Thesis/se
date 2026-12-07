@@ -8,10 +8,10 @@ import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
 import { useRole } from '../contexts/RoleContext';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
-import { ApiError } from '../lib/api';
+import { ApiError, assignmentApi, type ApiClassroomAssignment } from '../lib/api';
 import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
-import { canSubmit, describeFailure, isActive, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { starterWorkspaceOf, canSubmit, describeFailure, isActive, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 import { useSimulationRun } from '../hooks/useSimulationRun';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
@@ -33,8 +33,10 @@ export function BlocklyLab() {
   const linkedAssignmentId = params.get('assignment') ?? '';
   const draftKey = linkedAssignmentId ? `${DRAFT_KEY}.${linkedAssignmentId}` : DRAFT_KEY;
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
-  const [initialState] = useState<Record<string, unknown>>(() => (readDraft(draftKey) ?? PRACTICAL_START_STATE) as Record<string, unknown>);
-  const [state, setState] = useState<BlocklyState>(initialState as BlocklyState);
+  // The student's own draft wins; otherwise a linked assignment decides the starting blocks (constraints.starterWorkspace); otherwise the blank start block.
+  const [initialState, setInitialState] = useState<Record<string, unknown> | null>(() => (readDraft(draftKey) as Record<string, unknown> | null) ?? (linkedAssignmentId ? null : PRACTICAL_START_STATE as Record<string, unknown>));
+  const [detail, setDetail] = useState<ApiClassroomAssignment | null>(null);
+  const [state, setState] = useState<BlocklyState>((initialState ?? PRACTICAL_START_STATE) as BlocklyState);
   const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -53,6 +55,22 @@ export function BlocklyLab() {
     if (!token) return;
     pythonLabApi.assignments(token).then(setAssignments).catch(() => setAssignments([]));
   }, [token]);
+
+  useEffect(() => {
+    if (!token || !linkedAssignmentId) return;
+    let alive = true;
+    Promise.resolve(assignmentApi.detail(linkedAssignmentId, token)).then((d) => d ?? null).catch(() => null).then((d) => {
+      if (!alive) return;
+      setDetail(d);
+      setInitialState((current) => {
+        if (current) return current;
+        const starter = starterWorkspaceOf(d?.constraints);
+        if (starter) setState(starter as BlocklyState);
+        return (starter ?? PRACTICAL_START_STATE) as Record<string, unknown>;
+      });
+    });
+    return () => { alive = false; };
+  }, [token, linkedAssignmentId]);
 
   const onChange = useCallback((event: Blockly.Events.Abstract) => {
     if (event.isUiEvent) return;
@@ -93,6 +111,7 @@ export function BlocklyLab() {
         <Badge tone="outline">{linkedAssignmentId ? 'Blockly practical' : 'Practice'}</Badge><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge>
         {lessonRef && <p className="text-sm text-ink-muted">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       </header>
+      {(detail?.learning_objectives?.length ?? 0) > 0 && <section aria-label="Learning objectives" className="text-sm text-ink-muted"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="list-disc pl-5">{detail!.learning_objectives!.map((o) => <li key={o}>{o}</li>)}</ul></section>}
       {linked?.instructions && <p className="max-h-16 overflow-auto text-sm text-ink-muted" data-testid="blockly-instructions">{linked.instructions}</p>}
       {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This Blockly assignment is not open for new runs.</div>}
       {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
@@ -104,7 +123,7 @@ export function BlocklyLab() {
             <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || !generated.ok}>Run &amp; Evaluate</Button>
           </div>
           <div className="relative min-h-[18rem] flex-1">
-            <BlocklyCanvas initialState={initialState} toolbox={practicalToolbox as Blockly.utils.toolbox.ToolboxDefinition} onReady={(ws) => { workspaceRef.current = ws; }} onChange={onChange} />
+            {initialState ? <BlocklyCanvas initialState={initialState} toolbox={practicalToolbox as Blockly.utils.toolbox.ToolboxDefinition} onReady={(ws) => { workspaceRef.current = ws; }} onChange={onChange} /> : <div className="h-full min-h-[18rem] animate-pulse bg-sunken" role="status" aria-busy="true"><span className="sr-only">Loading your starting blocks…</span></div>}
           </div>
           {(problems.length > 0 || (generated.ok && generated.warnings.length > 0)) && (
             <ul className="space-y-0.5 border-t border-line px-3 py-2 text-xs" data-testid="blockly-problems">

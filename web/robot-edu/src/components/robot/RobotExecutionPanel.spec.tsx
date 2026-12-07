@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RobotExecutionPanel } from './RobotExecutionPanel';
 
-const api = vi.hoisted(() => ({ forSubmission: vi.fn(), approve: vi.fn(async () => ({})), stop: vi.fn(async () => ({})), mine: vi.fn(), capabilities: vi.fn(async () => ({ physicalEnabled: false })) }));
+const api = vi.hoisted(() => ({ eligibility: vi.fn(async (): Promise<{ eligible: boolean; problems: Array<{ code: string; message: string }>; simulation: { engine: string | null; state: string | null; verdict: string | null } }> => ({ eligible: true, problems: [], simulation: { engine: 'mujoco', state: 'COMPLETED', verdict: null } })), forSubmission: vi.fn(), approve: vi.fn(async () => ({})), stop: vi.fn(async () => ({})), mine: vi.fn(), capabilities: vi.fn(async () => ({ physicalEnabled: false })) }));
 const robots = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/robotExecutionApi', () => ({ robotExecutionApi: api }));
 vi.mock('../../lib/api', () => ({ labSessionApi: { robots } }));
@@ -45,5 +45,28 @@ describe('RobotExecutionPanel', () => {
     await act(async () => { real.click(); });
     await act(async () => { button('Approve for the REAL robot')!.click(); });
     expect(api.approve).toHaveBeenCalledWith('t', 's1', 'r1', true);
+  });
+
+  it('cannot verify eligibility: Approve is off, it says so, and Retry asks again and enables it when the server confirms', async () => {
+    api.forSubmission.mockResolvedValue([]); robots.mockResolvedValue([{ robotId: 'r1', name: 'Rig', serialNo: 'X', reservation: 'this_classroom' }]);
+    api.eligibility.mockRejectedValueOnce(new Error('503'));
+    await render();
+    expect(host.textContent).toContain('Unable to verify eligibility');
+    expect(host.querySelector('[data-testid="approval-eligibility"]')!.getAttribute('data-eligible')).toBe('unknown');
+    expect(button('Approve')!.disabled).toBe(true);
+    await act(async () => { button('Approve')!.click(); }); expect(api.approve).not.toHaveBeenCalled();
+    await act(async () => { button('Retry')!.click(); });
+    for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(api.eligibility).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain('Ready for approval');
+    expect(button('Approve')!.disabled).toBe(false);
+    await act(async () => { button('Approve')!.click(); }); expect(api.approve).toHaveBeenCalledWith('t', 's1', 'r1', false);
+  });
+  it('a server that says not eligible keeps Approve off with its reasons (and no Retry)', async () => {
+    api.forSubmission.mockResolvedValue([]); robots.mockResolvedValue([{ robotId: 'r1', name: 'Rig', serialNo: 'X', reservation: 'this_classroom' }]);
+    api.eligibility.mockResolvedValueOnce({ eligible: false, problems: [{ code: 'SIMULATION_NOT_MUJOCO', message: 'Only a program that was simulated with MuJoCo can be sent to a robot.' }], simulation: { engine: 'mock', state: 'COMPLETED', verdict: null } });
+    await render();
+    expect(host.textContent).toContain('Not ready for approval'); expect(host.textContent).not.toContain('Unable to verify'); expect(button('Retry')).toBeUndefined();
+    expect(button('Approve')!.disabled).toBe(true);
   });
 });

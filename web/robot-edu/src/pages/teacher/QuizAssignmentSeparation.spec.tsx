@@ -62,9 +62,10 @@ describe('Quiz and Assignment are separate workflows', () => {
 
   it('the Assignment page offers Blockly only and points to Quizzes instead of embedding quiz delivery', async () => {
     await mount('/teacher/assignments/new?classroomId=c1');
-    expect(container.textContent).toContain('Blockly programming');
+    expect(container.textContent).toContain('Blockly Programming');
+    expect(container.textContent).toContain('Python Programming');
     expect(container.textContent).not.toContain('Assign a published quiz'); // no embedded quiz delivery form
-    expect(container.querySelector('input[type="radio"]')).toBeNull();
+    expect([...container.querySelectorAll('input[type="radio"]')].some((radio) => /quiz/i.test(radio.getAttribute('aria-label') ?? ''))).toBe(false); // the type choice offers programming types only
     expect(links()).toEqual(expect.arrayContaining([['Quizzes', '/teacher/quizzes?classroomId=c1']]));
     expect((container.querySelector('select') as HTMLSelectElement).value).toBe('c1'); // classroom preselected from the Classroom page
   });

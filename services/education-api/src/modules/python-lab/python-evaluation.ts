@@ -85,6 +85,11 @@ function parseCriteria(raw: unknown): Criteria {
   return out;
 }
 
+/** For authoring: null when `raw` is a usable `simulationCriteria`, otherwise the reason the evaluator would refuse it. */
+export function simulationCriteriaProblem(raw: unknown): string | null {
+  try { parseCriteria(raw); return null; } catch (error) { if (error instanceof CriteriaError) return error.message; throw error; }
+}
+
 const verdictOf = (v: Verdict, reason: string | null, engine: string | null, criteriaVersion: number | null, checks: EvaluationCheck[] = [], detail?: string): Evaluation =>
   ({ verdict: v, reason, engine, criteriaVersion, checks, ...(detail ? { detail } : {}) });
 

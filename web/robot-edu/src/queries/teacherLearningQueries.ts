@@ -41,7 +41,9 @@ export interface DraftAssignmentInput {
   title: string;
   instructions: string;
   /** `python`: a Python Lab assignment (the student submits a completed simulation run). Omitted = the existing Blockly flow. */
-  language?: 'python';
+  language?: 'python' | 'blockly';
+  /** Authored practical content (starter, criteria, objectives), already in the server's format: see practicalBody(). */
+  content?: Record<string, unknown>;
 }
 
 export function createDraftBody(input: DraftAssignmentInput) {
@@ -50,14 +52,15 @@ export function createDraftBody(input: DraftAssignmentInput) {
     ...(input.challengeId ? { challengeId: input.challengeId } : {}),
     title: input.title.trim(),
     instructions: input.instructions.trim(),
-    ...(input.language === 'python' && !input.challengeId ? { language: 'python' as const } : {}),
+    ...((input.language === 'python' || input.language === 'blockly') && !input.challengeId ? { language: input.language } : {}),
+    ...((input.language === 'python' || input.language === 'blockly') && !input.challengeId ? input.content ?? {} : {}),
     ...(input.language === 'python' && !input.challengeId && input.templateAssignmentId ? { templateAssignmentId: input.templateAssignmentId } : {}),
     ...(input.requiresDesktop && (input.language === 'python' || input.challengeId) ? { requiresDesktop: true } : {}),
   };
 }
 
-export function createUpdateBody(title: string, instructions: string, requiresDesktop?: boolean) {
-  return { title: title.trim(), instructions: instructions.trim(), ...(requiresDesktop === undefined ? {} : { requiresDesktop }) };
+export function createUpdateBody(title: string, instructions: string, requiresDesktop?: boolean, content?: Record<string, unknown>) {
+  return { title: title.trim(), instructions: instructions.trim(), ...(requiresDesktop === undefined ? {} : { requiresDesktop }), ...(content ?? {}) };
 }
 
 export function deliveryCourseTitle(options: Array<{ course_title: string }>) {

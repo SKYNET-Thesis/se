@@ -1,9 +1,10 @@
 import { AttachmentsToggle } from '../../components/assignments/AttachmentsToggle';
 import { HintsSettings } from '../../components/assignments/HintsSettings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BotIcon, ChevronLeftIcon, InfoIcon, LockIcon } from 'lucide-react';
+import { CheckCircle2Icon, ChevronLeftIcon, CircleAlertIcon, InfoIcon, LockIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CriteriaEditor, PracticalTypePicker, ProgrammingContent } from '../../components/assignments/PracticalAuthoring';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -14,6 +15,7 @@ import { AssignmentConfigPanel } from '../../components/assignments/AssignmentCo
 import { assignmentApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { statusPresentation } from '../../queries/teacherAssignmentsModel';
 import { evaluationIssue } from '../../queries/assignmentEvaluation';
+import { draftFromConstraints, emptyPracticalDraft, isLabKind, kindFromConstraints, practicalBody, validatePractical, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
 import { createDraftBody, createUpdateBody, draftForDeliveryOption, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
 
 export interface AssignmentFormValues { classroomId: string; lessonId: string; challengeId: string; title: string; instructions: string }
@@ -57,7 +59,11 @@ export function TeacherAssignmentEditor() {
   const [classroomId, setClassroomId] = useState(routeClassroomId ?? searchParams.get('classroomId') ?? '');
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
-  const [pythonLab, setPythonLab] = useState(false);
+  const [kind, setKind] = useState<PracticalKind>('classic');
+  const [content, setContent] = useState<PracticalDraft>(emptyPracticalDraft);
+  const [workspaceKey, setWorkspaceKey] = useState(0);
+  const pythonLab = kind === 'python';
+  const initialContent = useRef('');
   const [useTemplate, setUseTemplate] = useState(false);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
@@ -83,9 +89,18 @@ export function TeacherAssignmentEditor() {
     if (!existing) return;
     setLessonId(existing.lesson_id); setChallengeId(existing.challenge_id ?? ''); setTitle(existing.title); setInstructions(existing.instructions ?? '');
     initial.current = { classroomId, lessonId: existing.lesson_id, challengeId: existing.challenge_id ?? '', title: existing.title, instructions: existing.instructions ?? '' };
+
     // Only the form's own fields re-hydrate it: a refetch after saving hints must not discard what is being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing?.assignment_id, existing?.lesson_id, existing?.challenge_id, existing?.title, existing?.instructions, classroomId]);
+
+  // Language and authored content hydrate once per assignment: a later refetch (hints, attachments) must not replace what is being typed.
+  useEffect(() => {
+    if (!existing) return;
+    const saved = draftFromConstraints(existing.constraints);
+    setKind(kindFromConstraints(existing.constraints)); setContent(saved); setWorkspaceKey((key) => key + 1); initialContent.current = JSON.stringify(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing?.assignment_id]);
 
   const readOnly = existingMode && (viewRoute || (existing ? existing.status !== 'draft' : true));
   // The API only updates title and instructions of a draft, including one saved during a failed publish.
@@ -93,8 +108,8 @@ export function TeacherAssignmentEditor() {
   const values: AssignmentFormValues = { classroomId, lessonId, challengeId, title, instructions };
   const errors = validateAssignmentForm(values);
   const dirty = !readOnly && (existingMode
-    ? Boolean(initial.current) && (title !== initial.current!.title || instructions !== initial.current!.instructions)
-    : Boolean(lessonId || title || instructions || challengeId));
+    ? Boolean(initial.current) && (title !== initial.current!.title || instructions !== initial.current!.instructions || JSON.stringify(content) !== initialContent.current)
+    : Boolean(lessonId || title || instructions || challengeId || JSON.stringify(content) !== JSON.stringify(emptyPracticalDraft())));
   useUnsavedChangesWarning(dirty && !leaveTo);
   useEffect(() => { if (leaveTo) navigate('/teacher/assignments', { replace: true, state: leaveTo.notice ? { notice: leaveTo.notice } : undefined }); }, [leaveTo, navigate]);
 
@@ -106,12 +121,15 @@ export function TeacherAssignmentEditor() {
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
   // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
   const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
+  const isLab = isLabKind(kind);
+  const practicalErrors = isLab ? validatePractical(kind, content) : {};
+  const shownPractical = touched ? practicalErrors : {};
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : templateId ? practical!.rubric : option?.rubric ?? [];
   const gradingMethod = academic.data ? academic.data.gradingMethod : existing?.grading_method;
-  const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod, isPython) : null;
+  const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod, isPython || isLab) : null;
   const challengeName = challenge?.title ?? (challengeId && challengeId === existing?.challenge_id ? existing.challenge_title ?? 'Selected challenge' : null);
   const classroom = classrooms.data?.find((item) => item.id === classroomId);
   const courseTitle = deliveryOptions.data?.[0]?.course_title ?? '';
@@ -132,8 +150,8 @@ export function TeacherAssignmentEditor() {
   /** Persists the draft once. A retry after a failed publish updates the same draft instead of creating a duplicate. */
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
-    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions)); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(pythonLab ? { language: 'python' as const } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
+    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, undefined, practicalBody(kind, content, 'update'))); return draftId; }
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(isLab ? { language: kind as 'python' | 'blockly', content: practicalBody(kind, content, 'create') } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -154,7 +172,7 @@ export function TeacherAssignmentEditor() {
   });
   const submit = (publish: boolean) => {
     setTouched(true); setActionError(null);
-    if (Object.keys(errors).length || busy.current || run.isPending) return;
+    if (Object.keys(errors).length || Object.keys(practicalErrors).length || busy.current || run.isPending) return;
     busy.current = true;
     run.mutate(publish);
   };
@@ -197,7 +215,7 @@ export function TeacherAssignmentEditor() {
             <Field label="Course" hint="Set by the classroom’s course offering.">{(props) => <input {...props} readOnly className={`${inputClasses} bg-sunken`} value={courseTitle || (classroomId && deliveryOptions.isLoading ? 'Loading…' : '')} placeholder="Select a classroom" />}</Field>
             <Field label="Module" error={visibleError('lessonId')} hint={noModules ? "This classroom's course has no modules yet, so there is nothing to assign. Add modules to the course in the Course Builder, then create the assignment." : undefined}>{(props) => (
               <select {...props} required disabled={disabledAll || lockedStructure || !classroomId || noModules} className={inputClasses} value={lessonId}
-                onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); setPythonLab(next.language === 'python');
+                onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); if (next.language === 'python') setKind('python');
                   const chosen = deliveryOptions.data?.find((item) => item.lesson_id === event.target.value);
                   setUseTemplate(Boolean(chosen?.practical_template && chosen.source_template_id === chosen.practical_template.id)); }}>
                 <option value="">Select a module</option>{(deliveryOptions.data ?? []).map((item) => <option key={item.lesson_id} value={item.lesson_id}>{item.lesson_title}</option>)}
@@ -208,23 +226,26 @@ export function TeacherAssignmentEditor() {
           </div>
         </Section>
 
-        <Section step={2} title="Assignment type" description="Robot programming assignments with rubric review. Quizzes are delivered separately.">
-          <div className="flex items-start gap-3 rounded-md border border-accent bg-accent-soft/50 p-3">
-            <BotIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent-ink" aria-hidden />
-            <span><span className="block text-sm font-medium text-ink">Blockly programming</span><span className="mt-0.5 block text-xs text-ink-muted">Students build a Blockly program, simulate it and submit a final version. You assess it with the rubric and release the grade.</span></span>
-          </div>
+        <Section step={2} title="Assignment type" description="Choose how students will do this practical. It cannot be changed after the draft is saved.">
+          <PracticalTypePicker value={kind} onChange={setKind} disabled={disabledAll || lockedStructure} />
           <p className="mt-3 text-[13px] text-ink-muted">Want to assign a Question Bank quiz instead? Quizzes are scheduled under <Link className="font-semibold text-accent-ink underline underline-offset-4" to={classroomId ? `/teacher/quizzes?classroomId=${classroomId}` : '/teacher/quizzes'}>Quizzes</Link>.</p>
         </Section>
 
-        <>
+        {isLab ? (<>
+          <Section step={3} title="Programming" description={kind === 'blockly' ? 'What students start from, and what they are told they can use.' : 'The code students start from, and the commands they are told they can use.'}>
+            {kind === 'python' && practical && (
+              <label className="mb-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={Boolean(templateId)} disabled={disabledAll || lockedStructure} aria-label="Use course practical template"
+                onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setKind('python'); }} />
+                <span><strong>Use course practical template</strong> “{practical.title}” — copies its hints and rubric. You can rename the assignment.</span></label>
+            )}
+            <ProgrammingContent kind={kind} draft={content} onChange={(patch) => setContent((current) => ({ ...current, ...patch }))} errors={shownPractical} disabled={disabledAll} blocklyKey={`${workspaceKey}`} />
+            <p className="mt-4 text-xs text-ink-subtle">{kind === 'blockly' ? 'Blockly' : 'Python'} Lab assignments do not use a classic Blockly challenge. Students run in the MuJoCo simulation and you assess with the rubric.</p>
+          </Section>
+          <Section step={4} title="Simulation evaluation" description="What the simulation must show for a run to pass. All optional.">
+            <CriteriaEditor form={content.criteria} onChange={(criteria) => setContent((current) => ({ ...current, criteria }))} errors={shownPractical} disabled={disabledAll} />
+          </Section>
+        </>) : (
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
-              <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={isPython} disabled={disabledAll || lockedStructure || Boolean(challengeId)} onChange={(event) => setPythonLab(event.target.checked)} aria-label="Python Lab assignment" />
-                <span><strong>Python Lab assignment</strong> — students write Python, run it in simulation on a school Edge device and submit a completed run. Graded by you with the rubric; nothing is graded automatically. {lockedStructure ? 'The language cannot be changed after creation.' : 'Not available together with a Blockly challenge.'}</span></label>
-              {practical && (
-                <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={Boolean(templateId)} disabled={disabledAll || lockedStructure} aria-label="Use course practical template"
-                  onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPythonLab(true); }} />
-                  <span><strong>Use course practical template</strong> “{practical.title}” — copies its hints and rubric. You can rename the assignment.</span></label>
-              )}
               <Field label="Challenge" hint={isPython ? 'Python Lab assignments do not use a Blockly challenge.' : lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
                 <select {...props} disabled={disabledAll || lockedStructure || !lessonId || isPython} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
                   <option value="">No challenge</option>{challengeId && !challenge && <option value={challengeId}>{challengeName}</option>}{(option?.challenges ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -237,8 +258,10 @@ export function TeacherAssignmentEditor() {
                 </dl>
               ) : <div className="mt-4"><Note>{isPython ? 'Students write Python for this assignment. Your instructor review with the rubric is the only assessment.' : challengeId ? `“${challengeName}” is attached. Its details are not in the current challenge list.` : lessonId ?'Without a challenge, students program freely and there are no stored success conditions to validate against. Your instructor review is the only assessment.' : 'Choose a module to see its challenges.'}</Note></div>}
             </Section>
+        )}
 
-            <Section step={4} title="Submission settings">
+        <>
+            <Section step={isLab ? 5 : 4} title="Submission settings">
               <ul className="space-y-2 text-sm text-ink-muted">
                 <li><strong className="font-medium text-ink">Attempts:</strong> students work in an attempt, run simulations as often as they like (a simulation never submits), and submit explicitly. A submission is final; a retry is a new attempt where the classroom delivery allows it.</li>
                 <li><strong className="font-medium text-ink">Attachments:</strong> optional evidence files, enabled per assignment below; you can download them while reviewing.</li>
@@ -257,7 +280,7 @@ export function TeacherAssignmentEditor() {
                 : <div className="mt-3"><Note>Save the draft first; then the opening/due/closing dates, attempt limit and rubric can be configured here.</Note></div>}
             </Section>
 
-            <Section step={5} title="Grading settings">
+            <Section step={isLab ? 6 : 5} title="Grading settings">
               {notReady && <div className="mb-3" data-testid="evaluation-readiness"><Note tone="warn">{notReady}</Note></div>}
               <h3 className="text-[13px] font-semibold text-ink">Rubric</h3>
               {rubric.length ? (
@@ -272,12 +295,26 @@ export function TeacherAssignmentEditor() {
               </ul>
             </Section>
 
+            <Section step={isLab ? 7 : 6} title="Publishing" description="Students see nothing until you publish. A published assignment is read-only.">
+              <ul className="space-y-2 text-sm" data-testid="publish-checklist">
+                {([
+                  [Boolean(title.trim()) && !errors.title, 'Title entered', 'Enter a title.'],
+                  [Boolean(lessonId) && !errors.lessonId, 'Module chosen', 'Choose the module this assignment belongs to.'],
+                  ...(isLab ? [[Object.keys(practicalErrors).length === 0, 'Starter content and criteria are valid', 'Fix the highlighted starter content or criteria.']] as Array<[boolean, string, string]> : []),
+                  [rubric.length > 0, 'Rubric has criteria', 'No rubric yet: students can still submit and receive written feedback.'],
+                ] as Array<[boolean, string, string]>).map(([ok, good, bad]) => (
+                  <li key={good} className={`flex items-start gap-2 ${ok ? 'text-ink' : 'text-warn'}`}>
+                    {ok ? <CheckCircle2Icon className="mt-0.5 h-4 w-4 shrink-0 text-ok" aria-hidden /> : <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}<span>{ok ? good : bad}</span>
+                  </li>))}
+              </ul>
+            </Section>
+
             <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
               <p className="text-xs text-ink-muted">{classroom ? <>For <strong className="text-ink">{classroom.name}</strong>{(classroom.enrolled_student_count ?? classroom.student_count) ? ` · ${classroom.enrolled_student_count ?? classroom.student_count} enrolled students` : ''}</> : 'Choose a classroom to begin.'}{dirty && <span className="ml-2 font-medium text-warn">Unsaved changes</span>}</p>
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={requestCancel}>{readOnly ? 'Close' : 'Cancel'}</Button>
                 {!readOnly && <Button type="submit" variant="secondary" loading={run.isPending && run.variables === false} disabled={run.isPending || missing}>Save Draft</Button>}
-                {!readOnly && <Button variant="primary" loading={run.isPending && run.variables === true} disabled={run.isPending || missing} onClick={() => { setTouched(true); setActionError(notReady); setPublishRequests((count) => count + 1); if (!notReady && !Object.keys(errors).length) setConfirmPublish(true); }}>Publish</Button>}
+                {!readOnly && <Button variant="primary" loading={run.isPending && run.variables === true} disabled={run.isPending || missing} onClick={() => { setTouched(true); setActionError(notReady); setPublishRequests((count) => count + 1); if (!notReady && !Object.keys(errors).length && !Object.keys(practicalErrors).length) setConfirmPublish(true); }}>Publish</Button>}
               </div>
             </div>
         </>

@@ -68,6 +68,15 @@ export function starterCodeOf(constraints: unknown): string | null {
   return code;
 }
 
+/** The blocks a Blockly assignment starts from (`constraints.starterWorkspace`) when it is a usable workspace, otherwise null (the blank start block applies). */
+export function starterWorkspaceOf(constraints: unknown): Record<string, unknown> | null {
+  if (!constraints || typeof constraints !== 'object' || Array.isArray(constraints)) return null;
+  const ws = (constraints as { starterWorkspace?: unknown }).starterWorkspace;
+  if (!ws || typeof ws !== 'object' || Array.isArray(ws)) return null;
+  const blocks = (ws as { blocks?: { blocks?: unknown } }).blocks?.blocks;
+  return Array.isArray(blocks) && blocks.length > 0 ? ws as Record<string, unknown> : null;
+}
+
 export const STATE_LABEL: Record<PythonJobState, string> = {
   CREATED: 'Queued — waiting for an Edge device', VALIDATING: 'Running in the sandbox', SIMULATING: 'Simulating the robot plan',
   READY_FOR_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', RUNNING: 'Running', COMPLETED: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled', TIMED_OUT: 'Timed out',

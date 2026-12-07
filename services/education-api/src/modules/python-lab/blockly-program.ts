@@ -74,3 +74,14 @@ export function generatePythonFromBlockly(state: unknown): BlocklyProgram {
   if (problems.size) return { ok: false, problems: [...problems] };
   return { ok: true, python: `${HEADER}${out.join("\n")}\n`, steps: out.length, durationS: total };
 }
+
+/**
+ * Authoring: may this serialized workspace be a Blockly assignment's starter? It must be a real workspace of this Lab's own blocks with a start block.
+ * A start block with nothing under it (EMPTY_PROGRAM) is a valid blank starter; every other problem (unknown block, too long, out of range...) is not.
+ */
+export function starterWorkspaceProblem(state: unknown): string | null {
+  const program = generatePythonFromBlockly(state);
+  if (program.ok) return null;
+  const real = program.problems.filter((code) => code !== "EMPTY_PROGRAM");
+  return real.length ? `The starter workspace is not valid (${real.join(", ")}).` : null;
+}

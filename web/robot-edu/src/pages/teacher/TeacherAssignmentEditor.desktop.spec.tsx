@@ -17,6 +17,7 @@ vi.mock('../../lib/api', async (importOriginal) => ({
     getRubric: vi.fn().mockResolvedValue({ criteria: [], editable: true, lockedReason: null, totalPoints: 0 }),
   },
 }));
+vi.mock('../../components/learning/PythonEditor', () => ({ PythonEditor: ({ value }: { value: string }) => <pre>{value}</pre> }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

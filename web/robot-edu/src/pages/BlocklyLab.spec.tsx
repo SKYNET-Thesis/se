@@ -17,19 +17,20 @@ afterAll(() => { if (hadActFlag) actGlobal.IS_REACT_ACT_ENVIRONMENT = priorActFl
 // Blockly Lab: blocks -> generated Python -> ONE Run & Evaluate -> Digital Twin replays the MuJoCo trajectory by itself -> explicit Submit.
 // The trajectory is RECORDED from the Edge MuJoCo engine (lib/__fixtures__); only the WebGL viewer and the Blockly canvas chrome are replaced. The block edits go
 // through a real (headless) Blockly workspace, so serialization and the generator are the real ones.
-const mocks = vi.hoisted(() => ({ create: vi.fn(), get: vi.fn(), list: vi.fn(), assignments: vi.fn(), submit: vi.fn(), cancel: vi.fn(), simulationStatus: vi.fn(), onChange: null as null | ((e: unknown) => void), workspace: null as null | { ws: unknown } }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), get: vi.fn(), list: vi.fn(), assignments: vi.fn(), submit: vi.fn(), cancel: vi.fn(), simulationStatus: vi.fn(), detail: vi.fn(), onChange: null as null | ((e: unknown) => void), workspace: null as null | { ws: unknown } }));
 vi.mock('../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 't', user: { id: 's' } } }) }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ organizationId: 'org-1', status: 'active', roleCode: 'student' }] }) }));
 vi.mock('../components/learning/PythonEditor', () => ({ PythonEditor: ({ value, testId }: { value: string; testId?: string }) => <pre data-testid={testId}>{value}</pre> }));
 vi.mock('../components/digital-twin/So101DigitalTwinViewer', () => ({ So101DigitalTwinViewer: ({ frame }: { frame: { measured: Array<{ position: number }> } }) => <div data-testid="viewer" data-pan={frame.measured[0].position.toFixed(2)} /> }));
 vi.mock('../components/studio/BlocklyCanvas', () => ({
-  BlocklyCanvas: ({ onReady, onChange }: { onReady: (ws: unknown) => void; onChange: (e: unknown) => void }) => {
+  BlocklyCanvas: ({ initialState, onReady, onChange }: { initialState: Record<string, unknown>; onReady: (ws: unknown) => void; onChange: (e: unknown) => void }) => {
     // One headless workspace per mounted canvas (re-renders of the page must not replace it).
-    if (!mocks.workspace) { mocks.workspace = { ws: new Blockly.Workspace() }; onReady(mocks.workspace.ws); }
+    if (!mocks.workspace) { const ws = new Blockly.Workspace(); Blockly.serialization.workspaces.load(initialState, ws); mocks.workspace = { ws }; onReady(ws); } // like the real canvas: it loads what it is given
     mocks.onChange = onChange;
     return <div data-testid="canvas" />;
   },
 }));
+vi.mock('../lib/api', async (original) => ({ ...(await original<typeof import('../lib/api')>()), assignmentApi: { detail: mocks.detail } }));
 vi.mock('../lib/pythonLabApi', () => ({ pythonLabApi: { list: mocks.list, assignments: mocks.assignments, create: mocks.create, get: mocks.get, submit: mocks.submit, cancel: mocks.cancel, simulationStatus: mocks.simulationStatus } }));
 
 const assignment = { classroomAssignmentId: 'ca-1', title: 'Wave with blocks', instructions: 'Wave twice', dueAt: null, classroomName: 'Class A', organizationId: 'org-9', maxAttempts: 3, language: 'blockly' };
@@ -61,6 +62,7 @@ describe('BlocklyLab', () => {
     mocks.assignments.mockResolvedValue([assignment]); mocks.list.mockResolvedValue([]);
     mocks.create.mockResolvedValue(job('CREATED')); mocks.get.mockResolvedValue(job('CREATED')); mocks.submit.mockResolvedValue({ submissionId: 's1', attemptId: 'a1', alreadySubmitted: false });
     mocks.simulationStatus.mockResolvedValue({ edgeOnline: true, lastSeenAt: null, windowSeconds: 60 });
+    mocks.detail.mockResolvedValue({ constraints: { language: 'blockly' }, learning_objectives: [] });
   });
   afterEach(async () => {
     act(() => root.unmount()); container.remove();
@@ -140,6 +142,33 @@ describe('BlocklyLab', () => {
     const sent = JSON.stringify(mocks.submit.mock.calls[0][2].blocklyWorkspace);
     expect(sent).toContain('"ANGLE":30');
     expect(sent).not.toContain('"ANGLE":75');
+  });
+
+  it('starts from the assignment\'s starter workspace when the student has no draft, and shows its learning objectives', async () => {
+    mocks.detail.mockResolvedValue({ constraints: { language: 'blockly', starterWorkspace: blocks(home, joint(40)) }, learning_objectives: ['Use Move Joint'] });
+    await open();
+    const loaded = JSON.stringify(Blockly.serialization.workspaces.save(mocks.workspace!.ws as Blockly.Workspace));
+    expect(loaded).toContain('so101_move_joint'); expect(loaded).toContain('"ANGLE":40');
+    expect(text('generated-python-editor')).toContain('robot.move_joint("shoulder_pan", 40, 2)');
+    expect(container.querySelector('section[aria-label="Learning objectives"]')!.textContent).toContain('Use Move Joint');
+  });
+
+  it('the student\'s own draft wins over the starter workspace', async () => {
+    localStorage.setItem('vista.blocklyLab.workspace.v1.ca-1', JSON.stringify(blocks(home)));
+    mocks.detail.mockResolvedValue({ constraints: { language: 'blockly', starterWorkspace: blocks(home, joint(40)) }, learning_objectives: [] });
+    await open();
+    expect(JSON.stringify(Blockly.serialization.workspaces.save(mocks.workspace!.ws as Blockly.Workspace))).not.toContain('so101_move_joint');
+  });
+
+  it('a starter that is not a usable workspace falls back to the blank start block; a failed lookup too', async () => {
+    mocks.detail.mockResolvedValue({ constraints: { language: 'blockly', starterWorkspace: { blocks: { blocks: [] } } } });
+    await open();
+    expect(JSON.stringify(Blockly.serialization.workspaces.save(mocks.workspace!.ws as Blockly.Workspace))).toContain('so101_start');
+    await act(async () => { root.render(null); }); mocks.workspace = null; localStorage.clear();
+    mocks.detail.mockRejectedValue(new Error('offline'));
+    await open();
+    expect(el('canvas')).not.toBeNull();
+    expect(button('Run & Evaluate')).toBeDefined();
   });
 
   it('the workspace is kept as a draft per assignment', async () => {
