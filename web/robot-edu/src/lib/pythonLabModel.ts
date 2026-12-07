@@ -1,9 +1,13 @@
 /** Pure model for the Python Lab page (no React, no network) so it can be unit-tested. */
 export type PythonJobState = 'CREATED' | 'VALIDATING' | 'SIMULATING' | 'READY_FOR_APPROVAL' | 'APPROVED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'TIMED_OUT';
+export type EvaluationVerdict = 'PASS' | 'FAIL' | 'NOT_EVALUATED';
+export interface EvaluationCheck { id: string; status: 'pass' | 'fail' | 'unknown'; expected?: unknown; actual?: unknown; message: string }
+/** The server's judgement of a COMPLETED run (`result.evaluation`, decided from the MuJoCo report and the assignment's criteria). The browser never decides it. */
+export interface PythonEvaluation { verdict: EvaluationVerdict; reason: string | null; engine: string | null; criteriaVersion: number | null; checks: EvaluationCheck[]; detail?: string }
 export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
   plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string; jointOrder?: unknown; trajectory?: unknown } | null;
-  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null } | null;
+  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null; evaluation?: PythonEvaluation | null } | null;
   submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
   assignmentContext?: { classroomAssignmentId?: string } | null;
@@ -11,6 +15,30 @@ export interface PythonJob {
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
 export const isTerminal = (s: PythonJobState) => TERMINAL.has(s);
 export const isActive = (s: PythonJobState) => !TERMINAL.has(s);
+
+/**
+ * The verdict of a COMPLETED run. A COMPLETED job only means "the plan was valid and the simulator ran it"; it is a PASS only when the server says so
+ * AND the run really came from the MuJoCo engine. A run without a verdict (made before evaluation existed) is NOT_EVALUATED, never a pass.
+ */
+export function evaluationOf(job: Pick<PythonJob, 'state' | 'result'> | null): PythonEvaluation | null {
+  if (!job || job.state !== 'COMPLETED') return null;
+  const engine = job.result?.simulation?.engine ?? null;
+  const reported = job.result?.evaluation;
+  if (reported && (reported.verdict === 'PASS' || reported.verdict === 'FAIL' || reported.verdict === 'NOT_EVALUATED')) {
+    if (reported.verdict === 'PASS' && engine !== 'mujoco') return { verdict: 'NOT_EVALUATED', reason: 'ENGINE_NOT_MUJOCO', engine, criteriaVersion: reported.criteriaVersion ?? null, checks: [] };
+    return { ...reported, checks: Array.isArray(reported.checks) ? reported.checks : [] };
+  }
+  return { verdict: 'NOT_EVALUATED', reason: 'NO_EVALUATION', engine, criteriaVersion: null, checks: [] };
+}
+
+/** Why a run could not be evaluated, in words a learner can act on. */
+export const NOT_EVALUATED_TEXT: Record<string, string> = {
+  ENGINE_NOT_MUJOCO: 'This run used a test engine, not the MuJoCo simulator, so it cannot be evaluated.',
+  NO_CRITERIA: 'This practice has no automatic check, so the run was simulated but not evaluated.',
+  CRITERIA_INVALID: 'The check for this assignment is not set up correctly. Tell your instructor.',
+  EVIDENCE_MISSING: 'The simulator did not report everything needed to check this run.',
+  NO_EVALUATION: 'This run was made before automatic evaluation existed, so it was not evaluated.',
+};
 
 export const STARTER_CODE = `# VISTA Python Lab — SIMULATION only (no robot is connected or moved)
 # Allowed commands:

@@ -18,12 +18,13 @@ const PythonEditor = lazy(() => import('../components/learning/PythonEditor').th
 const DRAFT_KEY = 'vista.pythonLab.draft.v1';
 const readDraft = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
-const STATUS_TONE: Record<SimulationStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = { IDLE: 'neutral', RUNNING: 'accent', PASS: 'ok', FAIL: 'danger', ERROR: 'warn' };
+const STATUS_TONE: Record<SimulationStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = { IDLE: 'neutral', RUNNING: 'accent', PASS: 'ok', FAIL: 'danger', NOT_EVALUATED: 'neutral', ERROR: 'warn' };
 const PLAYBACK_EMPTY: Record<SimulationStatus, string> = {
   IDLE: 'Run your program to see the simulated arm move.',
   RUNNING: 'Simulating… the replay appears when the run finishes.',
   PASS: 'This run recorded no motion samples, so there is nothing to replay.',
-  FAIL: 'This failed run recorded no motion samples, so there is nothing to replay.',
+  FAIL: 'This run recorded no motion samples, so there is nothing to replay.',
+  NOT_EVALUATED: 'This run recorded no motion samples, so there is nothing to replay.',
   ERROR: 'The program did not reach the simulator, so there is nothing to replay.',
 };
 type WorkTab = 'twin' | 'console' | 'result' | 'history';
