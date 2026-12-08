@@ -158,7 +158,6 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
                     </details>)}
                   <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Simulated robot plan ({(item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps?.length ?? 0} commands)</h4>
                   <ol className="max-h-48 list-decimal overflow-auto rounded-md border border-line bg-white py-2 pl-8 pr-3 text-xs text-ink">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
-                  {classroomId ? <RobotExecutionPanel submissionId={submissionId} classroomId={classroomId} token={token} /> : null}
                 </div>
               ) : (<>
               <div className="relative h-96 overflow-hidden rounded-md border border-line" data-testid="readonly-blockly">
@@ -181,6 +180,8 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           {item.experiments.length ? <div className="mt-4 space-y-3">{item.experiments.map((experiment) => <EvidenceCard key={experiment.id} evidence={experiment} />)}</div> : item.python_simulation ? null : <p className="mt-3 text-sm text-ink-muted">No simulation or experiment evidence is stored for this submission.</p>}
           {item.python_simulation && <PythonSimulationEvidence evidence={item.python_simulation} />}
         </Card>
+
+        {classroomId && ['python', 'blockly'].includes((item.program_version?.workspaceJson as { language?: string } | null)?.language ?? '') ? <RobotExecutionPanel variant="card" submissionId={submissionId} classroomId={classroomId} token={token} /> : null}
 
         <Card title="Attachments">
           {files.isLoading && <p className="text-sm text-ink-muted">Loading attachments…</p>}

@@ -15,7 +15,7 @@ export const executionText = (e: RobotExecution) =>
   `${LABEL[e.state]}${e.engine === 'fake-follower' ? ' · fake follower (no real robot moved)' : e.engine === 'so101-follower' ? ' · REAL robot' : e.physical ? ' · approved for the REAL robot' : ''}${e.resultCode ? ` · ${e.resultCode}` : ''}`;
 
 /** Instructor: approve a submitted Python plan for the Edge device, follow it and stop it. Renders nothing while the server has the feature off. */
-export function RobotExecutionPanel({ submissionId, classroomId, token }: { submissionId: string; classroomId: string; token: string }) {
+export function RobotExecutionPanel({ submissionId, classroomId, token, variant = 'inline' }: { submissionId: string; classroomId: string; token: string; /** `card`: its own review card (title and a reminder that it is separate from grading), for the submission review page. */ variant?: 'inline' | 'card' }) {
   const client = useQueryClient();
   const key = ['robot-executions', submissionId];
   const [robotId, setRobotId] = useState('');
@@ -36,8 +36,10 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
   const unverifiable = eligibility.isError;
   const blocked = !verified;
   return (
-    <section aria-label="Robot execution" className="mt-4 rounded-md border border-line p-4">
-      <h4 className="text-[13px] font-semibold text-ink">Robot execution</h4>
+    <section aria-label="Robot execution" className={variant === 'card' ? 'rounded-lg border border-line bg-surface p-5' : 'mt-4 rounded-md border border-line p-4'}>
+      {variant === 'card'
+        ? <div className="flex items-center justify-between gap-3"><h3 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">Physical demonstration approval</h3><Badge tone="outline">Separate from grading</Badge></div>
+        : <h4 className="text-[13px] font-semibold text-ink">Robot execution</h4>}
       <p className="mt-1 text-xs text-ink-muted">Submitting never starts a robot. Your approval sends this plan to the school&apos;s Edge device, where an Operator must confirm. {realAllowed ? 'It runs on the fake follower unless you tick the real robot.' : 'Fake follower only: real-robot execution is switched off on this server.'}</p>
       {unverifiable ? (
         <div data-testid="approval-eligibility" data-eligible="unknown" role="alert" className="mt-3 rounded-md bg-sunken p-3 text-xs">

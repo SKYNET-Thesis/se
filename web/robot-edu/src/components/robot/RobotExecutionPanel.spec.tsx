@@ -70,3 +70,15 @@ describe('RobotExecutionPanel', () => {
     expect(button('Approve')!.disabled).toBe(true);
   });
 });
+
+describe('RobotExecutionPanel review card', () => {
+  it('has its own title and says that approval is separate from grading', async () => {
+    api.forSubmission.mockResolvedValue([]); robots.mockResolvedValue([{ robotId: 'r1', name: 'Rig', serialNo: 'X', reservation: 'this_classroom' }]);
+    host = document.createElement('div'); document.body.appendChild(host);
+    await act(async () => { createRoot(host).render(<QueryClientProvider client={new QueryClient()}><RobotExecutionPanel variant="card" submissionId="s1" classroomId="c1" token="t" /></QueryClientProvider>); });
+    for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(host.querySelector('h3')!.textContent).toBe('Physical demonstration approval');
+    expect(host.textContent).toContain('Separate from grading');
+    expect(button('Approve')).toBeDefined(); // the control and its eligibility gating are unchanged
+  });
+});

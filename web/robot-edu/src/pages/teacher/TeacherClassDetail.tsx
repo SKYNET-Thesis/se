@@ -6,7 +6,13 @@ import { ClipboardCheckIcon, FileQuestionIcon } from 'lucide-react';
 import { QuizResultsTable } from '../../components/teacher/QuizResultsTable';
 import { LearnerProgressTable } from '../../components/teacher/LearnerProgressTable';
 import { GradebookTable } from '../../components/teacher/GradebookTable';
+import { Alert } from '../../components/ui/Alert';
+import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { LinkButton } from '../../components/ui/LinkButton';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { LabSessionPanel } from '../../components/robot/LabSessionPanel';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { assignmentApi, classroomApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
@@ -46,40 +52,38 @@ export function TeacherClassDetail() {
 
   return (
     <main className="mx-auto w-full min-w-0 max-w-6xl px-5 py-8 sm:px-8">
-      <Link to="/teacher/classes" className="text-sm text-accent-ink underline underline-offset-4">My Classes</Link>
-      <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-accent-ink">Classroom delivery</p><h1 className="mt-2 text-3xl font-semibold tracking-[-.05em] text-ink">{classroom.data?.name ?? 'Classroom'}</h1></div>
-        <nav aria-label="Assign learning" className="flex flex-wrap gap-2">
-          <Link to={`/teacher/assignments/new?classroomId=${classroomId}`} className="inline-flex h-10 items-center gap-2 bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover"><ClipboardCheckIcon className="h-4 w-4" aria-hidden />New assignment</Link>
-          <Link to={`/teacher/quizzes?classroomId=${classroomId}`} className="inline-flex h-10 items-center gap-2 border border-accent px-4 text-sm font-semibold text-accent-ink hover:bg-accent-soft"><FileQuestionIcon className="h-4 w-4" aria-hidden />Assign a quiz</Link>
-        </nav>
-      </div>
+      <PageHeader title={classroom.data?.name ?? 'Classroom'}
+        eyebrow={<><Link to="/teacher/classes" className="text-accent-ink underline underline-offset-4">My Classes</Link><span aria-hidden>/</span><span>Classroom delivery</span></>}
+        actions={<nav aria-label="Assign learning" className="flex flex-wrap gap-2">
+          <LinkButton to={`/teacher/quizzes?classroomId=${classroomId}`} icon={<FileQuestionIcon className="h-4 w-4" aria-hidden />}>Assign a quiz</LinkButton>
+          <LinkButton to={`/teacher/assignments/new?classroomId=${classroomId}`} variant="primary" icon={<ClipboardCheckIcon className="h-4 w-4" aria-hidden />}>New assignment</LinkButton>
+        </nav>} />
 
-      <section className="mt-6 rounded-xl border border-line bg-surface p-5 sm:p-6">
-        <h2 className="text-lg font-semibold text-ink">Robot Resource</h2>
-        {robot ? <p className="mt-2 text-sm text-ink-muted">Allocated: <span className="font-medium text-ink">{robot.name}</span> · {robot.modelName} · {robot.serialNo}{robotCount > 1 ? ` · +${robotCount - 1} more allocated` : ''}</p> : <p className="mt-2 text-sm text-ink-muted">No robot resource allocated to this class.</p>}
+      <section className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border border-line bg-surface px-5 py-3.5" aria-label="Robot Resource">
+        <h2 className="text-sm font-semibold text-ink">Robot Resource</h2>
+        {robot ? <p className="text-sm text-ink-muted">Allocated: <span className="font-medium text-ink">{robot.name}</span> · {robot.modelName} · {robot.serialNo}{robotCount > 1 ? ` · +${robotCount - 1} more allocated` : ''}</p> : <p className="text-sm text-ink-muted">No robot resource allocated to this class.</p>}
       </section>
       <LabSessionPanel classroomId={classroomId} token={token} role="instructor" />
 
-      {actionError && <p role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">{actionError}</p>}
-      {isLoading && <p className="mt-6 text-sm text-ink-muted">Loading classroom delivery…</p>}
+      {actionError && <Alert tone="danger" className="mt-5">{actionError}</Alert>}
+      {isLoading && <LoadingState compact label="Loading classroom delivery…" />}
 
       <section className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-line bg-surface p-5 sm:p-6">
+        <div className="rounded-lg border border-line bg-surface p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-ink">Students</h2>
           <ul className="mt-4 divide-y divide-line">{(roster.data ?? []).map((student) => <li key={String(student.id)} className="py-3"><p className="font-medium text-ink">{String(student.full_name)}</p><p className="text-sm text-ink-muted">{student.email ? String(student.email) : 'No email on file'}</p></li>)}</ul>
           {!roster.isLoading && !roster.data?.length && <p className="mt-3 text-sm text-ink-muted">No students in this classroom.</p>}
         </div>
-        <div className="rounded-xl border border-line bg-surface p-5 sm:p-6">
+        <div className="rounded-lg border border-line bg-surface p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-ink">Assigned learning</h2><p className="mt-1 text-sm text-ink-muted">Programming assignments and quizzes delivered to this classroom.</p>
           <ul className="mt-4 divide-y divide-line">
             {(assignments.data ?? []).map((assignment) => (
               <li key={assignment.id} className="py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <div><p className="font-medium text-ink">{assignment.title} <span className="ml-1 rounded border border-line px-1.5 py-0.5 align-middle text-[11px] font-medium text-ink-muted">{({ quiz: 'Quiz', python: 'Python', programming: 'Blockly', blockly: 'Blockly', other: 'Assignment' } as const)[assignmentKind(assignment.constraints)]}</span></p><p className="mt-1 text-sm text-ink-muted">{assignment.lesson_title ?? 'Module'}{assignment.challenge_title ? ` · ${assignment.challenge_title}` : ''}</p>{assignment.due_at && <p className="mt-1 text-xs text-ink-muted">Due {new Date(assignment.due_at).toLocaleString()}</p>}</div>
-                  <span className={assignment.status === 'published' ? 'bg-ok-soft px-2.5 py-1 text-xs font-semibold text-ok' : 'bg-warn-soft px-2.5 py-1 text-xs font-semibold capitalize text-warn'}>{assignment.status}</span>
+                  <div><p className="font-medium text-ink">{assignment.title} <Badge tone="outline" className="ml-1 align-middle">{({ quiz: 'Quiz', python: 'Python', programming: 'Blockly', blockly: 'Blockly', other: 'Assignment' } as const)[assignmentKind(assignment.constraints)]}</Badge></p><p className="mt-1 text-sm text-ink-muted">{assignment.lesson_title ?? 'Module'}{assignment.challenge_title ? ` · ${assignment.challenge_title}` : ''}</p>{assignment.due_at && <p className="mt-1 text-xs text-ink-muted">Due {new Date(assignment.due_at).toLocaleString()}</p>}</div>
+                  <Badge tone={assignment.status === 'published' ? 'ok' : 'warn'} dot className="capitalize">{assignment.status}</Badge>
                 </div>
-                {canPublishAssignment(assignment.status) && <div className="mt-3 flex items-center justify-between gap-3"><p className="text-xs text-ink-muted">Not visible to students.</p><button type="button" disabled={publishAssignment.isPending} onClick={() => publishAssignment.mutate(assignment)} className="h-9 bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50">Publish</button></div>}
+                {canPublishAssignment(assignment.status) && <div className="mt-3 flex items-center justify-between gap-3"><p className="text-xs text-ink-muted">Not visible to students.</p><Button size="sm" variant="secondary" loading={publishAssignment.isPending} disabled={publishAssignment.isPending} onClick={() => publishAssignment.mutate(assignment)}>Publish</Button></div>}
               </li>
             ))}
           </ul>
@@ -91,9 +95,9 @@ export function TeacherClassDetail() {
       <LearnerProgressTable classroomId={classroomId} token={token} />
       <QuizResultsTable classroomId={classroomId} token={token} />
 
-      <section className="mt-6 rounded-xl border border-line bg-surface p-5 sm:p-6">
+      <section className="mt-6 rounded-lg border border-line bg-surface p-5 sm:p-6">
         <h2 className="text-lg font-semibold text-ink">Submitted results</h2>
-        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="text-sm text-ink-muted">{result.status} · {result.grading_released_at?'released to student':'not released'} · {result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'} · {result.review_status??'unreviewed'}</p></div><Link to={`/teacher/classes/${classroomId}/submissions/${result.id}`} className="text-sm font-semibold text-accent-ink underline underline-offset-4">Review</Link></li>)}</ul>
+        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="text-sm text-ink-muted">{result.status} · {result.grading_released_at?'released to student':'not released'} · {result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'} · {result.review_status??'unreviewed'}</p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
         {!submissions.isLoading && !submissions.data?.length && <p className="mt-3 text-sm text-ink-muted">No submitted results yet.</p>}
       </section>
     </main>

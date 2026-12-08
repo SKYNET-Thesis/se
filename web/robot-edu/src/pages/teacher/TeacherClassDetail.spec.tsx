@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ detail: vi.fn(), students: vi.fn(), list: vi.fn(), publish: vi.fn(), submissions: vi.fn() }));
+vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
+vi.mock('../../components/robot/LabSessionPanel', () => ({ LabSessionPanel: () => null }));
+vi.mock('../../components/teacher/GradebookTable', () => ({ GradebookTable: () => null }));
+vi.mock('../../components/teacher/LearnerProgressTable', () => ({ LearnerProgressTable: () => null }));
+vi.mock('../../components/teacher/QuizResultsTable', () => ({ QuizResultsTable: () => null }));
+vi.mock('../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api')>();
+  return { ...actual,
+    classroomApi: { ...actual.classroomApi, detail: mocks.detail, students: mocks.students },
+    assignmentApi: { ...actual.assignmentApi, list: mocks.list, publish: mocks.publish },
+    instructorApi: { ...actual.instructorApi, submissions: mocks.submissions } };
+});
+import { TeacherClassDetail } from './TeacherClassDetail';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const flush = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+let container: HTMLDivElement; let root: Root;
+const mount = async () => { await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/teacher/classes/c1']}><Routes><Route path="/teacher/classes/:classroomId" element={<TeacherClassDetail />} /></Routes></MemoryRouter></QueryClientProvider>); }); await flush(); };
+const assignment = (id: string, status: string, language?: string) => ({ id, assignment_id: id, title: `Task ${id}`, status, lesson_title: 'Module', constraints: language ? { language } : {}, due_at: null });
+beforeEach(() => {
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+  mocks.detail.mockResolvedValue({ id: 'c1', name: 'Robotics A', allocated_robot: null }); mocks.students.mockResolvedValue([{ id: 'u1', full_name: 'Demo Student', email: null }]);
+  mocks.submissions.mockResolvedValue([]); mocks.publish.mockResolvedValue({});
+  mocks.list.mockResolvedValue([assignment('a1', 'draft', 'blockly'), assignment('a2', 'published', 'python')]);
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); });
+
+describe('TeacherClassDetail', () => {
+  it('shows the class, one primary action in the header, language and status badges per assignment', async () => {
+    await mount();
+    expect(container.querySelector('h1')!.textContent).toBe('Robotics A');
+    const links = [...container.querySelectorAll('header a')].map((a) => [a.textContent, a.getAttribute('href')]);
+    expect(links).toContainEqual(['New assignment', '/teacher/assignments/new?classroomId=c1']);
+    expect(links).toContainEqual(['Assign a quiz', '/teacher/quizzes?classroomId=c1']);
+    const text = container.textContent!;
+    expect(text).toContain('Task a1'); expect(text).toContain('Blockly'); expect(text).toContain('Python');
+    expect(text).toContain('draft'); expect(text).toContain('published');
+  });
+
+  it('offers Publish only for a draft, and never publishes by itself', async () => {
+    await mount();
+    const publish = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'Publish');
+    expect(publish).toHaveLength(1);
+    expect(mocks.publish).not.toHaveBeenCalled();
+    await act(async () => { publish[0].click(); }); await flush();
+    expect(mocks.publish).toHaveBeenCalledWith('c1', 'a1', 'tok');
+  });
+
+  it('shows a publish error as an alert', async () => {
+    mocks.publish.mockRejectedValue(new Error('Publish refused'));
+    await mount();
+    await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === 'Publish')!.click(); }); await flush();
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain('Publish refused');
+  });
+
+  it('keeps the unavailable state when the classroom cannot be loaded', async () => {
+    mocks.detail.mockRejectedValue(new Error('Classroom was not found.'));
+    await mount();
+    expect(container.textContent).toContain('Classroom unavailable');
+  });
+});
