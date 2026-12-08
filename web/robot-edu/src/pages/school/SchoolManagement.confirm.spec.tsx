@@ -162,7 +162,7 @@ describe('SchoolManagement student credential actions', () => {
     expect(credential.textContent).toContain('NewTempPassw0rd-abcdefghijklmnopqrstu');
     expect(credential.textContent).toMatch(/visible once/);
     expect(credential.textContent).toMatch(/Expires/);
-    expect(findButton('Copy credentials', credential)).not.toBeNull();
+    expect(findButton('Copy Temporary Password', credential)).not.toBeNull();
   });
 
   it('never shows a password returned for a different student', async () => {
