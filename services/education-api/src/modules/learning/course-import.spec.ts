@@ -109,6 +109,30 @@ describe('CourseImportService (no database)', () => {
     expect(p.valid).toBe(true); expect(p.summary).toBeTruthy(); expect(p.contentSha256).toBe(base().contentSha256);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+  it('never sends the database\'s own error text to the client, whatever shape it has (regression: W8 security review)', async () => {
+    const leaky = 'Invalid `prisma.$queryRaw()` invocation: Raw query failed. Code: `23514`. Message: `ERROR: new row for relation "learning_question_versions" violates check constraint "answer_key_array"\nDETAIL: Failing row contains (Hinge, secret-answer) postgresql://user:pw@db.internal:5432/x`';
+    const shapes: Array<[object, string]> = [
+      [Object.assign(new Error(leaky + ' message: "Publication requires review"'), { code: 'P2010', meta: { code: '23514', message: leaky } }), 'DATABASE_RULE'],
+      [Object.assign(new Error(leaky), { code: 'P2002', meta: { target: ['learning_courses_pkey'] } }), 'DATABASE_RULE'],
+      [Object.assign(new Error(leaky), { code: 'P2028' }), 'IMPORT_TIMEOUT'],
+      [Object.assign(new Error(leaky), { code: 'P2034' }), 'IMPORT_CONFLICT'],
+      [Object.assign(new Error(leaky), { code: 'P2010', meta: { code: '40P01' } }), 'IMPORT_CONFLICT'],
+      [Object.assign(new Error(leaky), { name: 'PrismaClientUnknownRequestError' }), 'DATABASE_RULE'],
+      [new Error(leaky + ' at Object.<anonymous> (/srv/app/dist/x.js:1:1)'), 'DATABASE_ERROR'],
+      ['plain string with SELECT * FROM learning_courses' as unknown as object, 'DATABASE_ERROR'],
+    ];
+    for (const [failure, reason] of shapes) {
+      prisma.$transaction.mockRejectedValueOnce(failure);
+      const error: any = await svc().importCourse(user(['learning.course.author']), { package: base(), expectedSha256: base().contentSha256, allowDuplicate: true }).then(() => null, (e) => e);
+      expect(error).toBeInstanceOf(UnprocessableEntityException);
+      expect(error.getResponse()).toEqual({ code: 'COURSE_IMPORT_FAILED', message: 'The package could not be rebuilt, so nothing was imported.', reason });
+      expect(JSON.stringify(error.getResponse())).not.toMatch(/learning_|violates|constraint|secret|postgresql|SELECT|Prisma|prisma|\/srv|Hinge|DETAIL|Publication/i);
+    }
+  });
+  it('keeps deliberate public errors unchanged (400/403/409/422 are not rewritten as database failures)', async () => {
+    prisma.$transaction.mockRejectedValueOnce(new ConflictException({ code: 'DUPLICATE_CONTENT', message: 'x', existing: [] }));
+    await expect(svc().importCourse(user(['learning.course.author']), { package: base(), expectedSha256: base().contentSha256 })).rejects.toBeInstanceOf(ConflictException);
+  });
   it('a database failure is reported without package content', async () => {
     prisma.$transaction.mockRejectedValueOnce(Object.assign(new Error('secret-ish package text'), { code: 'P2010' }));
     const error: any = await svc().importCourse(user(['learning.course.author']), { package: base(), expectedSha256: base().contentSha256, allowDuplicate: true }).then(() => null, (e) => e);

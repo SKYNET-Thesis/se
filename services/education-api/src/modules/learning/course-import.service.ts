@@ -73,9 +73,13 @@ export class CourseImportService {
       }, { maxWait: 10_000, timeout: 120_000 });
     } catch (error) {
       if ((error as { getStatus?: () => number }).getStatus) throw error; // already a deliberate HTTP error
-      const raw = String((error as Error)?.message ?? error);
-      const reason = /message: "([^"]{1,200})"/.exec(raw)?.[1] ?? 'The database refused part of the package.';
-      this.logger.warn(`course import rolled back: ${(error as { code?: string }).code ?? (error as Error).name}`); // never the package, never answer keys
+      // The database's own text (constraint, table and column names, even values) is never sent to the client: only a fixed public category and message.
+      const info = error as { code?: string; meta?: { code?: string } };
+      const sqlState = info.meta?.code ?? '';
+      // A trigger's RAISE reaches Prisma as PrismaClientUnknownRequestError (no code): the database refused a row.
+      const reason = (error as Error)?.name === 'PrismaClientUnknownRequestError' || /^(23|P0001|22)/.test(sqlState) || ['P2002', 'P2003', 'P2004', 'P2011', 'P2012', 'P2014', 'P2025'].includes(info.code ?? '') ? 'DATABASE_RULE'
+        : info.code === 'P2028' ? 'IMPORT_TIMEOUT' : ['P2034', '40001', '40P01'].includes(info.code ?? '') || ['40001', '40P01'].includes(sqlState) ? 'IMPORT_CONFLICT' : 'DATABASE_ERROR';
+      this.logger.warn(`course import rolled back: ${info.code ?? (error as Error).name} ${sqlState}`.trim()); // never the package, never answer keys, never the database message
       throw new UnprocessableEntityException({ code: 'COURSE_IMPORT_FAILED', message: 'The package could not be rebuilt, so nothing was imported.', reason });
     }
   }

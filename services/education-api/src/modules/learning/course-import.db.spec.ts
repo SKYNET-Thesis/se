@@ -225,7 +225,9 @@ describeDb('real PostgreSQL course import (W8)', () => {
       }, o) : typeof t[prop] === 'function' ? t[prop].bind(t) : t[prop]) });
       const refused = await new CourseImportService(prisma, scope, exporter).importCourse(author, { package: pkgA, expectedSha256: pkgA.contentSha256, allowDuplicate: true, title: 'Trigger refusal' }).then(() => null, (e) => e);
       expect(refused).toBeInstanceOf(UnprocessableEntityException);
-      expect(refused.getResponse()).toMatchObject({ code: 'COURSE_IMPORT_FAILED', reason: expect.stringMatching(/Publication requires review, explanation and Learning Outcome/) });
+      expect(refused.getResponse()).toEqual({ code: 'COURSE_IMPORT_FAILED', message: 'The package could not be rebuilt, so nothing was imported.', reason: 'DATABASE_RULE' });
+      // the real PostgreSQL trigger text must not reach the client: no rule wording, table, column, schema or SQL
+      expect(JSON.stringify(refused.getResponse())).not.toMatch(/Publication requires|learning_|public\.|trigger|constraint|SELECT|INSERT|violates|Hinge/i);
       expect(await counts()).toEqual(before);
     });
 
