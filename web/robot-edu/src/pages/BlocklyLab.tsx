@@ -13,7 +13,7 @@ import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { ApiError, assignmentApi, type ApiClassroomAssignment } from '../lib/api';
 import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
-import { starterWorkspaceOf, canSubmit, describeFailure, isActive, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { starterWorkspaceOf, canSubmit, describeFailure, evaluationOf, isActive, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 import { useSimulationRun } from '../hooks/useSimulationRun';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
@@ -118,7 +118,7 @@ export function BlocklyLab() {
           <summary className="cursor-pointer select-none text-label text-ink">Instructions{(detail?.learning_objectives?.length ?? 0) > 0 ? ' and learning objectives' : ''}</summary>
           <div className="max-h-40 space-y-2 overflow-auto py-2">
             {linked?.instructions && <p className="whitespace-pre-wrap" data-testid="blockly-instructions">{linked.instructions}</p>}
-            {(detail?.learning_objectives?.length ?? 0) > 0 && <section aria-label="Learning objectives"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="list-disc pl-5">{detail!.learning_objectives!.map((o) => <li key={o}>{o}</li>)}</ul></section>}
+            {(detail?.learning_objectives?.length ?? 0) > 0 && <section aria-label="Learning objectives" className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="flex flex-wrap gap-x-4">{detail!.learning_objectives!.map((o) => <li key={o} className="before:mr-1.5 before:content-['•']">{o}</li>)}</ul></section>}
           </div>
         </details>)}
       {unavailable && <Alert tone="info">This Blockly assignment is not open for new runs.</Alert>}
@@ -139,16 +139,25 @@ export function BlocklyLab() {
               {generated.ok && generated.warnings.map((w) => <li key={w.code} className="text-warn">{w.message}</li>)}
             </ul>)}
         </section>
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <section aria-label="Generated Python" className="flex h-48 shrink-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
-            <h2 className="border-b border-line px-3 py-1.5 text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
-            <div className="min-h-0 flex-1" data-testid="generated-python">
-              <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
-                <PythonEditor value={generated.ok ? generated.python : '# Fix the problems listed under the blocks to see the Python here.'} readOnly height="100%" fill testId="generated-python-editor" label="Generated Python code" />
-              </Suspense>
-            </div>
-          </section>
-          <section aria-label="Simulation workspace" className="flex min-h-[22rem] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+        <div className="flex min-w-0 flex-col gap-2">
+          {generated.ok ? (
+            // Grows with the program (8rem..16rem) and scrolls inside the editor beyond that; an empty program takes one line instead of a blank panel.
+            <section aria-label="Generated Python" className="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface" style={{ height: `${Math.min(16, Math.max(8, generated.python.split('\n').length * 1.25 + 3))}rem` }}>
+              <h2 className="border-b border-line px-3 py-1.5 text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+              <div className="min-h-0 flex-1" data-testid="generated-python">
+                <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
+                  <PythonEditor value={generated.python} readOnly height="100%" fill testId="generated-python-editor" label="Generated Python code" />
+                </Suspense>
+              </div>
+            </section>
+          ) : (
+            <section aria-label="Generated Python" className="shrink-0 rounded-lg border border-line bg-surface px-3 py-2" data-testid="generated-python">
+              <h2 className="text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+              <p className="mt-0.5 text-sm text-ink-muted" data-testid="generated-python-editor">Fix the problems listed under the blocks to see the Python here.</p>
+            </section>
+          )}
+          {/* With a verdict to read the panel needs room for the Twin, its controls AND the evaluation checks; the lab page scrolls instead of squeezing them into an inner scroller. */}
+          <section aria-label="Simulation workspace" className={`flex ${current && evaluationOf(current) ? 'min-h-[38rem]' : 'min-h-[22rem]'} min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface`}>
             {(edited || failure) && <div className="border-b border-line px-3 py-1">
               {edited && <p className="text-xs text-warn">The blocks changed after this run. Run &amp; Evaluate again to update the result.</p>}
               {failure && <p role="alert" className="break-words text-sm text-danger">{failure}</p>}

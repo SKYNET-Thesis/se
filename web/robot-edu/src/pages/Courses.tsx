@@ -90,8 +90,8 @@ function CourseTile({ course }: { course: CourseCard }) {
     <div className="mt-2 flex flex-wrap items-center gap-2"><LevelBadge level={isAcademicLevel(course.level) ? course.level : null} /><TagChips tags={course.tags} /></div>
     <p className="mt-2 line-clamp-2 text-sm text-ink-muted">{course.description ?? "A guided VISTA robotics course."}</p>
     <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-muted"><BookOpenIcon className="h-3.5 w-3.5" aria-hidden />{course.lessonCount} lesson{course.lessonCount === 1 ? "" : "s"}<span aria-hidden>·</span><Clock3Icon className="h-3.5 w-3.5" aria-hidden />Self-paced</p>
-    <div className="mt-auto pt-4"><div className="mb-1.5 flex justify-between text-xs text-ink-muted"><span>{course.progressPercent > 0 ? "In progress" : "Ready to start"}</span><span className="tabular">{course.progressPercent}%</span></div><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /></div>
-    <Link to={`/courses/${course.id}`} className={buttonClasses(course.progressPercent > 0 ? "primary" : "secondary", "md", "mt-4 w-full")}>{course.progressPercent > 0 ? "Continue course" : "Open course"}<ArrowRightIcon className="h-4 w-4" aria-hidden /></Link>
+    <div className="mt-auto pt-4"><div className="mb-1.5 flex justify-between text-xs text-ink-muted"><span>{course.progressPercent >= 100 ? "Completed" : course.progressPercent > 0 ? "In progress" : "Ready to start"}</span><span className="tabular">{course.progressPercent}%</span></div><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /></div>
+    <Link to={`/courses/${course.id}`} className={buttonClasses(course.progressPercent > 0 && course.progressPercent < 100 ? "primary" : "secondary", "md", "mt-4 w-full")}>{course.progressPercent >= 100 ? "Review course" : course.progressPercent > 0 ? "Continue course" : "Open course"}<ArrowRightIcon className="h-4 w-4" aria-hidden /></Link>
   </article>;
 }
 

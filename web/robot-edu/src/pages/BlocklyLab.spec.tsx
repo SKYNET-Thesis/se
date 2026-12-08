@@ -197,4 +197,13 @@ describe('BlocklyLab', () => {
     expect(details?.querySelector('[data-testid="blockly-instructions"]')?.textContent).toContain('Wave twice');
     expect(details?.hasAttribute('open')).toBe(true); // short instructions start open
   });
+
+  it('an empty program takes one compact line instead of a blank editor panel, and the editor appears once there is code', async () => {
+    await open();
+    expect(el('generated-python')?.querySelector('[data-testid="generated-python-editor"]')?.tagName).toBe('P');
+    expect(el('generated-python')?.getBoundingClientRect().height ?? 0).toBeLessThan(400);
+    await build(blocks(home));
+    expect(el('generated-python-editor')?.tagName).toBe('PRE'); // the (mocked) editor
+    expect(text('generated-python-editor')).toContain('robot.home()');
+  });
 });
