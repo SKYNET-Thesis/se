@@ -187,4 +187,14 @@ describe('BlocklyLab', () => {
     await open('/blockly-lab');
     expect(button('Submit to assignment')).toBeUndefined();
   });
+
+  it('Run & Evaluate is the one primary action; Submit is a separate, secondary control; instructions sit in a collapsible', async () => {
+    await open();
+    expect(button('Run & Evaluate')!.className).toContain('bg-accent');
+    expect(button('Submit to assignment')!.className).not.toContain('bg-accent ');
+    expect(button('Submit to assignment')!.closest('[data-testid="submit-panel"]')).not.toBeNull();
+    const details = container.querySelector('details');
+    expect(details?.querySelector('[data-testid="blockly-instructions"]')?.textContent).toContain('Wave twice');
+    expect(details?.hasAttribute('open')).toBe(true); // short instructions start open
+  });
 });

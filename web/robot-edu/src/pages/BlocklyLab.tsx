@@ -2,7 +2,9 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, useLocation } from 'react-router-dom';
 import * as Blockly from 'blockly';
 import { Badge } from '../components/ui/Badge';
+import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { inputClasses } from '../components/ui/Field';
 import { SimulationRunPanel } from '../components/learning/SimulationRunPanel';
 import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
@@ -107,22 +109,28 @@ export function BlocklyLab() {
     <div className="flex h-full min-h-0 flex-col gap-2 p-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={`/my-learning/${linkedAssignmentId}`}>← Back to the assignment</Link>}
-        <h1 className="min-w-0 break-words text-lg font-semibold text-ink">{linked ? linked.title : 'Blockly Lab'}</h1>
+        <h1 className="min-w-0 break-words text-section-title text-lg text-ink">{linked ? linked.title : 'Blockly Lab'}</h1>
         <Badge tone="outline">{linkedAssignmentId ? 'Blockly practical' : 'Practice'}</Badge><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge>
         {lessonRef && <p className="text-sm text-ink-muted">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       </header>
-      {(detail?.learning_objectives?.length ?? 0) > 0 && <section aria-label="Learning objectives" className="text-sm text-ink-muted"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="list-disc pl-5">{detail!.learning_objectives!.map((o) => <li key={o}>{o}</li>)}</ul></section>}
-      {linked?.instructions && <p className="max-h-16 overflow-auto text-sm text-ink-muted" data-testid="blockly-instructions">{linked.instructions}</p>}
-      {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This Blockly assignment is not open for new runs.</div>}
-      {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto lg:grid-cols-2">
-        <section aria-label="Blocks" className="flex min-h-[26rem] min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+      {(linked?.instructions || (detail?.learning_objectives?.length ?? 0) > 0) && (
+        <details open={(linked?.instructions?.length ?? 0) <= 240} className="group rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink-muted">
+          <summary className="cursor-pointer select-none text-label text-ink">Instructions{(detail?.learning_objectives?.length ?? 0) > 0 ? ' and learning objectives' : ''}</summary>
+          <div className="max-h-40 space-y-2 overflow-auto py-2">
+            {linked?.instructions && <p className="whitespace-pre-wrap" data-testid="blockly-instructions">{linked.instructions}</p>}
+            {(detail?.learning_objectives?.length ?? 0) > 0 && <section aria-label="Learning objectives"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="list-disc pl-5">{detail!.learning_objectives!.map((o) => <li key={o}>{o}</li>)}</ul></section>}
+          </div>
+        </details>)}
+      {unavailable && <Alert tone="info">This Blockly assignment is not open for new runs.</Alert>}
+      {(error ?? simRun.error) && <Alert tone="danger">{error ?? simRun.error}</Alert>}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <section aria-label="Blocks" className="flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
             <h2 className="mr-auto text-sm font-semibold text-ink">Blocks</h2>
             {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
             <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || !generated.ok}>Run &amp; Evaluate</Button>
           </div>
-          <div className="relative min-h-[18rem] flex-1">
+          <div className="relative min-h-[22rem] flex-1">
             {initialState ? <BlocklyCanvas initialState={initialState} toolbox={practicalToolbox as Blockly.utils.toolbox.ToolboxDefinition} onReady={(ws) => { workspaceRef.current = ws; }} onChange={onChange} /> : <div className="h-full min-h-[18rem] animate-pulse bg-sunken" role="status" aria-busy="true"><span className="sr-only">Loading your starting blocks…</span></div>}
           </div>
           {(problems.length > 0 || (generated.ok && generated.warnings.length > 0)) && (
@@ -132,8 +140,8 @@ export function BlocklyLab() {
             </ul>)}
         </section>
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <section aria-label="Generated Python" className="flex h-56 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
-            <h2 className="border-b border-line px-3 py-2 text-sm font-semibold text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+          <section aria-label="Generated Python" className="flex h-48 shrink-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <h2 className="border-b border-line px-3 py-1.5 text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
             <div className="min-h-0 flex-1" data-testid="generated-python">
               <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
                 <PythonEditor value={generated.ok ? generated.python : '# Fix the problems listed under the blocks to see the Python here.'} readOnly height="100%" fill testId="generated-python-editor" label="Generated Python code" />
@@ -147,14 +155,14 @@ export function BlocklyLab() {
             </div>}
             <div className="min-h-0 flex-1 overflow-auto p-2"><SimulationRunPanel job={current} starting={simRun.starting} notice={simRun.notice} onCancel={simRun.cancel} /></div>
             {linkedAssignmentId && (
-              <div className="border-t border-line px-2 py-1.5" aria-label="Submit to an assignment" role="region" data-testid="submit-panel">
+              <div className="border-t border-line bg-sunken/50 px-3 py-2" aria-label="Submit to an assignment" role="region" data-testid="submit-panel">
                 {current?.submission?.submissionId && ownRun ? (
                   <p className="text-sm text-ok" data-testid="submitted-note">Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.</p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
-                      <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
-                    <Button size="sm" variant="primary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
+                      <input className={`${inputClasses} py-1.5`} placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
+                    <Button size="sm" variant="secondary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
                     <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks it was made from, not your later edits.' : 'Submitting hands in the run shown and your blocks.'}</p>
                   </div>)}
               </div>)}

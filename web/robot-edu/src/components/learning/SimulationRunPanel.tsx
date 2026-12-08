@@ -70,7 +70,7 @@ export function SimulationRunPanel({ job, starting, notice, onCancel }: Simulati
           {active && onCancel && <Button size="sm" variant="secondary" onClick={onCancel}>Cancel run</Button>}
         </div>
       )}
-      <div className="min-h-[220px] flex-1">
+      <div className="min-h-[260px] flex-1">
         <SimulationPlayback fill trajectory={trajectory} emptyText={emptyText(job, starting)} />
       </div>
       {job && <EvaluationCard job={job} />}

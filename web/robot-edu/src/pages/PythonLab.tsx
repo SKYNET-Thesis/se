@@ -196,7 +196,7 @@ export function PythonLab() {
             <div className="flex flex-wrap items-center gap-2">
               <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
                 <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
-              <Button size="sm" variant="primary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
+              <Button size="sm" variant="secondary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
               {(!ownRun || !canSubmit(current) || edited) && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : 'Submitting hands in the code of the run shown, not the unrun edits in the editor.'}</p>}
             </div>
           )}
