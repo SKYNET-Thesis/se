@@ -26,7 +26,7 @@ export function ClassroomStudentImport({ open, onClose, organizationId, classroo
   const [error, setError] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [copyDone, setCopyDone] = useState(false);
-  const temporaryCredentials = result?.results.filter(item => item.temporaryPassword) ?? [];
+  const temporaryCredentials = result?.results.filter(item => item.status === 'created_and_added' && item.temporaryPassword) ?? [];
   const setupCredentials = result?.results.filter(item => item.setupCode) ?? [];
 
   const reset = () => { setFileName(''); setRows([]); setPreview(null); setResult(null); setError(null); setCopyError(null); if (inputRef.current) inputRef.current.value = ''; };

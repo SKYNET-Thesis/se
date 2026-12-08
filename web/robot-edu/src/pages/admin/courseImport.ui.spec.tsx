@@ -106,7 +106,7 @@ describe('Course import (W8) — dialog', () => {
     await tick(button(/Import as draft/)!); await tick(button(/Import as draft/)!); await tick(button(/Import as draft/)!);
     expect(api.importCourse).toHaveBeenCalledTimes(1);
     expect(api.importCourse).toHaveBeenCalledWith('admin-token', { package: { format: 'vista-course-package' }, expectedSha256: 'a'.repeat(64) });
-    expect(button(/Cancel/)!.disabled).toBe(true);
+    await waitFor(() => expect(([...document.body.querySelectorAll('[role=dialog] button')] as HTMLButtonElement[]).find((b) => /Cancel/.test(b.textContent ?? ''))?.disabled).toBe(true));
     await act(async () => { finish({ courseId: 'new-course', title: 'SO-101 Demo', status: 'draft', summary: SUMMARY, warnings: [] }); });
     await waitFor(() => expect(container.textContent).toContain('Course Builder'));
   });

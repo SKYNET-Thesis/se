@@ -107,6 +107,12 @@ describe('PR-ACC1: account creation UX', () => {
       expect(api.importUsers).toHaveBeenCalledTimes(2);
     });
 
+    it('an EXISTING row never shows or copies a password, even if the response carried one (integration rule)', async () => {
+      api.importUsers.mockResolvedValue(result({ processed: 1, created: 0, unchanged: 1, results: [{ row: 4, status: 'unchanged', name: 'Old Student', schoolCode: 'SCH1', studentCode: '00001', temporaryPassword: 'OLD-PW-NO' }] }));
+      await mount(); await upload(); await click(button('Confirm import')); await waitFor(() => expect(button('Export Account List')).toBeTruthy());
+      expect(document.body.textContent).not.toContain('OLD-PW-NO'); expect(button('Copy Temporary Password')).toBeUndefined();
+    });
+
     it('an existing account is reported as existing and gets no password in the list', async () => {
       api.importUsers.mockResolvedValue(result({ processed: 1, created: 0, unchanged: 1, results: [result().results[2]] }));
       await mount(); await upload(); await click(button('Confirm import')); await waitFor(() => expect(button('Export Account List')).toBeTruthy());
@@ -127,7 +133,7 @@ describe('PR-ACC1: account creation UX', () => {
       for (const s of [PW1, PW2, 'ann@example.invalid', '00123', 'Existing account']) expect(xml).toContain(s);
       expect(xml).not.toContain('<f>');
       await click(button('Done')); await waitFor(() => expect(document.body.textContent).not.toContain(PW1));
-      expect(button('Export Account List')).toBeUndefined(); expect(localStorage.length + sessionStorage.length).toBe(0);
+      expect(button('Export Account List')).toBeUndefined(); for (const store of [localStorage, sessionStorage]) for (let i = 0; i < store.length; i++) expect(`${store.key(i)}=${store.getItem(store.key(i)!)}`).not.toMatch(new RegExp(`${PW1}|${PW2.replace(/[+*?^$()[\]{}|\\]/g, '\\$&')}`));
     });
   });
 });

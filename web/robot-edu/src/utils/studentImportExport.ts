@@ -20,11 +20,12 @@ export const buildTemplateXlsx = (kind: ImportKind) => buildXlsx(templateRows(ki
  */
 export function studentResultRows(result: ApiSchoolImportResult, emails: ReadonlyMap<number, string> = new Map()): string[][] {
   return [[...RESULT_HEADERS], ...result.results.map((item, index) => {
-    // A password is exported only for a row that is not failed and still carries one in this session; nothing is ever looked up or regenerated.
-    const password = item.status !== 'failed' ? item.temporaryPassword || '' : '';
-    const status = item.status === 'unchanged' && password ? 'Existing student (new temporary password issued)' : (STATUS_LABEL[item.status] ?? String(item.status));
+    // Only a row CREATED in this import carries a password: the API returns one only with status "created", and the file never infers a credential for an existing
+    // or failed row, even if a value is present. Nothing is looked up or regenerated.
+    const password = item.status === 'created' ? item.temporaryPassword || '' : '';
+    const status = STATUS_LABEL[item.status] ?? String(item.status);
     const note = item.status === 'failed' ? (item.message || item.code || 'Failed')
-      : item.status === 'unchanged' && !password ? 'Existing account: no password in this file. Use "Reissue temporary password" if the student needs a new one.' : '';
+      : item.status === 'unchanged' ? 'Existing account: no password in this file. Use "Reissue temporary password" if the student needs a new one.' : '';
     return [String(index + 1), item.name || `Row ${item.row}`, item.schoolCode || result.schoolCode || '', item.studentCode || '', emails.get(item.row) ?? '', password, status, note];
   })];
 }

@@ -82,7 +82,7 @@ export function SchoolImportUsers({ organizationId: targetOrganizationId, studen
   const retryFailed = () => { const failedRows = new Set(result?.results.filter(item => item.status === 'failed').map(item => item.row) ?? []); setResult(null); void submitImport(rows.filter(row => failedRows.has(row.row))); };
   const resultView = result ? importResultView(result) : null;
   const setupCodeResults = result?.results.filter(item => item.setupCode) ?? [];
-  const temporaryCredentialResults = result?.results.filter(item => item.temporaryPassword) ?? [];
+  const temporaryCredentialResults = result?.results.filter(item => item.status === 'created' && item.temporaryPassword) ?? [];
   const pendingProvisioningResults = result?.results.filter(item => item.credentialProvisioningPending) ?? [];
   const copyText = async (text: string) => {
     setCopyError(null);
