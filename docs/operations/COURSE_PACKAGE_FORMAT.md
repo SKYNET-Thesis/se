@@ -87,3 +87,7 @@ Student submissions and attempts; grades and feedback; enrolments, classrooms an
 - Real PostgreSQL 17 (disposable, loopback, `vista_test_*`): `course-export.db.spec.ts`, `course-import.db.spec.ts` and the real-guard HTTP specs (`*.http.db.spec.ts`) pass. Export → import → export of the W4 "SO-101 Demo" course is **identical** (same normalised content and the same `contentSha256`). The fixture course round-trips with exactly four expected differences (media list, two media references, one activity downgraded to draft).
 - Rollback was tested with injected failures at three write steps and with a real trigger refusal; no row is left behind.
 - NOT VERIFIED: Production, a physical robot, Edge/MuJoCo (not part of import).
+
+## Course Template (Excel)
+
+A filled `vista-course-template-v1.xlsx` is converted to this same package format and then follows the same preview and import: see `COURSE_TEMPLATE_IMPORT.md` (PR-COURSE-T1).

@@ -24,7 +24,8 @@ import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
 import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
 import { ImportCourseDialog } from '../../components/authoring/ImportCourseDialog';
-import { importTargets } from '../../lib/courseImport';
+import { importTargets, useCourseTemplateDownload } from '../../lib/courseImport';
+import { ActionMenu } from '../../components/ui/ActionMenu';
 import { useOptionalRole } from '../../contexts/RoleContext';
 
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -50,6 +51,7 @@ export function AdminCourses() {
   const targets = roleCtx ? importTargets(roleCtx.role, roleCtx.memberships) : { global: true, schools: [] as string[] };
   const canImport = targets.global || targets.schools.length > 0;
   const [importOpen, setImportOpen] = useState(false);
+  const downloadTemplate = useCourseTemplateDownload({ onSuccess: (name) => { setError(null); setNotice(`${name} downloaded. Fill it in, then use Import Course.`); }, onError: (message) => { setNotice(null); setError(message); } });
   // Export is read-only: it downloads the saved course as a file and changes nothing.
   const exportCourse = useCourseExport({
     onSuccess: (fileName) => { setError(null); setNotice(`Exported ${fileName}. The course was not changed.`); },
@@ -137,6 +139,7 @@ export function AdminCourses() {
         actions={
           <div className="flex flex-wrap gap-2">
             {canImport && <Button variant="secondary" icon={<UploadIcon className="h-4 w-4" />} onClick={() => { setError(null); setNotice(null); setImportOpen(true); }}>Import Course</Button>}
+            {canImport && <ActionMenu label="More course actions" items={[{ kind: 'button', label: 'Download Course Template', icon: <DownloadIcon className="h-4 w-4" />, disabled: downloadTemplate.isPending, onSelect: () => { setError(null); setNotice(null); downloadTemplate.mutate(); } }]} />}
             <Button
               variant="primary"
               icon={<PlusIcon className="h-4 w-4" />}

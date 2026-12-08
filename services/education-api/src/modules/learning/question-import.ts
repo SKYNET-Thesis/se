@@ -53,7 +53,7 @@ export function toCsv(rows: string[][]): string {
 const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(buf: Buffer): number { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 
-function zip(entries: Array<{ name: string; data: Buffer }>): Buffer {
+export function zip(entries: Array<{ name: string; data: Buffer }>): Buffer {
   const parts: Buffer[] = []; const central: Buffer[] = []; let offset = 0;
   for (const e of entries) {
     const name = Buffer.from(e.name); const comp = deflateRawSync(e.data); const crc = crc32(e.data);
@@ -68,9 +68,9 @@ function zip(entries: Array<{ name: string; data: Buffer }>): Buffer {
   return Buffer.concat([...parts, cd, end]);
 }
 
-const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const xmlUnescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
-const colName = (i: number) => String.fromCharCode(65 + i);
+export const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const xmlUnescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
+export const colName = (i: number) => String.fromCharCode(65 + i);
 
 export function buildXlsx(rows: string[][]): Buffer {
   const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((c, ci) => `<c r="${colName(ci)}${ri + 1}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(c)}</t></is></c>`).join('')}</row>`).join('');
@@ -86,31 +86,34 @@ export function buildXlsx(rows: string[][]): Buffer {
 const MAX_ZIP_ENTRIES = 200;
 const MAX_PART_BYTES = 8 * 1024 * 1024;
 
-function readZip(buf: Buffer): Map<string, Buffer> {
+/** `accept` decides which parts are inflated (default: what a one-sheet workbook needs); `onName` sees every entry name; `totalLimit` bounds the sum of inflated bytes (zip-bomb guard). */
+export function readZip(buf: Buffer, accept: RegExp = /^(xl\/(workbook|sharedStrings|worksheets\/sheet\d+)\.xml|xl\/_rels\/workbook\.xml\.rels)$/, onName?: (name: string) => void, totalLimit = Number.POSITIVE_INFINITY): Map<string, Buffer> {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new ImportFileError('The file is not a valid XLSX workbook.');
   const count = buf.readUInt16LE(eocd + 10); let p = buf.readUInt32LE(eocd + 16);
   if (count > MAX_ZIP_ENTRIES) throw new ImportFileError('The workbook contains too many parts.');
-  const out = new Map<string, Buffer>();
+  const out = new Map<string, Buffer>(); let inflated = 0;
   for (let i = 0; i < count; i++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new ImportFileError('The file is not a valid XLSX workbook.');
     const flags = buf.readUInt16LE(p + 8), method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
     const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
     const name = buf.subarray(p + 46, p + 46 + nlen).toString('utf8'); p += 46 + nlen + elen + clen;
     if (flags & 1) throw new ImportFileError('Encrypted workbooks are not supported.');
-    if (!/^(xl\/(workbook|sharedStrings|worksheets\/sheet\d+)\.xml|xl\/_rels\/workbook\.xml\.rels)$/.test(name)) continue;
+    onName?.(name);
+    if (!accept.test(name)) continue;
     if (usize > MAX_PART_BYTES) throw new ImportFileError('The workbook is too large.');
     if (lo + 30 > buf.length || buf.readUInt32LE(lo) !== 0x04034b50) throw new ImportFileError('The file is not a valid XLSX workbook.');
     const start = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28);
     const raw = buf.subarray(start, start + csize);
     try { out.set(name, method === 0 ? Buffer.from(raw) : inflateRawSync(raw, { maxOutputLength: MAX_PART_BYTES })); } catch { throw new ImportFileError('The workbook could not be read.'); }
+    inflated += out.get(name)?.length ?? 0; if (inflated > totalLimit) throw new ImportFileError('The workbook is too large.');
   }
   return out;
 }
 
-const P = '(?:[A-Za-z0-9]+:)?';   // optional XML namespace prefix, as written by some OOXML producers (<x:row>, <x:c>, <x:v>)
-const textOf = (xml: string) => [...xml.matchAll(new RegExp(`<${P}t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${P}t>`, 'g'))].map((m) => xmlUnescape(m[1])).join('');
+export const P = '(?:[A-Za-z0-9]+:)?';   // optional XML namespace prefix, as written by some OOXML producers (<x:row>, <x:c>, <x:v>)
+export const textOf = (xml: string) => [...xml.matchAll(new RegExp(`<${P}t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${P}t>`, 'g'))].map((m) => xmlUnescape(m[1])).join('');
 
 export function parseXlsx(buf: Buffer, options: { rejectFormulas?: boolean } = {}): string[][] {
   const parts = readZip(buf);

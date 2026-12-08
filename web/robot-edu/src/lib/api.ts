@@ -728,6 +728,9 @@ export interface ApiCourseImportWarning { code:string; path:string; message:stri
 export interface ApiCourseImportSummary { title:string; description:string|null; modules:number; sections:number; activities:number; assignments:number; quizzes:number; questions:number; questionVersions:number; blocklyPracticals:number; pythonPracticals:number; rubricCriteria:number; resources:number; unresolvedReferences:number; warnings:number; skippedAssignments?:number; level?:string|null; tags?:string[] }
 export interface ApiCourseImportPreview { valid:boolean; problems:string[]; warnings:ApiCourseImportWarning[]; summary:ApiCourseImportSummary|null; duplicates:Array<{courseId:string;title:string;status:string;sameContent:boolean}>; contentSha256:string|null }
 export interface ApiCourseImportResult { courseId:string; title:string; status:'draft'; summary:ApiCourseImportSummary; warnings:ApiCourseImportWarning[] }
+/** One problem of an uploaded Course Template, located as "Sheet!Cell" (or "Workbook"/"Package" when no cell applies). */
+export interface ApiCourseTemplateIssue { at:string; sheet:string; cell:string|null; message:string }
+export interface ApiCourseTemplateConversion { ok:boolean; issues:ApiCourseTemplateIssue[]; warnings:ApiCourseTemplateIssue[]; truncated:boolean; package:Record<string,unknown>|null; analysisWarnings:ApiCourseImportWarning[] }
 export const catalogApi = {
   createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
@@ -739,6 +742,22 @@ export const catalogApi = {
     if (!response.ok) throw await errorFromResponse(response);
     const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
     return { fileName: named ?? "vista-course.json", blob: await response.blob() };
+  },
+  /** The Course Template workbook (static file, never contains course data). */
+  downloadCourseTemplate: async (token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/template`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course-template-v1.xlsx", blob: await response.blob() };
+  },
+  /** Reads a filled Course Template into a package, locating every problem as Sheet!Cell. Writes nothing; the package still goes through previewCourseImport and importCourse. */
+  convertCourseTemplate: async (token:string, file:File, organizationId?:string): Promise<ApiCourseTemplateConversion> => {
+    const form = new FormData();
+    form.append('file', file);
+    if (organizationId) form.append('organizationId', organizationId);
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/xlsx`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: form });
+    if (!response.ok) throw await errorFromResponse(response);
+    return response.json() as Promise<ApiCourseTemplateConversion>;
   },
   /** Read-only verdict on a "vista-course-package": validation, counts, warnings and duplicate hints. Nothing is written. */
   previewCourseImport: (token:string, body:{package:unknown;organizationId?:string}) => apiRequest<ApiCourseImportPreview>('/admin/courses/import/preview',token,'POST',body),

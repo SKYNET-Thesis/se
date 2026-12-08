@@ -3,10 +3,12 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
 import { analyzeCoursePackage, type ImportAnalysis, type ImportPlan, type ImportWarning } from './course-import';
-import { buildCoursePackage } from './course-package';
+import { buildCoursePackage, canonicalJson } from './course-package';
 import { CourseExportService } from './course-export.service';
 import { validContentRef } from './curriculum.service';
 import { LearningScopeService } from './learning-scope.service';
+import { convertCourseWorkbook, type WorkbookConversion } from './course-xlsx';
+import { buildCourseTemplate } from './course-template';
 
 export interface ImportDuplicate { courseId: string; title: string; status: string; sameContent: boolean }
 export interface ImportPreview { valid: boolean; problems: string[]; warnings: ImportWarning[]; summary: ImportAnalysis['summary']; duplicates: ImportDuplicate[]; contentSha256: string | null }
@@ -35,6 +37,26 @@ export class CourseImportService {
     if (allowed.length > 1) throw new BadRequestException({ code: 'ORGANIZATION_REQUIRED', message: 'organizationId is required because you can author for more than one school.' });
     if (this.scope.isSystemAdministrator(user) && user.status === 'active') return null;
     throw denied();
+  }
+
+  /** Who may use the template tools: anyone who may import (a school author or a System Administrator). Nothing is read from the file about who they are. */
+  assertMayImport(user: AuthenticatedUser): void {
+    if (user.status === 'active' && (this.scope.authoringOrganizationIds(user).length > 0 || this.scope.isSystemAdministrator(user))) return;
+    throw new ForbiddenException('You do not have permission to import courses here.');
+  }
+
+  templateFile(user: AuthenticatedUser): Buffer { this.assertMayImport(user); return buildCourseTemplate(); }
+
+  /**
+   * Course Template (.xlsx) → a sealed `vista-course-package`, with problems located as Sheet!Cell. Writes nothing. The caller is authorised BEFORE the file is read,
+   * and the package still goes through `preview` and `importCourse` (this method grants nothing): the browser may not skip a check by calling only this.
+   */
+  convertWorkbook(user: AuthenticatedUser, file: Buffer, organizationId?: string): WorkbookConversion {
+    this.resolveTarget(user, organizationId);
+    try { return convertCourseWorkbook(file); } catch (error) {
+      this.logger.error(`Course template conversion failed unexpectedly (${error instanceof Error ? error.name : 'unknown'}); the file content is not logged.`);
+      throw new UnprocessableEntityException({ code: 'COURSE_TEMPLATE_FAILED', message: 'The workbook could not be processed. Download the template again and copy your content into it.' });
+    }
   }
 
   async preview(user: AuthenticatedUser, input: { package: unknown; organizationId?: string }): Promise<ImportPreview> {
@@ -104,9 +126,16 @@ export class CourseImportService {
     const rows = await db.$queryRaw<Array<{ id: string; title: string; status: string }>>`
       SELECT id,title,status FROM public.learning_courses WHERE organization_id IS NOT DISTINCT FROM ${target}::uuid AND lower(btrim(title))=lower(btrim(${plan.course.title})) ORDER BY created_at DESC LIMIT 10`;
     const out: ImportDuplicate[] = [];
+    // "Same content" = the existing course's export has the package's checksum, OR it would be rebuilt from exactly the same import plan. The second test matters for packages
+    // that carry something no course can hold (a record-only resource list from the Course Template, image references, an unknown competency): the course that was imported from
+    // them can never export back to the same checksum, yet importing the same file again is still a duplicate.
+    const fingerprint = (p: ImportPlan) => canonicalJson({ course: p.course, modules: p.modules, questions: p.questions });
+    const wanted = fingerprint(plan);
     for (const row of rows) {
       const exported = buildCoursePackage(await this.exporter.readRows(db, row.id));
-      out.push({ courseId: row.id, title: row.title, status: row.status, sameContent: exported.contentSha256 === plan.sha256 });
+      let same = exported.contentSha256 === plan.sha256;
+      if (!same) { const again = analyzeCoursePackage(JSON.parse(JSON.stringify(exported))); same = again.ok && !!again.plan && fingerprint(again.plan) === wanted; }
+      out.push({ courseId: row.id, title: row.title, status: row.status, sameContent: same });
     }
     return out;
   }
