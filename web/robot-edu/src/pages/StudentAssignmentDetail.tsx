@@ -6,6 +6,7 @@ import { AttemptHistory } from '../components/submission/AttemptHistory';
 import { assignmentKind, kindLabel, nextAction, windowLabel, windowState } from '../components/submission/submissionState';
 import { Badge } from '../components/ui/Badge';
 import { LevelBadge } from '../components/academic/LevelBadge';
+import { PhysicalDemonstration } from '../components/robot/PhysicalDemonstration';
 import { Alert } from '../components/ui/Alert';
 import { LoadingState } from '../components/ui/LoadingState';
 import { Button } from '../components/ui/Button';
@@ -63,6 +64,8 @@ export function StudentAssignmentDetail() {
     actionLock.current = true;
     start.mutate();
   };
+  // A robot demonstration belongs to a SUBMITTED practical (the newest attempt that was handed in). Read only.
+  const submittedPractical = kind === 'python' || kind === 'blockly' ? [...attempts].filter((a) => a.submission_id).sort((a, b) => b.attempt_number - a.attempt_number)[0] : undefined;
   const label = (kind === 'python' || kind === 'blockly') && action.kind !== 'blocked' ? (kind === 'blockly' ? 'Open Blockly Lab' : 'Open Python Lab') : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
@@ -109,5 +112,6 @@ export function StudentAssignmentDetail() {
       {history.error && <Alert tone="danger" className="mt-4" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button>}>Your attempts could not be loaded.</Alert>}
       {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={openAttempt} />}
     </section>
+    {submittedPractical?.submission_id && <PhysicalDemonstration submissionId={submittedPractical.submission_id} token={token} />}
   </main>;
 }

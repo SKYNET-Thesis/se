@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { labSessionApi } from '../../lib/api';
-import { robotExecutionApi, type RobotExecution } from '../../lib/robotExecutionApi';
+import { robotExecutionApi, type RobotExecution, type StudentRobotExecution } from '../../lib/robotExecutionApi';
+import { describeExecution } from './PhysicalDemonstration';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
@@ -81,7 +82,7 @@ export function RobotExecutionPanel({ submissionId, classroomId, token }: { subm
 
 /** Student: status and result of executions of their own submissions (read only). Plain polling: Python Lab has no query provider of its own. */
 export function MyRobotExecutions({ token }: { token: string }) {
-  const [items, setItems] = useState<RobotExecution[]>([]);
+  const [items, setItems] = useState<StudentRobotExecution[]>([]);
   useEffect(() => {
     if (!token) return;
     let alive = true;
@@ -96,7 +97,7 @@ export function MyRobotExecutions({ token }: { token: string }) {
   return (
     <section aria-label="My robot executions" className="space-y-2">
       <h2 className="text-sm font-semibold text-ink">Robot execution of my submissions</h2>
-      <ul className="space-y-1 text-xs">{items.map((e) => <li key={e.id}>{e.id.slice(0, 8)} · {executionText(e)}</li>)}</ul>
+      <ul className="space-y-1 text-xs">{items.map((e) => <li key={e.id}>{e.id.slice(0, 8)} · {describeExecution(e).label}{e.physical ? ' · real robot' : ' · practice run (no real robot)'}</li>)}</ul>
     </section>
   );
 }

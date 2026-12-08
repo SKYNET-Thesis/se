@@ -45,6 +45,22 @@ const project = (r: ExecutionRow) => ({
   stopRequested: r.stop_requested_at !== null, engine: r.engine, physical: r.physical, resultCode: r.result_code, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
 });
 
+/** Result codes a Student may be told about, in words. Anything else (the Edge reports a free-form code) becomes a generic sentence: raw device codes never reach a Student. */
+const STUDENT_NOTE: Record<string, string> = {
+  NOT_STARTED_IN_TIME: "No operator started this demonstration before the approval expired.",
+  DEVICE_LOST: "The robot station stopped reporting, so the demonstration was closed.",
+  PLAN_REJECTED: "The robot station could not accept this program.",
+};
+const STUDENT_FAILED_NOTE = "The demonstration did not complete.";
+/**
+ * What a Student may see of an execution of their OWN submission: the state and its time, not which robot, device, classroom or plan hash was involved.
+ * `physical:false` is a run on the fake follower (a rehearsal): the page must never present it as a real robot demonstration.
+ */
+export const projectForStudent = (r: ExecutionRow) => ({
+  id: r.id, submissionId: r.submission_id, state: r.state, engine: r.engine, physical: r.physical, startBefore: r.start_before, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
+  note: r.result_code ? (STUDENT_NOTE[r.result_code] ?? (r.state === "FAILED" || r.state === "TIMED_OUT" || r.state === "STOPPED" ? STUDENT_FAILED_NOTE : null)) : null,
+});
+
 /** Stable form of a validated plan, hashed the same way by the Edge executor. */
 export const planSha256 = (plan: unknown) => createHash("sha256").update(canonical(plan), "utf8").digest("hex");
 function canonical(value: unknown): string {
@@ -162,17 +178,18 @@ export class RobotExecutionService {
   async forSubmission(user: AuthenticatedUser, submissionId: string) {
     await this.ready();
     const context = await this.submissionContext(submissionId);
-    if (context.student_user_id !== user.vistaUserId) await this.instructorOf(user, context.classroom_id);
+    const owner = context.student_user_id === user.vistaUserId;
+    if (!owner) await this.instructorOf(user, context.classroom_id);
     await this.expire();
     const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE submission_id=${submissionId}::uuid ORDER BY created_at DESC LIMIT 20`;
-    return rows.map(project);
+    return owner ? rows.map(projectForStudent) : rows.map(project);
   }
 
   async mine(user: AuthenticatedUser) {
     await this.ready();
     await this.expire();
     const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE student_user_id=${user.vistaUserId}::uuid ORDER BY created_at DESC LIMIT 50`;
-    return rows.map(project);
+    return rows.map(projectForStudent);
   }
 
   /** Stop is never gated on the Lab Session or on state transitions of anyone else. */
