@@ -729,6 +729,13 @@ export const catalogApi = {
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
   publishGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/publish`,token,'POST'),
   createCourseVersion: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/versions`,token,'POST'),
+  /** Read-only. Returns the "vista-course-package" file exactly as the server built it, with the file name the server chose (Content-Disposition). */
+  exportCourse: async (courseId:string,token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/${encodeURIComponent(courseId)}/export`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course.json", blob: await response.blob() };
+  },
   /** Idempotent, all-or-nothing retry that enrolls the members of every active classroom of a published course. */
   syncCourseEnrollments: (courseId:string,token:string) => apiRequest<ApiEnrollmentSync>(`/admin/courses/${courseId}/enrollments/sync`,token,'POST'),
   archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),

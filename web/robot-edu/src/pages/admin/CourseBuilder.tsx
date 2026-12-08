@@ -4,7 +4,7 @@ import { isAcademicLevel } from '../../components/academic/LevelBadge';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRightIcon, EyeIcon, LockIcon, MenuIcon, RocketIcon } from 'lucide-react';
+import { ChevronRightIcon, DownloadIcon, EyeIcon, LockIcon, MenuIcon, RocketIcon } from 'lucide-react';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -14,6 +14,7 @@ import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLib
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { ApiError, catalogApi, type ApiCourse } from '../../lib/api';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
+import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
 import { CanonicalCurriculumEditor, type CurriculumEditorActions } from './CanonicalCurriculumEditor';
 
 export type CourseBuilderTab = 'details' | 'curriculum' | 'media' | 'settings';
@@ -44,6 +45,7 @@ export function CourseBuilder() {
   const { courseId = 'new' } = useParams<{ courseId: string }>();
   const isNew = courseId === 'new';
   const canPublish = useCanPublishCourses();
+  const canExport = useCanExportCourses();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -184,6 +186,11 @@ export function CourseBuilder() {
       onAuthoringError(e);
       setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') });
     },
+  });
+  // Read-only download of the SAVED course; unsaved edits on this page are not part of the file, and the message says so.
+  const exportCourse = useCourseExport({
+    onSuccess: (fileName) => setBanner({ tone: 'ok', text: `Exported ${fileName}. The course was not changed.${dirty ? ' Unsaved edits are not included.' : ''}` }),
+    onError: (message) => setBanner({ tone: 'error', text: message }),
   });
   const archive = useMutation({
     mutationFn: () => catalogApi.archiveGlobalCourse(courseId, token),
@@ -329,6 +336,10 @@ export function CourseBuilder() {
         <Badge tone={STATUS_TONE[status] ?? 'neutral'} dot className="capitalize">{isNew ? 'New draft' : status === 'published' ? 'Published' : status === 'draft' ? 'Draft' : status}</Badge>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           <span role="status" aria-live="polite" className={`hidden text-xs sm:inline ${saveState.tone}`} data-testid="save-status">{saveState.text}</span>
+          <Button size="sm" variant="secondary" aria-label="Export course" icon={<DownloadIcon className="h-4 w-4" />} loading={exportCourse.isPending} disabled={isNew || !canExport || exportCourse.isPending}
+            title={isNew ? 'Create the draft first' : !canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'} onClick={() => { setBanner(null); exportCourse.mutate(courseId); }}>
+            <span className="hidden sm:inline">Export</span>
+          </Button>
           <Button size="sm" variant="secondary" aria-label="Preview" icon={<EyeIcon className="h-4 w-4" />} disabled={isNew} title={isNew ? 'Create the draft first' : 'View as Learner'} onClick={openPreview}>
             <span className="hidden sm:inline">Preview</span>
           </Button>

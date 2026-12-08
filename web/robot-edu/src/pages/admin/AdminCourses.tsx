@@ -5,6 +5,7 @@ import {
   ArchiveIcon,
   BookOpenIcon,
   CheckCircle2Icon,
+  DownloadIcon,
   FileEditIcon,
   FolderOpenIcon,
   PlusIcon,
@@ -20,6 +21,7 @@ import { catalogApi, type ApiCourse } from '../../lib/api';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
+import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   published: 'ok',
@@ -39,6 +41,12 @@ export function AdminCourses() {
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
   const canPublish = useCanPublishCourses();
+  const canExport = useCanExportCourses();
+  // Export is read-only: it downloads the saved course as a file and changes nothing.
+  const exportCourse = useCourseExport({
+    onSuccess: (fileName) => { setError(null); setNotice(`Exported ${fileName}. The course was not changed.`); },
+    onError: (message) => { setNotice(null); setError(message); },
+  });
   // Create / edit / curriculum all live in the full-page Course Builder; this page only lists and navigates.
   const openBuilder = (courseId: string | 'new', tab?: 'details' | 'curriculum') =>
     navigate(courseId === 'new' ? '/admin/courses/new' : `/admin/courses/${courseId}?tab=${tab ?? 'curriculum'}`);
@@ -369,6 +377,18 @@ export function AdminCourses() {
                             onClick={() => openBuilder(course.id, 'details')}
                           >
                             Edit details
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
+                            aria-label={`Export ${course.title}`}
+                            onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
+                            disabled={!canExport || exportCourse.isPending}
+                            title={!canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'}
+                            loading={exportCourse.isPending && exportCourse.variables === course.id}
+                          >
+                            Export
                           </Button>
                           <Button
                             size="sm"
