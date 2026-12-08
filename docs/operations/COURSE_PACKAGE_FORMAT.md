@@ -61,17 +61,29 @@ A quiz assignment lists `quiz[] { questionKey, versionKey, ordinal, points }`. Q
 
 Student submissions and attempts; grades and feedback; enrolments, classrooms and offerings; user accounts, memberships and credentials; access tokens, API keys, school secrets; robot resources, serial numbers, Edge devices, Station Binding; physical execution history and lab sessions; authorization records, tenant ids and database ids; media binaries (metadata only). Two layers enforce it: the SQL reads only course-content tables, and `findSensitiveData` rejects any key (password, secret, token, api key, serial, device id, robot id, user id, organization id, email…) or secret-looking value (JWT, AWS key, `sk-…`, private key) anywhere in the document. A hit blocks the export with `422`; the message names the path, never the value.
 
-## Rules for the importer (W8)
+## Importing a package (W8)
 
-1. Run `validateCoursePackage` first. Refuse unless it returns no problems.
-2. Check `format`. Accept the same **MAJOR** of `formatVersion`; a higher MINOR is readable (ignore unknown fields). Refuse a different MAJOR with a clear message.
-3. Create new database ids for everything and keep a `key → new id` map. Rewrite keys inside `content`, `contentRef`, `settings`, `quiz` and objective links through that map. Never expect or reuse an original id.
-4. Import into a **draft** course only. Do not publish, enrol, or touch classrooms.
-5. `resources.mediaAssets` carries no files. Bring the files separately or leave the references empty and tell the user.
-6. Treat `unresolvedReferences` as a to-do list for the user, not as errors, except `required: true` which cannot appear in a valid package.
-7. `contentSha256` supports duplicate detection (same content, same school) and integrity checking. Recompute it the same way: canonical JSON (sorted keys, no whitespace) of the package without `exportedAt` and `contentSha256`.
-8. One transaction; any failure leaves nothing behind.
+**Endpoints** (Supabase JWT, permission `learning.course.author`):
+
+| Call | Effect |
+|---|---|
+| `POST /admin/courses/import/preview` `{package, organizationId?}` | Read-only. Returns `valid`, `problems`, `warnings`, `summary` (counts), `duplicates`, `contentSha256`. Writes nothing. |
+| `POST /admin/courses/import` `{package, expectedSha256, organizationId?, title?, allowDuplicate?}` | Re-validates everything, then creates a **new draft course** in one transaction. Returns `{courseId, title, status:'draft', summary, warnings}`. |
+
+**Rules**
+
+1. Preview and import run the same `analyzeCoursePackage`: shape limits (1 MiB, depth 40, 60 000 nodes, per-level counts) → `validateCoursePackage` (format, version, checksum, duplicate keys, missing references, secrets) → the authoring validators (practical content, activity content, question content, academic enums, numeric ranges). A bad checksum is never repaired.
+2. The school comes from the caller (`organizationId` only picks among schools they may author for; a System Administrator imports a global course). The file's own organisation or user data is never read. Every database id is new; UUID-shaped values inside content are removed with a warning.
+3. The course is always `draft`, version 1, unlocked. No offering, classroom, enrolment, submission, user, robot or device row is created. Nothing is published or assigned.
+4. Written in the database's own order: course → modules (+ prerequisites) → objectives and competencies → sections → activities → assignments (practical templates, quizzes) → rubric criteria → questions → versions → version objectives → status steps (`in_review` → `published` → `archived`) → quiz pins. The triggers stay in force; a package the database would refuse fails and rolls back.
+5. Starter code and workspaces are stored as data and never executed. Edge and MuJoCo are not called.
+6. Media: `included:false` entries are listed as a warning and not imported; image references to them are removed, and an activity left with only such an image becomes a draft. Challenges (`challenge`) and `physical_lab` assignments are skipped with a warning. Prerequisite **courses** are not recreated.
+7. Duplicates: a course of the same school with the same title whose export has the same `contentSha256` is reported (`DUPLICATE_CONTENT`); import then needs `allowDuplicate:true` (an explicit user confirmation). Concurrent imports of one package are serialised by a transaction advisory lock, so a double submit or retry creates one course. Limit: no schema was added, so a copy that was renamed or edited is not recognised as a duplicate.
+8. Errors: 403 (no permission / school not allowed), 400 `ORGANIZATION_REQUIRED`, 422 `COURSE_IMPORT_INVALID` (with `problems`), 409 `PACKAGE_CHANGED`, 409 `DUPLICATE_CONTENT`, 422 `COURSE_IMPORT_FAILED` (database refusal; only the database message, never package content).
 
 ## Verification status
 
-Backend and web unit tests cover the builder, validator, service (fake database), controller and UI. A run against a real PostgreSQL with the actual SQL is **NOT VERIFIED** in W7 (no isolated database was allowed). The SQL follows the column names used by `copy_course_curriculum`; run the export once against a disposable bootstrapped database before W8 depends on it.
+- Backend unit and fake-database specs, web specs and Chrome visual QA: see the PR-W8 report.
+- Real PostgreSQL 17 (disposable, loopback, `vista_test_*`): `course-export.db.spec.ts`, `course-import.db.spec.ts` and the real-guard HTTP specs (`*.http.db.spec.ts`) pass. Export → import → export of the W4 "SO-101 Demo" course is **identical** (same normalised content and the same `contentSha256`). The fixture course round-trips with exactly four expected differences (media list, two media references, one activity downgraded to draft).
+- Rollback was tested with injected failures at three write steps and with a real trigger refusal; no row is left behind.
+- NOT VERIFIED: Production, a physical robot, Edge/MuJoCo (not part of import).

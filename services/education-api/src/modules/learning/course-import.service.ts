@@ -1,0 +1,179 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { PrismaService } from '../../common/database/prisma.service';
+import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
+import { analyzeCoursePackage, type ImportAnalysis, type ImportPlan, type ImportWarning } from './course-import';
+import { buildCoursePackage } from './course-package';
+import { CourseExportService } from './course-export.service';
+import { validContentRef } from './curriculum.service';
+import { LearningScopeService } from './learning-scope.service';
+
+export interface ImportDuplicate { courseId: string; title: string; status: string; sameContent: boolean }
+export interface ImportPreview { valid: boolean; problems: string[]; warnings: ImportWarning[]; summary: ImportAnalysis['summary']; duplicates: ImportDuplicate[]; contentSha256: string | null }
+export interface ImportResult { courseId: string; title: string; status: 'draft'; summary: NonNullable<ImportAnalysis['summary']>; warnings: ImportWarning[] }
+
+/**
+ * Course Import (PR-W8): rebuilds a "vista-course-package" as a NEW DRAFT course, in ONE database transaction.
+ *
+ * Ownership and tenant come from the caller, never from the file: the target school is one the caller may author for (learning.course.author), or global for a System Administrator.
+ * Every id is created by the database; the package only supplies local keys, mapped to the new ids here. Preview and import both run `analyzeCoursePackage` on the bytes they receive,
+ * so nothing the browser checked is trusted. The authoring services open transactions of their own (nested transactions do not exist on a transaction client), so the rows are written
+ * directly here, in the order the database's own triggers require, and the triggers stay in force: a package the database would refuse fails and rolls everything back.
+ * Duplicates: no schema is added, so "already imported" means a course of the same school and same title whose export has the same contentSha256, found under a per-package advisory lock.
+ */
+@Injectable()
+export class CourseImportService {
+  private readonly logger = new Logger(CourseImportService.name);
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly exporter: CourseExportService) {}
+
+  /** The school the course will belong to. Only schools the caller may author for are possible; the file's own organisation is never read. */
+  resolveTarget(user: AuthenticatedUser, requested?: string): string | null {
+    const allowed = this.scope.authoringOrganizationIds(user);
+    const denied = () => new ForbiddenException('You do not have permission to import courses here.');
+    if (requested !== undefined) { if (!allowed.includes(requested)) throw denied(); return requested; }
+    if (allowed.length === 1) return allowed[0]!;
+    if (allowed.length > 1) throw new BadRequestException({ code: 'ORGANIZATION_REQUIRED', message: 'organizationId is required because you can author for more than one school.' });
+    if (this.scope.isSystemAdministrator(user) && user.status === 'active') return null;
+    throw denied();
+  }
+
+  async preview(user: AuthenticatedUser, input: { package: unknown; organizationId?: string }): Promise<ImportPreview> {
+    const target = this.resolveTarget(user, input.organizationId);
+    const analysis = analyzeCoursePackage(input.package);
+    if (!analysis.ok || !analysis.plan) return { valid: false, problems: analysis.problems.slice(0, 50), warnings: analysis.warnings, summary: null, duplicates: [], contentSha256: null };
+    const lookups = await this.lookups(this.prisma, analysis.plan);
+    const duplicates = await this.duplicates(this.prisma, target, analysis.plan);
+    const warnings = [...analysis.warnings, ...lookups.warnings];
+    if (duplicates.some((d) => d.sameContent)) warnings.push({ code: 'DUPLICATE_CONTENT', path: 'course', message: 'A course with the same title and identical content already exists. Importing again creates another copy.' });
+    else if (duplicates.length) warnings.push({ code: 'SAME_TITLE', path: 'course.title', message: 'A course with this title already exists. The import creates a separate new draft.' });
+    return { valid: true, problems: [], warnings, summary: { ...analysis.summary!, warnings: warnings.length }, duplicates, contentSha256: analysis.plan.sha256 };
+  }
+
+  async importCourse(user: AuthenticatedUser, input: { package: unknown; organizationId?: string; expectedSha256: string; title?: string; allowDuplicate?: boolean }): Promise<ImportResult> {
+    const target = this.resolveTarget(user, input.organizationId);
+    const analysis = analyzeCoursePackage(input.package);
+    if (!analysis.ok || !analysis.plan) throw new UnprocessableEntityException({ code: 'COURSE_IMPORT_INVALID', message: 'The package cannot be imported.', problems: analysis.problems.slice(0, 50) });
+    const plan: ImportPlan = { ...analysis.plan, course: { ...analysis.plan.course, title: input.title?.trim() || analysis.plan.course.title } };
+    if (!plan.course.title || plan.course.title.length > 200) throw new BadRequestException('Course title must be 1–200 characters.');
+    if (input.expectedSha256 !== plan.sha256) throw new ConflictException({ code: 'PACKAGE_CHANGED', message: 'The package is not the one that was previewed. Preview it again.' });
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // One import of one package into one school at a time: a double click or a retry waits here and then sees the first course.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`course-import:${target ?? 'global'}:${plan.sha256}`}, 0))`;
+        if (!input.allowDuplicate) {
+          const same = (await this.duplicates(tx as unknown as PrismaService, target, plan)).filter((d) => d.sameContent);
+          if (same.length) throw new ConflictException({ code: 'DUPLICATE_CONTENT', message: 'This package was already imported as a course of this school. Confirm to import another copy.', existing: same });
+        }
+        const lookups = await this.lookups(tx as unknown as PrismaService, plan);
+        const courseId = await this.write(tx, user, target, plan, lookups);
+        const summary = { ...analysis.summary!, title: plan.course.title };
+        const warnings = [...analysis.warnings, ...lookups.warnings];
+        return { courseId, title: plan.course.title, status: 'draft' as const, summary: { ...summary, warnings: warnings.length }, warnings };
+      }, { maxWait: 10_000, timeout: 120_000 });
+    } catch (error) {
+      if ((error as { getStatus?: () => number }).getStatus) throw error; // already a deliberate HTTP error
+      const raw = String((error as Error)?.message ?? error);
+      const reason = /message: "([^"]{1,200})"/.exec(raw)?.[1] ?? 'The database refused part of the package.';
+      this.logger.warn(`course import rolled back: ${(error as { code?: string }).code ?? (error as Error).name}`); // never the package, never answer keys
+      throw new UnprocessableEntityException({ code: 'COURSE_IMPORT_FAILED', message: 'The package could not be rebuilt, so nothing was imported.', reason });
+    }
+  }
+
+  private async lookups(db: PrismaService, plan: ImportPlan) {
+    const warnings: ImportWarning[] = [];
+    let levelId: string | null = null;
+    if (plan.course.levelCode) {
+      const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.learning_levels WHERE code=${plan.course.levelCode}`;
+      levelId = rows[0]?.id ?? null;
+      if (!levelId) warnings.push({ code: 'LEVEL_UNKNOWN', path: 'course.level', message: `The level "${plan.course.levelCode}" does not exist here; the course has no level.` });
+    }
+    const codes = [...new Set(plan.modules.flatMap((m) => m.objectives.flatMap((o) => o.competencies.map((c) => c.code))))];
+    const found = codes.length ? await db.$queryRaw<Array<{ id: string; code: string }>>`SELECT id,code FROM public.learning_competencies WHERE code = ANY(${codes}::text[])` : [];
+    const competencyIds = new Map(found.map((c) => [c.code, c.id]));
+    for (const code of codes) if (!competencyIds.has(code)) warnings.push({ code: 'COMPETENCY_UNKNOWN', path: 'competencies', message: `The competency "${code}" does not exist here; it was not linked. Competencies are shared and are never created by an import.` });
+    return { levelId, competencyIds, warnings };
+  }
+
+  /** Courses of the target school with the same title; `sameContent` when their own export has the package's checksum. Scoped to the school, so nothing of another tenant is ever read. */
+  private async duplicates(db: PrismaService, target: string | null, plan: ImportPlan): Promise<ImportDuplicate[]> {
+    const rows = await db.$queryRaw<Array<{ id: string; title: string; status: string }>>`
+      SELECT id,title,status FROM public.learning_courses WHERE organization_id IS NOT DISTINCT FROM ${target}::uuid AND lower(btrim(title))=lower(btrim(${plan.course.title})) ORDER BY created_at DESC LIMIT 10`;
+    const out: ImportDuplicate[] = [];
+    for (const row of rows) {
+      const exported = buildCoursePackage(await this.exporter.readRows(db, row.id));
+      out.push({ courseId: row.id, title: row.title, status: row.status, sameContent: exported.contentSha256 === plan.sha256 });
+    }
+    return out;
+  }
+
+  private async write(tx: Prisma.TransactionClient, user: AuthenticatedUser, target: string | null, plan: ImportPlan, lookups: Awaited<ReturnType<CourseImportService['lookups']>>): Promise<string> {
+    const json = (v: unknown) => v as Prisma.InputJsonValue;
+    const course = await tx.learning_courses.create({ data: {
+      title: plan.course.title, description: plan.course.description, status: 'draft', created_by: user.vistaUserId, tags: plan.course.tags,
+      ...(target ? { organization_id: target } : {}), ...(lookups.levelId ? { level_id: lookups.levelId } : {}),
+    } });
+    const lessonId = new Map<string, string>(); const objectiveId = new Map<string, string>(); const assignmentId = new Map<string, string>(); const questionId = new Map<string, string>(); const versionId = new Map<string, string>();
+
+    for (const m of plan.modules) {
+      const lesson = await tx.learning_lessons.create({ data: { course_id: course.id, title: m.title, ordinal: m.ordinal, content: json(m.content) } });
+      lessonId.set(m.key, lesson.id);
+      for (const o of m.objectives) {
+        const row = await tx.learning_objectives.create({ data: { lesson_id: lesson.id, code: o.code, description: o.description, ordinal: o.ordinal } });
+        objectiveId.set(o.key, row.id);
+        for (const c of o.competencies) { const cid = lookups.competencyIds.get(c.code); if (cid) await tx.learning_objective_competencies.create({ data: { objective_id: row.id, competency_id: cid, weight: c.weight } }); }
+      }
+      for (const a of m.assignments) {
+        const row = await tx.learning_assignments.create({ data: {
+          lesson_id: lesson.id, title: a.title, instructions: a.instructions, allowed_blocks: json(a.allowedBlocks), constraints: json(a.constraints), classroom_authored: false,
+          difficulty: a.difficulty, assignment_type: a.assignmentType, pass_score: a.passScore, grading_method: a.gradingMethod, learning_objectives: json(a.objectives),
+        } as never });
+        assignmentId.set(a.key, row.id);
+        for (const r of a.rubric) {
+          const c = await tx.learning_rubric_criteria.create({ data: { assignment_id: row.id, title: r.title, description: r.description, max_points: r.maxPoints, ordinal: r.ordinal } });
+          // `descriptors` exists in the database but not in the generated client
+          if (r.descriptors) await tx.$executeRaw`UPDATE public.learning_rubric_criteria SET descriptors=${JSON.stringify(r.descriptors)}::jsonb WHERE id=${c.id}::uuid`;
+        }
+      }
+    }
+
+    // Question Bank, in the order the database enforces: draft → objectives → in_review → published; pins need published versions; archiving comes last.
+    const toArchive: string[] = [];
+    for (const q of plan.questions) {
+      const row = await tx.learning_questions.create({ data: { organization_id: target as never, code: q.code, course_id: course.id, lesson_id: lessonId.get(q.moduleKey)!, domain: q.domain, created_by: user.vistaUserId } });
+      questionId.set(q.key, row.id);
+      for (const v of q.versions) {
+        const version = await tx.learning_question_versions.create({ data: {
+          question_id: row.id, version_number: v.versionNumber, type: v.type, difficulty: v.difficulty, cognitive_level: v.cognitiveLevel, stem: v.stem, options: json(v.options), answer_key: v.answerKey,
+          explanation: v.explanation, source_reference: v.sourceReference, authored_by: user.vistaUserId,
+        } });
+        versionId.set(v.key, version.id);
+        if (v.objectiveKeys.length) await tx.learning_question_version_objectives.createMany({ data: v.objectiveKeys.map((k) => ({ question_version_id: version.id, objective_id: objectiveId.get(k)! })) });
+        if (v.status !== 'draft') await tx.learning_question_versions.update({ where: { id: version.id }, data: { status: 'in_review', updated_at: new Date() } });
+        if (v.status === 'published' || v.status === 'archived') {
+          await tx.learning_question_versions.update({ where: { id: version.id }, data: { status: 'published', reviewed_by: user.vistaUserId, published_by: user.vistaUserId, updated_at: new Date() } });
+          if (v.status === 'archived') toArchive.push(version.id);
+        }
+      }
+    }
+    for (const m of plan.modules) for (const a of m.assignments) for (const pin of a.quiz) {
+      await tx.learning_assignment_question_versions.create({ data: { assignment_id: assignmentId.get(a.key)!, question_id: questionId.get(pin.questionKey)!, question_version_id: versionId.get(pin.versionKey)!, ordinal: pin.ordinal, points: pin.points } });
+    }
+    for (const id of toArchive) await tx.learning_question_versions.update({ where: { id }, data: { status: 'archived', updated_at: new Date() } });
+
+    for (const m of plan.modules) {
+      for (const s of m.sections) {
+        const section = await tx.learning_sections.create({ data: { lesson_id: lessonId.get(m.key)!, title: s.title, ordinal: s.ordinal, status: s.status } });
+        for (const a of s.activities) {
+          const ref = a.contentRef.kind === 'assignment' && 'key' in a.contentRef ? validContentRef({ kind: 'assignment', id: assignmentId.get(a.contentRef.key) }) : a.contentRef;
+          const row = await tx.learning_activities.create({ data: { section_id: section.id, title: a.title, type: a.type, ordinal: a.ordinal, required: a.required, status: a.status, content_ref: json(ref), content: json(a.content ?? {}) } });
+          for (const k of a.objectiveKeys) await tx.learning_activity_objectives.create({ data: { activity_id: row.id, objective_id: objectiveId.get(k)! } });
+        }
+      }
+    }
+    for (const m of plan.modules) for (const p of m.prerequisites) {
+      await tx.learning_lesson_prerequisites.create({ data: { lesson_id: lessonId.get(m.key)!, prerequisite_lesson_id: lessonId.get(p.moduleKey)!, required: p.required, minimum_score: p.minimumScore } });
+    }
+    return course.id;
+  }
+}

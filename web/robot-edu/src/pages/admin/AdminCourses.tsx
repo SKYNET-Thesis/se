@@ -10,6 +10,7 @@ import {
   FolderOpenIcon,
   PlusIcon,
   SearchIcon,
+  UploadIcon,
   XIcon,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -22,6 +23,9 @@ import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLib
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
 import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
+import { ImportCourseDialog } from '../../components/authoring/ImportCourseDialog';
+import { importTargets } from '../../lib/courseImport';
+import { useOptionalRole } from '../../contexts/RoleContext';
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   published: 'ok',
@@ -42,6 +46,10 @@ export function AdminCourses() {
   const navigate = useNavigate();
   const canPublish = useCanPublishCourses();
   const canExport = useCanExportCourses();
+  const roleCtx = useOptionalRole();
+  const targets = roleCtx ? importTargets(roleCtx.role, roleCtx.memberships) : { global: true, schools: [] as string[] };
+  const canImport = targets.global || targets.schools.length > 0;
+  const [importOpen, setImportOpen] = useState(false);
   // Export is read-only: it downloads the saved course as a file and changes nothing.
   const exportCourse = useCourseExport({
     onSuccess: (fileName) => { setError(null); setNotice(`Exported ${fileName}. The course was not changed.`); },
@@ -127,13 +135,16 @@ export function AdminCourses() {
         title="Course Management"
         description="Manage courses and curriculum across the VISTA platform."
         actions={
-          <Button
-            variant="primary"
-            icon={<PlusIcon className="h-4 w-4" />}
-            onClick={() => openBuilder('new')}
-          >
-            Create Course
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canImport && <Button variant="secondary" icon={<UploadIcon className="h-4 w-4" />} onClick={() => { setError(null); setNotice(null); setImportOpen(true); }}>Import Course</Button>}
+            <Button
+              variant="primary"
+              icon={<PlusIcon className="h-4 w-4" />}
+              onClick={() => openBuilder('new')}
+            >
+              Create Course
+            </Button>
+          </div>
         }
       />
 
@@ -428,6 +439,19 @@ export function AdminCourses() {
           token={token}
         />
       )}
+
+      <ImportCourseDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        token={token}
+        schools={targets.schools}
+        isGlobal={targets.global}
+        onImported={(result) => {
+          setImportOpen(false);
+          void qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+          navigate(`/admin/courses/${result.courseId}?tab=curriculum`);
+        }}
+      />
     </main>
   );
 }

@@ -724,6 +724,10 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
+export interface ApiCourseImportWarning { code:string; path:string; message:string }
+export interface ApiCourseImportSummary { title:string; description:string|null; modules:number; sections:number; activities:number; assignments:number; quizzes:number; questions:number; questionVersions:number; blocklyPracticals:number; pythonPracticals:number; rubricCriteria:number; resources:number; unresolvedReferences:number; warnings:number; skippedAssignments?:number; level?:string|null; tags?:string[] }
+export interface ApiCourseImportPreview { valid:boolean; problems:string[]; warnings:ApiCourseImportWarning[]; summary:ApiCourseImportSummary|null; duplicates:Array<{courseId:string;title:string;status:string;sameContent:boolean}>; contentSha256:string|null }
+export interface ApiCourseImportResult { courseId:string; title:string; status:'draft'; summary:ApiCourseImportSummary; warnings:ApiCourseImportWarning[] }
 export const catalogApi = {
   createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
@@ -736,6 +740,10 @@ export const catalogApi = {
     const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
     return { fileName: named ?? "vista-course.json", blob: await response.blob() };
   },
+  /** Read-only verdict on a "vista-course-package": validation, counts, warnings and duplicate hints. Nothing is written. */
+  previewCourseImport: (token:string, body:{package:unknown;organizationId?:string}) => apiRequest<ApiCourseImportPreview>('/admin/courses/import/preview',token,'POST',body),
+  /** Creates a NEW DRAFT course from the package in one transaction; the server re-validates everything. */
+  importCourse: (token:string, body:{package:unknown;expectedSha256:string;organizationId?:string;title?:string;allowDuplicate?:boolean}) => apiRequest<ApiCourseImportResult>('/admin/courses/import',token,'POST',body),
   /** Idempotent, all-or-nothing retry that enrolls the members of every active classroom of a published course. */
   syncCourseEnrollments: (courseId:string,token:string) => apiRequest<ApiEnrollmentSync>(`/admin/courses/${courseId}/enrollments/sync`,token,'POST'),
   archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),

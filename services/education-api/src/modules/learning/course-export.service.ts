@@ -25,7 +25,8 @@ export class CourseExportService {
     return { fileName: exportFileName(rows.course.title, new Date(pkg.exportedAt)), package: pkg };
   }
 
-  private async readRows(tx: PrismaService, courseId: string): Promise<ExportRows> {
+  /** Reads the content rows of one course (no authorization: callers decide who may see it). */
+  async readRows(tx: PrismaService, courseId: string): Promise<ExportRows> {
     const q = <T>(strings: TemplateStringsArray, ...values: unknown[]) => tx.$queryRaw<T[]>(strings, ...values);
     const course = await q<{ title: string; description: string | null; tags: string[] | null; level_code: string | null; level_title: string | null; prerequisite_count: number }>`
       SELECT c.title,c.description,c.tags,lv.code AS level_code,lv.title AS level_title,COALESCE(array_length(c.prerequisite_course_ids,1),0)::int AS prerequisite_count
