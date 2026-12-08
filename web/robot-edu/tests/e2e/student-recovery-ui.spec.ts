@@ -42,7 +42,7 @@ test('forgotten password: School Admin issues a one-time code, the student reset
   const add = page.getByRole('dialog', { name: 'Add student' });
   await add.getByLabel('First name').fill('Recover'); await add.getByLabel('Last name').fill(`Student${run}`); await add.getByLabel('Student code').fill(studentCode); await add.getByLabel('Grade').fill('8');
   await add.getByRole('button', { name: 'Create student' }).click();
-  await expect(add.getByText('Temporary password')).toBeVisible();
+  await expect(add.getByText('Temporary password', { exact: true })).toBeVisible();
   const [schoolCode, shown, temporary] = await add.locator('p.font-mono').allTextContents();
   expect(shown).toBe(studentCode); remember(`rc-temp:${studentCode}`, temporary);
   await add.getByRole('button', { name: 'Done' }).click();

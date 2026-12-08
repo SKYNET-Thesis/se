@@ -52,7 +52,8 @@ test('School Admin imports students in the UI and receives one-time temporary cr
     schoolCode = line[0]; temp[code] = line[2]; remember(`ui-temp:${code}`, line[2]);
   }
   expect(schoolCode).toBeTruthy();
-  await expect(review.getByRole('button', { name: 'Copy all credentials' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Export Account List' })).toBeVisible();     // ACC1: the bulk hand-off is the Account List export (the old bulk-copy button was retired)
+  await expect(review.getByRole('button', { name: /Copy Temporary Password/ }).first()).toBeVisible();
   expect(await page.locator('body').innerText()).not.toMatch(ALIAS);
   // credentials are held only while the result is open
   await review.getByRole('button', { name: 'Done' }).click();
