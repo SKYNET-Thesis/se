@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { planSha256, RobotExecutionService } from './robot-execution.service';
-import { attachSimulationJob } from './robot-execution-seed';
+import { createSubmissionWithSimulation } from './robot-execution-seed';
 
 /** Real PostgreSQL: needs migration AA (python_robot_executions) on the disposable database; skipped without it. */
 describeDb('real PostgreSQL WF-03 robot execution', () => {
@@ -39,8 +39,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     const assignment = await db.learning_assignments.create({ data: { lesson_id: x.lesson.id, title: 'Py', constraints: { language: 'python' } } });
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
-    const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } } });
-    await attachSimulationJob(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, submissionId: submission.id });
+    const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } });
     const device = async (organizationId: string) => {
       const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${teacher.id}::uuid) RETURNING id`;
       return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId: null };
@@ -67,7 +66,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await expect(service.claim(otherDevice, approved.id)).rejects.toBeDefined();
     const [waiting] = await service.pending(mine);
     expect(waiting!.planSha256).toBe(planSha256(waiting!.plan));
-    expect(waiting!.context).toMatchObject({ assignmentTitle: 'Py', classroomName: expect.any(String), courseTitle: expect.any(String), studentName: expect.any(String), robot: { name: 'R' }, approvedBy: 'T', simulation: null });
+    expect(waiting!.context).toMatchObject({ assignmentTitle: 'Py', classroomName: expect.any(String), courseTitle: expect.any(String), studentName: expect.any(String), robot: { name: 'R' }, approvedBy: 'T', simulation: { state: 'COMPLETED', ok: true, engine: 'mujoco' } });   // the Desktop sees the MuJoCo run the submission was frozen with
     await service.claim(mine, approved.id);
     await expect(service.claim(mine, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });                  // same device, lost response
     const second = await w.device(w.x.org.id);
