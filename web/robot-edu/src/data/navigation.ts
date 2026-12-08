@@ -50,7 +50,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
     { to: '/python-lab', label: 'Python Lab', icon: PuzzleIcon },
     { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
-    { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
+    { to: '/lab', label: 'Robotics Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]
 
   }],
