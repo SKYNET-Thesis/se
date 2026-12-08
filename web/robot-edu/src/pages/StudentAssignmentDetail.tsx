@@ -6,6 +6,8 @@ import { AttemptHistory } from '../components/submission/AttemptHistory';
 import { assignmentKind, kindLabel, nextAction, windowLabel, windowState } from '../components/submission/submissionState';
 import { Badge } from '../components/ui/Badge';
 import { LevelBadge } from '../components/academic/LevelBadge';
+import { Alert } from '../components/ui/Alert';
+import { LoadingState } from '../components/ui/LoadingState';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
@@ -40,7 +42,7 @@ export function StudentAssignmentDetail() {
     onSettled: () => { actionLock.current = false; },
   });
 
-  if (assignment.isLoading || history.isLoading) return <main className="mx-auto max-w-4xl px-5 py-10 text-sm text-ink-muted">Loading assignment…</main>;
+  if (assignment.isLoading || history.isLoading) return <main className="mx-auto max-w-4xl px-5 py-10"><LoadingState label="Loading assignment…" className="justify-start" compact /></main>;
   if (assignment.error || !assignment.data) return <main className="mx-auto max-w-4xl px-5 py-10"><EmptyState title="Assignment unavailable" description={assignment.error instanceof Error ? assignment.error.message : 'This assignment is unavailable.'} /></main>;
 
   const item = assignment.data;
@@ -65,13 +67,13 @@ export function StudentAssignmentDetail() {
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
     <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>
-    <p className="mt-8 text-xs font-semibold uppercase tracking-wide text-accent-ink">{kindLabel[kind]}</p>
-    <h1 className="mt-2 text-3xl font-semibold text-ink">{item.title}</h1>
+    <p className="mt-6 text-2xs font-semibold uppercase tracking-wide text-accent-ink">{kindLabel[kind]}</p>
+    <h1 className="mt-1.5 text-page-title text-ink">{item.title}</h1>
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
-    <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
-    {locked && <p role="note" className="mt-4 max-w-2xl rounded-md bg-warn-soft p-3 text-sm text-ink">{locked}</p>}
+    <p className="mt-4 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
+    {locked && <Alert tone="warn" className="mt-4 max-w-prose">{locked}</Alert>}
     {!locked && isRobotDemoOnly(item.constraints, item.assignment_type) && <p role="status" className="mt-4 rounded-lg border border-line bg-sunken p-4 text-sm text-ink-muted" data-testid="robot-demo-note">{STUDENT_ROBOT_DEMO_NOTE}</p>}
-    {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
+    {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-prose rounded-lg border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
         {item.grading_method && <span className="text-ink-muted">Grading: {item.grading_method === 'automatic' ? 'automatic' : item.grading_method === 'manual' ? 'by your instructor' : 'automatic + instructor'}</span>}
@@ -79,16 +81,16 @@ export function StudentAssignmentDetail() {
       {(item.learning_objectives?.length ?? 0) > 0 && <div className="mt-3"><p className="font-medium text-ink">Learning objectives</p><ul className="mt-1 list-disc pl-5 text-ink-muted">{item.learning_objectives!.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>}
     </section>}
     {/* min-w-0 + break-words: a long module title without spaces (e.g. VISTA_ACCEPTANCE_..._M1) must wrap inside its own cell, never run into the next column. */}
-    <dl data-testid="assignment-facts" className="mt-8 grid gap-4 border-y border-line py-5 sm:grid-cols-2 lg:grid-cols-4">
-      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Module</dt><dd data-testid="fact-module" className="mt-1 min-w-0 break-words font-medium text-ink">{item.lesson_title ?? 'Module'}</dd></div>
-      {item.challenge_title && <div className="min-w-0"><dt className="text-xs text-ink-subtle">Challenge</dt><dd data-testid="fact-challenge" className="mt-1 min-w-0 break-words font-medium text-ink">{item.challenge_title}</dd></div>}
-      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Available</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.available_from) ?? 'Now'}{item.close_at ? ` – ${fmt(item.close_at)}` : ''}</dd></div>
-      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Due</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.due_at) ?? 'No due date'}</dd></div>
-      <div className="min-w-0"><dt className="text-xs text-ink-subtle">Attempts</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{history.data ? `${attempts.length}${typeof max === 'number' ? ` of ${max}` : ''} used` : 'Unavailable'}</dd></div>
+    <dl data-testid="assignment-facts" className="mt-6 grid gap-4 border-y border-line py-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="min-w-0"><dt className="text-helper text-ink-subtle">Module</dt><dd data-testid="fact-module" className="mt-1 min-w-0 break-words font-medium text-ink">{item.lesson_title ?? 'Module'}</dd></div>
+      {item.challenge_title && <div className="min-w-0"><dt className="text-helper text-ink-subtle">Challenge</dt><dd data-testid="fact-challenge" className="mt-1 min-w-0 break-words font-medium text-ink">{item.challenge_title}</dd></div>}
+      <div className="min-w-0"><dt className="text-helper text-ink-subtle">Available</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.available_from) ?? 'Now'}{item.close_at ? ` – ${fmt(item.close_at)}` : ''}</dd></div>
+      <div className="min-w-0"><dt className="text-helper text-ink-subtle">Due</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{fmt(item.due_at) ?? 'No due date'}</dd></div>
+      <div className="min-w-0"><dt className="text-helper text-ink-subtle">Attempts</dt><dd className="mt-1 min-w-0 break-words font-medium text-ink">{history.data ? `${attempts.length}${typeof max === 'number' ? ` of ${max}` : ''} used` : 'Unavailable'}</dd></div>
     </dl>
     {(item.rubric?.length ?? 0) > 0 && (
       <section className="mt-8" aria-label="Grading rubric">
-        <h2 className="text-lg font-semibold text-ink">How this is graded</h2>
+        <h2 className="text-section-title text-ink">How this is graded</h2>
         <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
           {(item.rubric ?? []).map((criterion) => (
             <li key={criterion.id ?? criterion.title} className="px-4 py-3 text-sm"><div className="flex items-start justify-between gap-4"><div><p className="font-medium text-ink">{criterion.title}</p>{criterion.description && <p className="mt-0.5 text-ink-muted">{criterion.description}</p>}</div><span className="shrink-0 text-ink-muted">{criterion.maxPoints} points</span></div>
@@ -99,12 +101,12 @@ export function StudentAssignmentDetail() {
       </section>
     )}
     <section className="mt-8">
-      <div className="flex items-end justify-between gap-4">
-        <div><h2 className="text-lg font-semibold text-ink">Your attempts</h2><p className="mt-1 text-sm text-ink-muted">{kind === 'programming' ? 'Opens your Blockly workspace with your saved program.' : kind === 'python' ? 'Opens the Python Lab: write the program, run it in simulation, then submit a passed run.' : kind === 'quiz' ? 'Answers are saved as a draft while you work and graded when you submit.' : 'Each attempt keeps its own work, files and result.'}</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0 max-w-prose"><h2 className="text-section-title text-ink">Your attempts</h2><p className="mt-1 text-sm text-ink-muted">{kind === 'programming' ? 'Opens your Blockly workspace with your saved program.' : kind === 'python' ? 'Opens the Python Lab: write the program, run it in simulation, then submit a passed run.' : kind === 'quiz' ? 'Answers are saved as a draft while you work and graded when you submit.' : 'Each attempt keeps its own work, files and result.'}</p></div>
         {history.data && <Button loading={start.isPending} disabled={action.kind === 'blocked'} onClick={proceed}>{label}</Button>}
       </div>
-      {start.error && <p role="alert" className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger">{start.error instanceof Error ? start.error.message : 'Unable to start attempt.'}</p>}
-      {history.error && <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-danger-soft p-3 text-sm text-danger"><p>Your attempts could not be loaded.</p><Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button></div>}
+      {start.error && <Alert tone="danger" className="mt-4">{start.error instanceof Error ? start.error.message : 'Unable to start attempt.'}</Alert>}
+      {history.error && <Alert tone="danger" className="mt-4" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button>}>Your attempts could not be loaded.</Alert>}
       {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={openAttempt} />}
     </section>
   </main>;
