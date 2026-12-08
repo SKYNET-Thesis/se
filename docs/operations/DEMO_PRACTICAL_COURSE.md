@@ -13,8 +13,8 @@ Course "Introduction to Robotics Programming — SO-101 Demo": 4 modules (Robot 
 - Idempotent: the course is found by title + creator; a re-run changes nothing. Delivery is idempotent per (classroom, title).
 - With a classroom id it adds the four practicals as DRAFT classroom assignments (3 attempts, pass score 60, manual grading). The instructor publishes them.
   The course must still be offered to that classroom for students to see them.
-- Python practicals are also stored as course templates of their module, so the Assignment Editor's course-practical option finds them.
-  The platform has no Blockly template mechanism: Blockly practicals exist only as delivered classroom assignments.
+- All four practicals (Blockly and Python) are also stored as course templates of their module (PR-W4B), so the Assignment Editor lists them and copies
+  instructions, objectives, hints, rubric, starter and simulation criteria when the instructor picks one.
 - Rubric points are proposals (titles say so); the course owner confirms them before real grading.
 
 ## Scope notes

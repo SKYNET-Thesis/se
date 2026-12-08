@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2Icon, ChevronLeftIcon, CircleAlertIcon, InfoIcon, LockIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { PracticalTemplatePicker } from '../../components/assignments/PracticalTemplatePicker';
 import { CriteriaEditor, PracticalTypePicker, ProgrammingContent } from '../../components/assignments/PracticalAuthoring';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -15,7 +16,7 @@ import { AssignmentConfigPanel } from '../../components/assignments/AssignmentCo
 import { assignmentApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { statusPresentation } from '../../queries/teacherAssignmentsModel';
 import { evaluationIssue } from '../../queries/assignmentEvaluation';
-import { draftFromConstraints, emptyPracticalDraft, isLabKind, kindFromConstraints, practicalBody, validatePractical, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
+import { draftFromConstraints, draftFromTemplate, emptyPracticalDraft, isLabKind, kindFromConstraints, practicalBody, templatesOf, validatePractical, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
 import { createDraftBody, createUpdateBody, draftForDeliveryOption, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
 
 export interface AssignmentFormValues { classroomId: string; lessonId: string; challengeId: string; title: string; instructions: string }
@@ -64,7 +65,11 @@ export function TeacherAssignmentEditor() {
   const [workspaceKey, setWorkspaceKey] = useState(0);
   const pythonLab = kind === 'python';
   const initialContent = useRef('');
-  const [useTemplate, setUseTemplate] = useState(false);
+  // The course practical template chosen for a NEW assignment ('' = none). `pendingTemplate` waits for confirmation when applying it would replace content the instructor typed.
+  const [templateChoice, setTemplateChoice] = useState('');
+  const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
+  // What the form was last filled with automatically, so only untouched fields are ever replaced by a template.
+  const prefill = useRef({ title: '', instructions: '', content: JSON.stringify(emptyPracticalDraft()) });
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [touched, setTouched] = useState(false);
@@ -115,9 +120,10 @@ export function TeacherAssignmentEditor() {
 
   const option = deliveryOptions.data?.find((item) => item.lesson_id === lessonId);
   const challenge = option?.challenges.find((item) => item.id === challengeId);
-  // The module's course practical, chosen by ID: the instructor may rename the assignment and still get its hints and rubric.
-  const practical = !existingMode && !challengeId ? option?.practical_template ?? null : null;
-  const templateId = practical && useTemplate && pythonLab ? practical.id : undefined;
+  // The module's course practical templates (Python and Blockly). One is chosen by ID: the instructor may rename the assignment and still get its content, hints and rubric.
+  const templates = !existingMode && !challengeId ? templatesOf(option) : [];
+  const selectedTemplate = templates.find((t) => t.id === templateChoice);
+  const templateId = isLabKind(kind) && selectedTemplate?.language === kind ? selectedTemplate.id : undefined;
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
   // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
   const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
@@ -127,7 +133,7 @@ export function TeacherAssignmentEditor() {
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
-  const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : templateId ? practical!.rubric : option?.rubric ?? [];
+  const rubric = existing ? savedRubric.data?.criteria ?? existing.rubric ?? [] : templateId ? selectedTemplate!.rubric : option?.rubric ?? [];
   const gradingMethod = academic.data ? academic.data.gradingMethod : existing?.grading_method;
   const notReady = existing && programming ? evaluationIssue(challengeId, gradingMethod, isPython || isLab) : null;
   const challengeName = challenge?.title ?? (challengeId && challengeId === existing?.challenge_id ? existing.challenge_title ?? 'Selected challenge' : null);
@@ -143,6 +149,24 @@ export function TeacherAssignmentEditor() {
     errorRef.current?.scrollIntoView?.({ block: 'center' });
   }, [actionError, publishRequests]);
 
+  /** Fills the form from a template. Title and instructions are replaced only while they are still what was filled in automatically (or empty); the starter and criteria
+   *  only when the instructor has not changed them (otherwise the caller asks first). */
+  const applyTemplate = (id: string, replaceContent: boolean) => {
+    const t = templates.find((item) => item.id === id);
+    if (!t || t.language !== kind) return;
+    setTemplateChoice(id);
+    if (!title.trim() || title === prefill.current.title) { setTitle(t.title); prefill.current.title = t.title; }
+    if (t.instructions.trim() && (!instructions.trim() || instructions === prefill.current.instructions)) { setInstructions(t.instructions); prefill.current.instructions = t.instructions; }
+    if (replaceContent) { const next = draftFromTemplate(t); setContent(next); setWorkspaceKey((key) => key + 1); prefill.current.content = JSON.stringify(next); }
+  };
+  const chooseTemplate = (id: string) => {
+    if (!id) { setTemplateChoice(''); return; } // unlinking never wipes what is already in the form
+    const t = templates.find((item) => item.id === id);
+    if (!t || t.language !== kind) return;
+    const changed = JSON.stringify(content) !== prefill.current.content;
+    if (changed && JSON.stringify(content) !== JSON.stringify(draftFromTemplate(t))) setPendingTemplate(id); else applyTemplate(id, true);
+  };
+
   const refresh = async (room: string) => {
     await Promise.all(teacherLearningInvalidations(room).map((queryKey) => queryClient.invalidateQueries({ queryKey })));
     await queryClient.invalidateQueries({ queryKey: teacherLearningKeys.teachingClassrooms });
@@ -151,7 +175,7 @@ export function TeacherAssignmentEditor() {
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
     if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, undefined, practicalBody(kind, content, 'update'))); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(isLab ? { language: kind as 'python' | 'blockly', content: practicalBody(kind, content, 'create') } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(isLab ? { language: kind as 'python' | 'blockly', content: practicalBody(kind, content, 'create', { fromTemplate: Boolean(templateId) }) } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -216,8 +240,13 @@ export function TeacherAssignmentEditor() {
             <Field label="Module" error={visibleError('lessonId')} hint={noModules ? "This classroom's course has no modules yet, so there is nothing to assign. Add modules to the course in the Course Builder, then create the assignment." : undefined}>{(props) => (
               <select {...props} required disabled={disabledAll || lockedStructure || !classroomId || noModules} className={inputClasses} value={lessonId}
                 onChange={(event) => { const next = draftForDeliveryOption(deliveryOptions.data?.find((item) => item.lesson_id === event.target.value)); setLessonId(next.lessonId); setChallengeId(next.challengeId); setTitle(next.title); setInstructions(next.instructions); if (next.language === 'python') setKind('python');
+                  prefill.current.title = next.title; prefill.current.instructions = next.instructions; setPendingTemplate(null);
+                  // A module whose default prefill came from its Python practical keeps that template selected, as before; its starter is loaded only into an untouched form.
                   const chosen = deliveryOptions.data?.find((item) => item.lesson_id === event.target.value);
-                  setUseTemplate(Boolean(chosen?.practical_template && chosen.source_template_id === chosen.practical_template.id)); }}>
+                  const preselected = chosen?.practical_template && chosen.source_template_id === chosen.practical_template.id ? chosen.practical_template.id : '';
+                  setTemplateChoice(preselected);
+                  const t = preselected ? templatesOf(chosen).find((item) => item.id === preselected) : undefined;
+                  if (t && JSON.stringify(content) === prefill.current.content) { const draft = draftFromTemplate(t); setContent(draft); setWorkspaceKey((key) => key + 1); prefill.current.content = JSON.stringify(draft); } }}>
                 <option value="">Select a module</option>{(deliveryOptions.data ?? []).map((item) => <option key={item.lesson_id} value={item.lesson_id}>{item.lesson_title}</option>)}
               </select>)}</Field>
             <div className="hidden sm:block" />
@@ -233,10 +262,9 @@ export function TeacherAssignmentEditor() {
 
         {isLab ? (<>
           <Section step={3} title="Programming" description={kind === 'blockly' ? 'What students start from, and what they are told they can use.' : 'The code students start from, and the commands they are told they can use.'}>
-            {kind === 'python' && practical && (
-              <label className="mb-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={Boolean(templateId)} disabled={disabledAll || lockedStructure} aria-label="Use course practical template"
-                onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setKind('python'); }} />
-                <span><strong>Use course practical template</strong> “{practical.title}” — copies its hints and rubric. You can rename the assignment.</span></label>
+            {!existingMode && !savedDraftId && (
+              <div className="mb-4"><PracticalTemplatePicker moduleTitle={option?.lesson_title ?? ''} templates={templates} kind={kind} selectedId={templateId ?? ''} onSelect={chooseTemplate}
+                loading={Boolean(classroomId) && deliveryOptions.isLoading} error={deliveryOptions.isError} onRetry={() => void deliveryOptions.refetch()} disabled={disabledAll} /></div>
             )}
             <ProgrammingContent kind={kind} draft={content} onChange={(patch) => setContent((current) => ({ ...current, ...patch }))} errors={shownPractical} disabled={disabledAll} blocklyKey={`${workspaceKey}`} />
             <p className="mt-4 text-xs text-ink-subtle">{kind === 'blockly' ? 'Blockly' : 'Python'} Lab assignments do not use a classic Blockly challenge. Students run in the MuJoCo simulation and you assess with the rubric.</p>
@@ -323,6 +351,9 @@ export function TeacherAssignmentEditor() {
       <ConfirmDialog open={confirmPublish} tone="primary" title="Publish to the classroom?"
         description={`“${title.trim()}” will be visible to the students of ${classroom?.name ?? 'the classroom'} right away. It stays hidden from every other classroom.`}
         confirmLabel="Publish" onCancel={() => setConfirmPublish(false)} onConfirm={() => { setConfirmPublish(false); submit(true); }} />
+      <ConfirmDialog open={Boolean(pendingTemplate)} tone="primary" title="Replace your starter and criteria?"
+        description="You have already changed the starter content or the simulation criteria. Using this template replaces them with the template's. Your title and instructions are kept if you edited them."
+        confirmLabel="Use template" onCancel={() => setPendingTemplate(null)} onConfirm={() => { if (pendingTemplate) applyTemplate(pendingTemplate, true); setPendingTemplate(null); }} />
       <ConfirmDialog open={confirmCancel} title="Discard unsaved changes?" description={UNSAVED_MESSAGE} confirmLabel="Discard" onCancel={() => setConfirmCancel(false)} onConfirm={() => { setConfirmCancel(false); setLeaveTo({}); }} />
     </main>
   );

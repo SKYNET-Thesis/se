@@ -58,9 +58,11 @@ const Guide = ({ title, rows }: { title: string; rows: Array<[string, string]> }
 /** Step 3 for a Blockly or Python practical: the starting point students get, and what they are told they can use. */
 export function ProgrammingContent({ kind, draft, onChange, errors, disabled, blocklyKey }: { kind: PracticalKind; draft: PracticalDraft; onChange: (patch: Partial<PracticalDraft>) => void; errors: Record<string, string>; disabled: boolean; blocklyKey: string }) {
   const initial = useRef<Record<string, unknown> | null>(null);
+  const initialFor = useRef<string | null>(null);
   if (!isLabKind(kind)) return null;
   const preview = kind === 'blockly' && draft.starterWorkspace ? blocklyToPython(draft.starterWorkspace as BlocklyState) : null;
-  initial.current ??= draft.starterWorkspace ?? { blocks: { languageVersion: 0, blocks: [{ type: 'so101_start', x: 24, y: 24 }] } };
+  // What the starter canvas opens with is fixed per `blocklyKey`: typing never reloads it, but a new key (a template was loaded into the form) does.
+  if (initialFor.current !== blocklyKey) { initialFor.current = blocklyKey; initial.current = draft.starterWorkspace ?? { blocks: { languageVersion: 0, blocks: [{ type: 'so101_start', x: 24, y: 24 }] } }; }
   return (
     <div className="space-y-5">
       {kind === 'python' ? (

@@ -80,8 +80,8 @@ async function seedCourse() {
     }
     totals.modules += 1;
   }
-  // Python practicals are course templates (the Assignment Editor's "use the course practical" copies hints, rubric and the Python setup from the first one of a module).
-  for (const practical of DEMO_PRACTICALS.filter((x) => x.language === 'python')) {
+  // Every practical (Blockly and Python) is also a course template of its module: the Assignment Editor lists them and copies instructions, objectives, hints, rubric, starter and criteria from the chosen one (PR-W4B).
+  for (const practical of DEMO_PRACTICALS) {
     const template = await db.learning_assignments.create({ data: { lesson_id: moduleIds[practical.moduleIndex], title: practical.title, instructions: practical.instructions, allowed_blocks: [], constraints: practicalConstraints(practical) as Prisma.InputJsonObject, difficulty: 'BEGINNER', assignment_type: 'simulation', grading_method: practical.submission.grading, pass_score: practical.submission.passScore, learning_objectives: practical.objectives } });
     for (const [i, c] of practical.rubric.entries()) await db.learning_rubric_criteria.create({ data: { assignment_id: template.id, ordinal: i + 1, title: c.title, description: c.description, max_points: c.maxPoints } });
     templateIds[practical.key] = template.id;

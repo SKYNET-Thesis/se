@@ -202,7 +202,7 @@ const LESSONS = DEMO_MODULES.map((_, i) => `lesson-${i}`);
 describe('SO-101 demo delivery', () => {
   it('adds four DRAFT classroom assignments with rubric, template link and submission settings', async () => {
     const f = fakeDb();
-    const result = await deliverPracticals(f.db, 'cls-1', DEMO_PRACTICALS, LESSONS, { 'python-joint-control': 'tpl-1', 'python-pick-and-place': 'tpl-2' });
+    const result = await deliverPracticals(f.db, 'cls-1', DEMO_PRACTICALS, LESSONS, { 'blockly-wave': 'tpl-0', 'python-joint-control': 'tpl-1', 'python-pick-and-place': 'tpl-2' });
     expect(result.map((r) => r.created)).toEqual([true, true, true, true]);
     expect(f.deliveries).toHaveLength(4);
     expect(f.deliveries.every((d) => d.status === 'draft' && d.max_attempts === 3 && d.classroom_id === 'cls-1')).toBe(true);
@@ -210,6 +210,7 @@ describe('SO-101 demo delivery', () => {
     expect(f.rubric).toHaveLength(DEMO_PRACTICALS.reduce((n, p) => n + p.rubric.length, 0));
     expect(f.assignments.find((a) => a.title === practical('python-joint-control').title)!.constraints.templateId).toBe('tpl-1');
     expect(f.assignments.find((a) => a.title === practical('blockly-wave').title)!.constraints.starterWorkspace).toBeDefined();
+    expect(f.assignments.find((a) => a.title === practical('blockly-wave').title)!.constraints.templateId).toBe('tpl-0');
     expect(f.assignments.map((a) => a.lesson_id)).toEqual(['lesson-1', 'lesson-1', 'lesson-2', 'lesson-3']);
   });
 

@@ -54,7 +54,7 @@ export function createDraftBody(input: DraftAssignmentInput) {
     instructions: input.instructions.trim(),
     ...((input.language === 'python' || input.language === 'blockly') && !input.challengeId ? { language: input.language } : {}),
     ...((input.language === 'python' || input.language === 'blockly') && !input.challengeId ? input.content ?? {} : {}),
-    ...(input.language === 'python' && !input.challengeId && input.templateAssignmentId ? { templateAssignmentId: input.templateAssignmentId } : {}),
+    ...((input.language === 'python' || input.language === 'blockly') && !input.challengeId && input.templateAssignmentId ? { templateAssignmentId: input.templateAssignmentId } : {}),
     ...(input.requiresDesktop && (input.language === 'python' || input.challengeId) ? { requiresDesktop: true } : {}),
   };
 }

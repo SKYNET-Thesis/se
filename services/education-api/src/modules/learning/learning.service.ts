@@ -677,6 +677,16 @@ export class LearningService {
           COALESCE((SELECT jsonb_agg(jsonb_build_object('title',prc.title,'description',prc.description,'maxPoints',prc.max_points,'descriptors',prc.descriptors) ORDER BY prc.ordinal)
             FROM public.learning_rubric_criteria prc WHERE prc.assignment_id=practical.id),'[]'::jsonb)) END AS practical_template,
         COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('id',pt.id,'title',pt.title,'language',pt.constraints->>'language','instructions',pt.instructions,'objectives',pt.learning_objectives,
+            'hints',COALESCE(pt.constraints->'hints','[]'::jsonb),'hintsEnabled',COALESCE((pt.constraints->>'hintsEnabled')::boolean,true),
+            'starterCode',pt.constraints->'starterCode','starterWorkspace',pt.constraints->'starterWorkspace','simulationCriteria',pt.constraints->'simulationCriteria',
+            'rubric',COALESCE((SELECT jsonb_agg(jsonb_build_object('title',ptc.title,'description',ptc.description,'maxPoints',ptc.max_points,'descriptors',ptc.descriptors) ORDER BY ptc.ordinal)
+              FROM public.learning_rubric_criteria ptc WHERE ptc.assignment_id=pt.id),'[]'::jsonb)) ORDER BY pt.created_at,pt.id)
+          FROM public.learning_assignments pt
+          WHERE pt.lesson_id=l.id AND NOT pt.classroom_authored AND pt.challenge_id IS NULL
+            AND pt.constraints->>'language' IN ('python','blockly') AND COALESCE(pt.constraints->>'kind','')<>'knowledge_check'
+        ),'[]'::jsonb) AS practical_templates,
+        COALESCE((
           SELECT jsonb_agg(jsonb_build_object('id',ch.id,'title',ch.title,'description',ch.description,
             'conditions',COALESCE((SELECT jsonb_agg(jsonb_build_object('type',cc2.condition_type,'description',cc2.description,'ruleKey',cc2.rule_key) ORDER BY cc2.ordinal)
               FROM public.learning_challenge_conditions cc2 WHERE cc2.challenge_id=ch.id),'[]'::jsonb)) ORDER BY ch.title)
@@ -829,26 +839,48 @@ export class LearningService {
       const authored=dto.challengeId&&!curriculum?(await tx.$queryRaw<{tabletop_config:{allowedBlocks?:unknown;target?:{arm:string;x:number;y:number;z:number}|null}|null}[]>`SELECT tabletop_config FROM public.learning_challenges WHERE id=${dto.challengeId}::uuid`)?.[0]?.tabletop_config:undefined;
       const authoredTarget=authored?.target?{target:{frame:'learning_preview_v1',arm:authored.target.arm,position:{x:authored.target.x,y:authored.target.y,z:authored.target.z}}}:{};
       const allowedBlocks=Array.isArray(curriculum?.allowed_blocks)?curriculum!.allowed_blocks:(Array.isArray(authored?.allowedBlocks)?authored!.allowedBlocks as unknown[]:[]);
-      const blocklyLab=dto.language==='blockly';
-      const python=dto.language==='python'||dto.templateAssignmentId!==undefined;
-      if(blocklyLab&&dto.templateAssignmentId!==undefined) throw new BadRequestException({code:'TEMPLATE_NOT_ALLOWED',message:'A course practical template is a Python assignment.'});
+      // A practical made from a course template names it by ID, so it can be called anything. Only a curriculum practical template (Python or Blockly) of this very
+      // module is accepted: never another classroom's assignment, a quiz or a challenge. It is read first because it may decide the language.
+      const template=dto.templateAssignmentId?(await tx.$queryRaw<{id:string;constraints:Record<string,unknown>;learning_objectives:unknown}[]>`
+        SELECT id,constraints,learning_objectives FROM public.learning_assignments
+        WHERE id=${dto.templateAssignmentId}::uuid AND lesson_id=${dto.lessonId}::uuid AND NOT classroom_authored AND challenge_id IS NULL
+          AND constraints->>'language' IN ('python','blockly') AND COALESCE(constraints->>'kind','')<>'knowledge_check'`)?.[0]:undefined;
+      if(dto.templateAssignmentId&&!template) throw new NotFoundException('Assignment template was not found in this module.');
+      const templateLanguage=template?.constraints.language as 'python'|'blockly'|undefined;
+      if(dto.language&&templateLanguage&&dto.language!==templateLanguage) throw new BadRequestException({code:'TEMPLATE_LANGUAGE_MISMATCH',message:`This template is a ${templateLanguage==='blockly'?'Blockly':'Python'} practical and cannot be used for a ${dto.language==='blockly'?'Blockly':'Python'} assignment.`});
+      const language=dto.language??templateLanguage;
+      const blocklyLab=language==='blockly';
+      const python=language==='python';
       if((python||blocklyLab)&&(dto.challengeId||dto.quizPassPercent!==undefined)) throw new BadRequestException({code:'PYTHON_ASSIGNMENT_CONFLICT',message:`A ${blocklyLab?'Blockly':'Python'} Lab assignment cannot be a Blockly challenge or a quiz.`});
       // Authored practical content is checked here, before anything is written: a bad starter or criteria rejects the whole request.
-      const authored_content=(python||blocklyLab)?practicalConstraintPatch(blocklyLab?'blockly':'python',{starterCode:dto.starterCode,starterWorkspace:dto.starterWorkspace,simulationCriteria:dto.simulationCriteria}):(dto.starterCode!==undefined||dto.starterWorkspace!==undefined||dto.simulationCriteria!==undefined?(()=>{throw new BadRequestException({code:'PRACTICAL_CONTENT_NOT_ALLOWED',message:'Starter content and simulation criteria belong to Blockly or Python assignments.'});})():{});
-      // A practical made from a course template names it by ID, so it can be called anything: hints, rubric and the Python setup come from that record.
-      // Only a curriculum template of this very module is accepted, never another classroom's assignment.
-      const template=dto.templateAssignmentId?(await tx.$queryRaw<{id:string;constraints:{hints?:unknown;hintsEnabled?:unknown}}[]>`
-        SELECT id,constraints FROM public.learning_assignments
-        WHERE id=${dto.templateAssignmentId}::uuid AND lesson_id=${dto.lessonId}::uuid AND NOT classroom_authored AND constraints->>'language'='python'`)?.[0]:undefined;
-      if(dto.templateAssignmentId&&!template) throw new NotFoundException('Assignment template was not found in this module.');
+      const authored_given=(python||blocklyLab)?practicalConstraintPatch(blocklyLab?'blockly':'python',{starterCode:dto.starterCode,starterWorkspace:dto.starterWorkspace,simulationCriteria:dto.simulationCriteria}):(dto.starterCode!==undefined||dto.starterWorkspace!==undefined||dto.simulationCriteria!==undefined?(()=>{throw new BadRequestException({code:'PRACTICAL_CONTENT_NOT_ALLOWED',message:'Starter content and simulation criteria belong to Blockly or Python assignments.'});})():{});
+      // What the instructor did not send is copied from the template once, now (starter and criteria are re-validated like authored content; a damaged template fails closed).
+      // What the instructor did send always wins. Nothing flows back: later changes to the template never reach this assignment.
+      const isObject=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+      let authored_content=authored_given;
+      if(template){
+        const tc=template.constraints;
+        try{
+          const inherited=practicalConstraintPatch(blocklyLab?'blockly':'python',{
+            ...(python&&dto.starterCode===undefined&&typeof tc.starterCode==='string'?{starterCode:tc.starterCode}:{}),
+            ...(blocklyLab&&dto.starterWorkspace===undefined&&isObject(tc.starterWorkspace)?{starterWorkspace:tc.starterWorkspace}:{}),
+            ...(dto.simulationCriteria===undefined&&isObject(tc.simulationCriteria)?{simulationCriteria:tc.simulationCriteria}:{}),
+          });
+          authored_content={...inherited,...authored_given};
+        }catch(error){
+          if(error instanceof BadRequestException) throw new BadRequestException({code:'TEMPLATE_CONTENT_INVALID',message:'The course practical template has content that is not valid, so it cannot be used. Ask the course owner to fix it.'});
+          throw error;
+        }
+      }
+      const objectives=Array.isArray(template?.learning_objectives)?(template!.learning_objectives as unknown[]).filter((o):o is string=>typeof o==='string'):[];
       const hints=python?cleanHints(dto.hints??template?.constraints.hints):[];
       const hintsEnabled=dto.hintsEnabled??template?.constraints.hintsEnabled!==false;
       const constraints=dto.quizPassPercent === undefined ? { ...(curriculum?.constraints??(authored?{kind:'symbolic_program',...authoredTarget}:{})), ...(dto.attachmentsEnabled ? { attachments: { enabled: true } } : {}), ...(python ? { language: 'python' } : {}), ...(blocklyLab ? { language: 'blockly' } : {}), ...applyPatch({}, authored_content), ...(template ? { templateId: template.id } : {}), ...(hints.length ? { hints, hintsEnabled } : {}), ...(dto.requiresDesktop ? { requiresDesktop: true } : {}) } : { kind: 'knowledge_check', passPercent: dto.quizPassPercent };
       if(dto.requiresDesktop&&!supportsDesktop(constraints)) throw new BadRequestException(DESKTOP_NOT_SUPPORTED);
       const assignments=await tx.$queryRaw<{id:string}[]>`
         WITH created AS (
-          INSERT INTO public.learning_assignments(lesson_id,challenge_id,title,instructions,allowed_blocks,constraints,classroom_authored)
-          VALUES(${dto.lessonId}::uuid,${dto.challengeId??null}::uuid,${dto.title},${dto.instructions??""},${JSON.stringify(allowedBlocks)}::jsonb,${JSON.stringify(constraints)}::jsonb,true) RETURNING id
+          INSERT INTO public.learning_assignments(lesson_id,challenge_id,title,instructions,allowed_blocks,constraints,classroom_authored,learning_objectives)
+          VALUES(${dto.lessonId}::uuid,${dto.challengeId??null}::uuid,${dto.title},${dto.instructions??""},${JSON.stringify(allowedBlocks)}::jsonb,${JSON.stringify(constraints)}::jsonb,true,${JSON.stringify(objectives)}::jsonb) RETURNING id
         ), copied AS (
           INSERT INTO public.learning_rubric_criteria(assignment_id,ordinal,title,description,max_points)
           SELECT (SELECT id FROM created),rc.ordinal,rc.title,rc.description,rc.max_points

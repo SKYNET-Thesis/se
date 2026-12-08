@@ -1,3 +1,4 @@
+import type { ApiDeliveryOption, ApiPracticalTemplate } from '../lib/api';
 import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { buildCriteria, emptyCriteriaForm, formFromCriteria, type CriteriaForm } from '../lib/simulationCriteria';
 
@@ -41,14 +42,47 @@ export function validatePractical(kind: PracticalKind, draft: PracticalDraft): R
   return errors;
 }
 
-/** What to send. Creating omits what is empty; updating a draft sends `null` for what the instructor cleared, so it really goes away. */
-export function practicalBody(kind: PracticalKind, draft: PracticalDraft, mode: 'create' | 'update'): Record<string, unknown> {
+/**
+ * What to send. Creating omits what is empty; updating a draft sends `null` for what the instructor cleared, so it really goes away.
+ * `fromTemplate`: the assignment is created from a course practical template, which the server uses for whatever is NOT sent. So an emptied field is sent
+ * explicitly (empty / null) to mean "none", and the instructor's choice is never replaced by the template's content behind their back.
+ */
+export function practicalBody(kind: PracticalKind, draft: PracticalDraft, mode: 'create' | 'update', options: { fromTemplate?: boolean } = {}): Record<string, unknown> {
   if (!isLabKind(kind)) return {};
   const body: Record<string, unknown> = {};
-  const clear = mode === 'update' ? null : undefined;
+  const clear = mode === 'update' ? null : options.fromTemplate ? null : undefined;
   const put = (key: string, value: unknown) => { if (value !== undefined) body[key] = value; };
-  if (kind === 'python') put('starterCode', draft.starterCode.trim() ? draft.starterCode : clear);
+  if (kind === 'python') put('starterCode', draft.starterCode.trim() ? draft.starterCode : mode === 'create' && options.fromTemplate ? '' : clear);
   else put('starterWorkspace', draft.starterWorkspace ?? clear);
   put('simulationCriteria', buildCriteria(draft.criteria).criteria ?? clear);
   return body;
+}
+
+/** The module's practical templates, Python and Blockly. An older API that only knows the single Python template is still understood (without starter content). */
+export function templatesOf(option: Pick<ApiDeliveryOption, 'practical_templates' | 'practical_template'> | undefined): ApiPracticalTemplate[] {
+  if (!option) return [];
+  if (option.practical_templates) return option.practical_templates.filter((t) => t.language === 'python' || t.language === 'blockly');
+  const legacy = option.practical_template;
+  return legacy ? [{ id: legacy.id, title: legacy.title, language: 'python', instructions: '', objectives: [], hints: [], hintsEnabled: true, starterCode: null, starterWorkspace: null, simulationCriteria: null, rubric: legacy.rubric }] : [];
+}
+
+/** The authored content of a template as an editable draft (what the form shows and what is then sent: the template is only a starting point). */
+export function draftFromTemplate(template: ApiPracticalTemplate): PracticalDraft {
+  return draftFromConstraints({
+    ...(template.language === 'python' ? { starterCode: template.starterCode } : { starterWorkspace: template.starterWorkspace }),
+    simulationCriteria: template.simulationCriteria,
+  });
+}
+
+/** One line telling the instructor what choosing the template copies. */
+export function templateCopySummary(t: ApiPracticalTemplate): string {
+  const parts = [
+    t.instructions.trim() ? 'instructions' : null,
+    t.objectives?.length ? `${t.objectives.length} learning objective${t.objectives.length === 1 ? '' : 's'}` : null,
+    t.language === 'python' && t.hints.length ? `${t.hints.length} hint${t.hints.length === 1 ? '' : 's'}` : null,
+    t.rubric.length ? `a rubric of ${t.rubric.length} criteri${t.rubric.length === 1 ? 'on' : 'a'}` : null,
+    t.language === 'python' ? (t.starterCode?.trim() ? 'starter code' : null) : (t.starterWorkspace ? 'starter blocks' : null),
+    t.simulationCriteria ? 'simulation criteria' : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'nothing but its link to the course';
 }
