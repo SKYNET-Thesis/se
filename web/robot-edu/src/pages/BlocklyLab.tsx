@@ -141,8 +141,8 @@ export function BlocklyLab() {
         </section>
         <div className="flex min-w-0 flex-col gap-2">
           {generated.ok ? (
-            // Grows with the program (8rem..16rem) and scrolls inside the editor beyond that; an empty program takes one line instead of a blank panel.
-            <section aria-label="Generated Python" className="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface" style={{ height: `${Math.min(16, Math.max(8, generated.python.split('\n').length * 1.25 + 3))}rem` }}>
+            // 11rem (176px) with code: about eight readable lines, longer programs scroll inside the editor. An empty program takes one line instead (below).
+            <section aria-label="Generated Python" data-testid="generated-python-panel" className="flex h-44 min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
               <h2 className="border-b border-line px-3 py-1.5 text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
               <div className="min-h-0 flex-1" data-testid="generated-python">
                 <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>

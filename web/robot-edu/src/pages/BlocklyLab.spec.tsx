@@ -204,6 +204,7 @@ describe('BlocklyLab', () => {
     expect(el('generated-python')?.getBoundingClientRect().height ?? 0).toBeLessThan(400);
     await build(blocks(home));
     expect(el('generated-python-editor')?.tagName).toBe('PRE'); // the (mocked) editor
+    expect(el('generated-python-panel')?.className).toContain('h-44'); // 176px: about eight lines, the editor scrolls beyond that
     expect(text('generated-python-editor')).toContain('robot.home()');
   });
 });
