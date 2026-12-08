@@ -346,7 +346,7 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('Attempt 2 (corrected target)');
     });
 
-    it('TEST N: L5 never displays fake robot success/readiness', async () => {
+    it('TEST N (W5): the readiness step shows a student no robot readiness, station, hardware or preflight panel, and never fakes one', async () => {
       mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
       await act(async () => {
         root.render(
@@ -358,15 +358,27 @@ describe('ActivityReader loading isolation', () => {
         );
         await Promise.resolve();
       });
+      const text = container.textContent ?? '';
+      for (const gone of ['Local Simulation Readiness Check', 'Preflight Safety Check', 'Authoritative Server Gates', 'Classroom Robot Allocation', 'Organization Robot Entitlement', 'CHECKIK', 'Emergency Stop Status', 'Preflight Verified', 'Physical Lab (Gated)', 'Proceed to Physical Experiment', 'Refresh']) expect(text).not.toContain(gone);
+      expect(container.querySelector('[data-testid="student-physical-notice"]')).not.toBeNull();
+      expect(container.querySelector('[aria-label="Robot demonstration"]')).not.toBeNull();
+      expect(text).not.toContain('Robot is ready');
+      expect(text).not.toContain('Execution succeeded');
+    });
 
-      expect(container.textContent).toContain('Robot Readiness / Safety Check');
-      expect(container.textContent).toContain('Physical Lab (Gated)');
-      expect(container.textContent).toContain('Preflight Safety Check');
-      expect(container.textContent).toContain('Qualified Target: Pick & Place — Version 2');
-      expect(container.textContent).toContain('Hardware execution is gated until preflight hardware authorization is enabled (P0.9)');
-      expect(container.textContent).toContain('No fake robot execution or synthetic readiness will be performed');
-      expect(container.textContent).not.toContain('Robot is ready');
-      expect(container.textContent).not.toContain('Execution succeeded');
+    it('TEST N2 (W5): not even the legacy rehearsal switch brings the readiness panel back for a student', async () => {
+      mocks.legacyStudentPhysicalUi = true;
+      mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-5/activities/lesson-5-readiness']}>
+            <Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes>
+          </MemoryRouter>,
+        );
+        await Promise.resolve();
+      });
+      expect(container.textContent).not.toContain('Authoritative Server Gates');
+      expect(container.querySelector('[data-testid="student-physical-notice"]')).not.toBeNull();
     });
 
     it('TEST O: Result/Evidence renders server verdict', async () => {
