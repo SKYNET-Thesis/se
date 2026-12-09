@@ -1,0 +1,17 @@
+== down20
+EVIDENCE {"scenario": "result endpoint down ~25 s", "exec": "db61397d", "seconds": 19, "db_after_run": "RUNNING|-|-", "outbox": ["PENDING", "network:RemoteDisconnected", 1, "COMPLETED", null]}
+EVIDENCE {"step": "flush after recovery", "delivery": {"type": "delivery", "results": {"db61397d-8212-4cbf-a2f6-e6876ee65c09": "DELIVERED"}}, "outbox": ["DELIVERED", null, 2, "COMPLETED", "COMPLETED"], "db": "COMPLETED|-|2"}
+== http500
+EVIDENCE {"scenario": {"result": "500"}, "exec": "75ad4a29", "seconds": 4, "result": ["COMPLETED", "PENDING"], "db": "RUNNING|-|-", "outbox": ["PENDING", "HTTP 500", 1, "COMPLETED", null], "err": ""}
+EVIDENCE {"step": "flush after the fault is gone", "delivery": {"type": "delivery", "results": {"75ad4a29-7473-4930-9f1c-d74ada41faef": "DELIVERED"}}, "outbox": ["DELIVERED", null, 2, "COMPLETED", "COMPLETED"], "db": "COMPLETED|-|2"}
+== http429
+EVIDENCE {"scenario": {"result": "429"}, "exec": "b6d2158c", "seconds": 4, "result": ["COMPLETED", "PENDING"], "db": "RUNNING|-|-", "outbox": ["PENDING", "HTTP 429", 1, "COMPLETED", null], "err": ""}
+EVIDENCE {"step": "flush after the fault is gone", "delivery": {"type": "delivery", "results": {"b6d2158c-366f-40a1-a1eb-6fa86cc6cb48": "DELIVERED"}}, "outbox": ["DELIVERED", null, 2, "COMPLETED", "COMPLETED"], "db": "COMPLETED|-|2"}
+== timeout
+EVIDENCE {"scenario": {"result": "hang"}, "exec": "4d5ac740", "seconds": 95, "result": ["COMPLETED", "PENDING"], "db": "RUNNING|-|-", "outbox": ["PENDING", "network:TimeoutError", 1, "COMPLETED", null], "err": ""}
+EVIDENCE {"step": "flush after the fault is gone", "delivery": {"type": "delivery", "results": {"4d5ac740-13ab-4ec3-b24e-5f97af54c2a4": "DELIVERED"}}, "outbox": ["DELIVERED", null, 2, "COMPLETED", "COMPLETED"], "db": "COMPLETED|-|2"}
+== down_long
+EVIDENCE {"step": "run done, API refuses results", "exec": "81fd0641", "db": "RUNNING|-|-", "outbox": ["PENDING", "network:RemoteDisconnected", 1, "COMPLETED", null]}
+EVIDENCE {"step": "after 200 s (a device read ran the sweep)", "db": "FAILED|DEVICE_LOST|-", "outbox": ["PENDING", "network:RemoteDisconnected", 2, "COMPLETED", null]}
+EVIDENCE {"step": "flush after recovery", "delivery": {"type": "delivery", "results": {"81fd0641-031f-4690-b8d5-7588265a42af": "SUPERSEDED"}}, "outbox": ["SUPERSEDED", null, 3, "COMPLETED", "FAILED"], "db": "FAILED|DEVICE_LOST|-"}
+EVIDENCE {"step": "second flush sends nothing", "delivery": {"type": "delivery", "results": {}}}

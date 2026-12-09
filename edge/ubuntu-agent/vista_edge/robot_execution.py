@@ -15,6 +15,7 @@ import time
 from . import commissioning as C
 from . import executor as X
 from . import plan as P
+from . import result_outbox as O
 
 STOP_POLL_S = 0.5
 RETRIES = 5                # claim and result are idempotent on the server for the same device, so a lost response is retried
@@ -76,7 +77,36 @@ def deliver(call, path, body, sleep=time.sleep):
             sleep(min(2 ** attempt, 10))
 
 
-def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None):
+def settle_result(call, outbox, execution_id, report, retry_sleep, say):
+    """The final result is stored first (when there is an outbox), then sent with a short bounded retry. It leaves the outbox's "to send" set only on a clear server answer.
+    Returns DELIVERED / SUPERSEDED / REJECTED / PENDING (kept, will be sent later) / UNSAVED (no outbox or it could not be written: the old best-effort behaviour)."""
+    entry = None
+    if outbox is not None:
+        try: entry = outbox.save(execution_id, report)
+        except (O.OutboxError, OSError) as error: say(f'Result could not be stored ({error}); sending it directly.')
+    path = f"/devices/me/robot-executions/{execution_id}/result"
+    try:
+        response = deliver(call, path, report, retry_sleep)
+    except Exception as error:
+        if entry is None:
+            say(f'Result could NOT be delivered ({type(error).__name__}); the server will close this execution as DEVICE_LOST.'); return 'UNSAVED'
+        kind = O.classify(error)
+        try:
+            if kind == 'permanent': outbox.update(execution_id, status='REJECTED', attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), lastError=O.describe(error))
+            else: outbox.update(execution_id, attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), nextAttemptAt=outbox.now() + O.backoff_s(1), lastError=O.describe(error))
+        except (O.OutboxError, OSError): pass
+        say('Result REFUSED by the server and kept in the outbox.' if kind == 'permanent' else 'Result stored; it will be sent when the server can be reached.')
+        return 'REJECTED' if kind == 'permanent' else 'PENDING'
+    if entry is None: return 'UNSAVED'
+    verdict = O.confirm(response, execution_id, report)
+    try:
+        if verdict == 'UNCLEAR': outbox.update(execution_id, attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), nextAttemptAt=outbox.now() + O.backoff_s(1), lastError='unclear_response'); return 'PENDING'
+        outbox.update(execution_id, attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), status=verdict, serverState=response['state'], serverCode=response.get('resultCode'), settledAt=outbox.now(), lastError=None)
+    except (O.OutboxError, OSError): pass
+    return verdict
+
+
+def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None):
     """`call(method, path, body=None)` is the authenticated device client. Returns the reported result, or None when nothing was run."""
     waiting = call('GET', '/devices/me/robot-executions')['executions']
     if execution_id is not None:
@@ -148,10 +178,7 @@ def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFol
     finally:
         finished.set(); watcher.join(timeout=5)
     report = {'state': result['state'], 'code': result.get('code'), 'stepsDone': result.get('stepsDone', 0), 'engine': result['engine'], 'physical': result['physical']}
-    try:
-        deliver(call, f"/devices/me/robot-executions/{item['id']}/result", report, retry_sleep)
-    except Exception as error:
-        say(f'Result could NOT be delivered ({type(error).__name__}); the server will close this execution as DEVICE_LOST.')
+    report['delivery'] = settle_result(call, outbox, item['id'], report, retry_sleep, say)
     say(f"Result: {report['state']} {report['code'] or ''}")
     return report
 
@@ -185,6 +212,7 @@ def main(argv=None):
     ap.add_argument('--engine', choices=['mujoco', 'mock'], default='mujoco')
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--list', action='store_true', help='print the waiting executions as one JSON line')
+    mode.add_argument('--flush', action='store_true', help='send the stored results that are still waiting for the server; one JSON line, nothing moves')
     mode.add_argument('--preflight', action='store_true', help='read the arm pose with torque off (needs --commissioning); one JSON line, nothing moves')
     mode.add_argument('--run', metavar='ID', help='run one execution already confirmed by the Operator in the Desktop; JSON lines out, "STOP" on stdin')
     ap.add_argument('--commissioning', help='commissioning file of the real follower (see vista_edge.commissioning); without it only the fake follower runs')
@@ -201,8 +229,15 @@ def main(argv=None):
     if os.stat(a.identity).st_mode & 0o077: raise SystemExit('identity file must be readable only by its owner (chmod 600)')
     session = Session(Identity(a.identity))
     emit = lambda **data: print(json.dumps(data), flush=True)
+    outbox = O.Outbox(os.path.join(os.path.dirname(os.path.abspath(a.identity)), 'outbox'), session.ident.device_id, session.ident.api)
+    def flush_stored():
+        try: return O.flush(session.call, outbox)
+        except Exception: return {}   # a stored result must never keep the Operator from listing or running
+    if a.flush:
+        return emit(type='delivery', results=flush_stored())
     if a.list:
-        return emit(type='list', executions=pending(session.call))
+        stored = flush_stored()
+        return emit(type='list', executions=pending(session.call), delivery=stored)
     engine = build_engine(a.engine)
     simulate = engine if callable(engine) else engine.simulate
     path_check = path_check_of(simulate)
@@ -211,11 +246,13 @@ def main(argv=None):
     for name in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(name, lambda *_: stop.set())   # a polite kill must still turn torque off
     if not a.run:
-        return run_one(session.call, simulate=simulate, commissioning=profile, stop_requested=stop, path_check=path_check)
+        return run_one(session.call, outbox=outbox, simulate=simulate, commissioning=profile, stop_requested=stop, path_check=path_check)
     stop_on_input(sys.stdin, stop)
     confirmed = f'ROBOT {a.run[:8]}' if a.confirm_physical else a.run[:8]   # a physical run needs the separate physical confirmation
-    report = run_one(session.call, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile, path_check=path_check)
+    report = run_one(session.call, outbox=outbox, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile, path_check=path_check)
     emit(type='result', **(report or {'state': 'NOT_STARTED'}))
+    stored = flush_stored()   # after the run, never before: an older stored result must not delay the Operator's run
+    if stored: emit(type='delivery', results=stored)
 
 
 if __name__ == '__main__':

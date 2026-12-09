@@ -113,6 +113,40 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     expect(await service.heartbeat(mine, first.id)).toEqual({ stop: true });                                       // if it comes back it is told to stop
   });
 
+  it('REL-1: a late or repeated result never rewrites a final state, and a report that does not belong is refused', async () => {
+    if (!present) return;
+    const w = await world(); await w.session();
+    const mine = await w.device(w.x.org.id);
+    const other = await w.device(w.x.org.id);                                                                      // same school, bound to the same robot, but not the claimant
+    const run = async () => { const e = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id }); await service.claim(mine, e.id); await service.heartbeat(mine, e.id); return e; };
+    // COMPLETED then a duplicate (also a different) report: 200, unchanged
+    const a = await run();
+    await expect(service.result(mine, a.id, done)).resolves.toMatchObject({ id: a.id, state: 'COMPLETED' });
+    await expect(service.result(mine, a.id, done)).resolves.toMatchObject({ state: 'COMPLETED' });
+    await expect(service.result(mine, a.id, { ...done, state: 'FAILED', code: 'X' })).resolves.toMatchObject({ state: 'COMPLETED', resultCode: null });
+    // wrong device / wrong execution / invalid result
+    await expect(service.result(other, a.id, done)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    await expect(service.result(mine, randomUUID(), done)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    const b = await run();
+    await expect(service.result(mine, b.id, { ...done, state: 'RUNNING' })).rejects.toMatchObject({ response: { code: 'RESULT_INVALID' } });
+    await expect(service.result(mine, b.id, { ...done, physical: true, engine: 'so101-follower' })).rejects.toMatchObject({ response: { code: 'PHYSICAL_EXECUTION_BLOCKED' } });
+    await expect(service.result(mine, b.id, { ...done, engine: 'mock' })).rejects.toMatchObject({ response: { code: 'PHYSICAL_EXECUTION_BLOCKED' } });
+    // the Instructor's STOP is a request (the device decides what happened); once the device has reported STOPPED, a stale COMPLETED can not replace it
+    await service.stop(w.teacher, b.id);
+    expect(await service.heartbeat(mine, b.id)).toEqual({ stop: true });
+    await expect(service.result(mine, b.id, { ...done, state: 'STOPPED' })).resolves.toMatchObject({ id: b.id, state: 'STOPPED' });
+    await expect(service.result(mine, b.id, done)).resolves.toMatchObject({ id: b.id, state: 'STOPPED' });
+    // silent for longer than the DEVICE_LOST window, then a late COMPLETED: the server keeps FAILED/DEVICE_LOST, the Edge keeps its own report in its outbox
+    const c = await run();
+    await db.$executeRaw`UPDATE public.python_robot_executions SET updated_at=now()-interval '10 minutes' WHERE id=${c.id}::uuid`;
+    await expect(service.result(mine, c.id, done)).resolves.toMatchObject({ id: c.id, state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    await expect(service.result(mine, c.id, done)).resolves.toMatchObject({ state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    // a late FAILED/TIMED_OUT after DEVICE_LOST cannot turn it into anything else either
+    await expect(service.result(mine, c.id, { ...done, state: 'TIMED_OUT' })).resolves.toMatchObject({ state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    const [row] = await db.$queryRaw<Array<{ state: string; result_code: string | null }>>`SELECT state, result_code FROM public.python_robot_executions WHERE id=${c.id}::uuid`;
+    expect(row).toEqual({ state: 'FAILED', result_code: 'DEVICE_LOST' });
+  });
+
   it('a real-robot approval needs its own switch, and the report must match what was approved', async () => {
     if (!present) return;
     const w = await world(); await w.session();

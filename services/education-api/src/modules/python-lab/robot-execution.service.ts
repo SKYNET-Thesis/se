@@ -275,6 +275,7 @@ export class RobotExecutionService {
 
   async result(device: AuthenticatedDevice, executionId: string, body: { state?: string; code?: string | null; stepsDone?: number; engine?: string; physical?: boolean }) {
     await this.ready();
+    await this.expire();   // REL-1: the DEVICE_LOST window is applied BEFORE the report is read, so the outcome never depends on which request arrives first
     const row = await this.deviceRow(device, executionId, true);
     // The report must describe what was approved: a fake-follower approval can never be answered with a real run, or the other way round.
     const engine = row.physical ? "so101-follower" : "fake-follower";
@@ -284,8 +285,9 @@ export class RobotExecutionService {
     const steps = Number.isInteger(body.stepsDone) && (body.stepsDone as number) >= 0 ? body.stepsDone as number : null;
     const [updated] = await this.prisma.$queryRaw<ExecutionRow[]>`
       UPDATE public.python_robot_executions SET state=${body.state}, result_code=${body.code ? String(body.code).slice(0, 80) : null}, steps_done=${steps}::int, engine=${engine}, finished_at=now(), updated_at=now()
-      WHERE id=${executionId}::uuid RETURNING *`;
-    return project(updated!);
+      WHERE id=${executionId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') RETURNING *`;   // REL-1: only an OPEN row is ever written; a terminal state is never overwritten
+    if (!updated) return project(await this.deviceRow(device, executionId, true));                  // lost the race to a stop/sweep: the first final state stands
+    return project(updated);
   }
 
   /** `requireBinding`: the device must be bound to the robot of this execution (claim). The claimant may still REPORT (result) and be told to stop (heartbeat) after a re-binding. */
