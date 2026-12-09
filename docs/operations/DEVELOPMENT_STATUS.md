@@ -100,3 +100,37 @@ E2E, PostgreSQL enrollment lifecycle suite, browsers-based UI verification.
 - `/practice/:attemptId` at 1280px: `main` scrolls horizontally (scrollWidth 1116 vs clientWidth 1040) and the right column is cut off. Same measurement on `57ac6b3`, so it predates the brand color refresh.
 - `/login` at 1280px: the word "move." in the headline overlaps the robot image.
 - Vitest: `DownloadPage.spec.tsx` ("Coming soon") and `StudentAssignments.spec.tsx` test 15 (date format) fail, also on `57ac6b3`.
+
+## WF-02 D1 v2 — grading and learning-progress policy (recorded 2026-12-09)
+
+Branch `feat/wf02-d1-grading-progress`. No schema change; stored scores, Passed outcomes and grading algorithms are unchanged.
+
+### Rules
+
+- Quiz (`knowledge_check`): only `evaluated` attempts count. Best = highest, Latest = newest, Passed = any attempt whose `result_snapshot.passed` is true. Passed is never recalculated.
+- Rubric assignment: the official grade is the newest attempt (by attempt number, not release time) with a released, scored grade. Otherwise it is `Ungraded`, never 0. Learner Progress shows, among the assignments' official grades, the one released most recently.
+- Applicable assignments: deliveries `published` or `closed`, excluding those whose `close_at` had passed at the learner's `enrolled_at`. No close timestamp other than `close_at` exists, so a `closed` delivery without one stays counted.
+- Lesson completion is shared across classes of the same course version (unchanged). `minimum_score` reads only the current class on the attempt, submit and completion paths.
+- Score percentages are displayed as whole numbers rounded **down** (`formatPercent`), so a displayed value never reaches a pass mark the attempt did not reach: 79.5 reads 79% and Failed, exactly 80 reads 80% and Passed. Only the display is affected.
+
+### Breaking API change (API and web must ship in the same deploy)
+
+- `GET /classrooms/:id/learner-progress`: `bestScore` removed; `quizzesPassed`, `quizzesApplicable`, `rubricsGraded`, `rubricsApplicable` and `latestOfficialGrade` added.
+- `GET /classrooms/:id/learner-progress/:learner/lessons`: `bestQuizScore` removed; per-assignment `assignments` added.
+- Additive: Gradebook rows gained `bestScore`, `latestScore` and `official`; `my-learning` and student quizzes gained best/latest/passed fields. These `bestScore` / `best_score` fields are the new per-quiz values, not the removed class-wide one.
+
+### Acceptance status
+
+| Item | Status |
+| --- | --- |
+| AC-01 to AC-11, AC-13 | PASS (real PostgreSQL tests in `d1-grading-progress.db.spec.ts`, UI component tests) |
+| AC-12 `minimum_score` scoped to the current class | **PARTIAL** — attempt start, quiz submit and symbolic completion are scoped; the Course Path has no class context (see below) |
+| AC-14 closed before enrolment | PASS for the supported flow (`close_at`); limitation below |
+
+### Known limitations and follow-up
+
+- **AC-12 follow-up task (not in this PR):** the Course Path request carries no class, so for a learner active in two classes of one course it reads both: a lesson can look unlocked (and its content and media readable) while starting the attempt in the other class is refused. Decided: do not add `classroomId` or change the Course Path API in this PR. A later task needs a product decision on which class the course page represents. Practical exposure today is nil: nothing in the application writes a non-null `minimum_score` and there is no configuration UI for it.
+- A rubric-only lesson can never satisfy `minimum_score`, because rubric grading does not write `attempt.score`.
+- AC-14: no application flow sets a delivery to `closed`; closing is the `close_at` time, which can be edited and has no history. Moving `close_at` before a learner's `enrolled_at` removes that quiz from the learner's indicators (the evidence itself stays). A learner who rejoins keeps the first `enrolled_at`.
+- PostgreSQL 17 CI is pending: database tests and the browser run were executed on a disposable PostgreSQL 18 only, so `course-builder-persistence.db.spec.ts` (asserts "PostgreSQL 17") is red locally for that reason.
+- E2E gap: the browser journey grade → release → withdraw → re-release is not fully covered. `lms-assignment-grading` stops at its schedule step on the base commit as well; that flow is covered by the real-PostgreSQL `assignment-grading-lifecycle.db.spec.ts` and `d1-grading-progress.db.spec.ts` only.

@@ -23,13 +23,14 @@ describe("LearningInsightsService scoped read models", () => {
     await expect(service.myDashboard(student)).resolves.toMatchObject({ classroom_count: 1, attempt_count: 2 });
   });
   it("gradebook: requires teacher review scope, keeps quiz (auto) and rubric (canonical) results separate and never mixes them", async () => {
-    const base = { learnerUserId: "l1", fullName: "A", status: "submitted", score: null, passed: null, releasedAt: null, releaseOrigin: null, submittedAt: null };
+    const base = { learnerUserId: "l1", fullName: "A", status: "submitted", attemptNumber: 1, score: null, passed: null, releasedAt: null, releaseOrigin: null, submittedAt: null };
     queryRaw
       .mockResolvedValueOnce([
-        { ...base, attemptId: "q1", assignmentId: "a1", title: "Quiz", kind: "knowledge_check", status: "evaluated", score: 80, passed: true, releasedAt: new Date(), releaseOrigin: "system_auto" },
-        { ...base, attemptId: "r1", assignmentId: "a2", title: "Blockly", kind: null },
-        { ...base, attemptId: "r2", assignmentId: "a3", title: "Final", kind: null },
-        { ...base, attemptId: "n1", assignmentId: "a4", title: "Plain", kind: null },
+        { ...base, attemptId: "q2", deliveryId: "d1", attemptNumber: 2, assignmentId: "a1", title: "Quiz", kind: "knowledge_check", status: "evaluated", score: 50, passed: false, releasedAt: new Date(), releaseOrigin: "system_auto" },
+        { ...base, attemptId: "q1", deliveryId: "d1", assignmentId: "a1", title: "Quiz", kind: "knowledge_check", status: "evaluated", score: 80, passed: true, releasedAt: new Date(), releaseOrigin: "system_auto" },
+        { ...base, attemptId: "r1", deliveryId: "d2", assignmentId: "a2", title: "Blockly", kind: null },
+        { ...base, attemptId: "r2", deliveryId: "d3", assignmentId: "a3", title: "Final", kind: null },
+        { ...base, attemptId: "n1", deliveryId: "d4", assignmentId: "a4", title: "Plain", kind: null },
       ])
       .mockResolvedValueOnce([
         { attemptId: "r1", maxPoints: 12, awardedPoints: 12 }, { attemptId: "r1", maxPoints: 8, awardedPoints: null },   // partial: one criterion ungraded
@@ -38,7 +39,9 @@ describe("LearningInsightsService scoped read models", () => {
     const rows = await service.gradebook(teacher, "classroom-1") as Array<Record<string, any>>;
     expect(scope.assertTeacherClassroomPermission).toHaveBeenCalledWith(teacher, "classroom-1", ["learning.work.review"]);
     const by = Object.fromEntries(rows.map((r) => [r.attemptId, r]));
-    expect(by.q1).toMatchObject({ resultKind: "quiz", percentage: 80, passed: true, rubric: null, released: true });
+    expect(by.q2).toMatchObject({ resultKind: "quiz", percentage: 50, bestScore: 80, latestScore: 50, passed: true, rubric: null, released: true });
+    expect(rows).toHaveLength(4);                                                                                          // one row per learner and delivery
+    expect(by.r1.official).toBeNull();
     expect(by.r1).toMatchObject({ resultKind: "rubric", graded: "partial", released: false, percentage: 60 });          // 12 of 20: the ungraded criterion counts in the maximum
     expect(by.r1.rubric).toMatchObject({ awarded: 12, max: 20, complete: false });
     expect(by.r2).toMatchObject({ resultKind: "rubric", graded: "complete", percentage: 60 });                           // 6 of 10, explicit zero counted as graded

@@ -260,10 +260,10 @@ test('Question Bank import: template, preview with row errors and duplicates, im
   await expect(panel.getByText('1 module completed')).toBeVisible();
   // the instructor's monitoring view agrees with the student's
   const teacherToken = await signIn(page, fixture.users.instructor.authUserId);
-  const monitored = (await api(page, teacherToken, 'GET', `/classrooms/${classroomId}/learner-progress`)).body as Array<{ fullName: string; progressPercent: number; lessonsCompleted: number; attemptsSubmitted: number; bestScore: number }>;
-  expect(monitored.find((m) => m.fullName === 'Phase 2.4.3 Test Student')).toMatchObject({ progressPercent: 100, lessonsCompleted: 1, attemptsSubmitted: 2, bestScore: 100 });
+  const monitored = (await api(page, teacherToken, 'GET', `/classrooms/${classroomId}/learner-progress`)).body as Array<{ fullName: string; progressPercent: number; lessonsCompleted: number; attemptsSubmitted: number; quizzesPassed: number; quizzesApplicable: number }>;
+  expect(monitored.find((m) => m.fullName === 'Phase 2.4.3 Test Student')).toMatchObject({ progressPercent: 100, lessonsCompleted: 1, attemptsSubmitted: 2, quizzesPassed: 1, quizzesApplicable: 1 });
   await page.goto(`/teacher/classes/${classroomId}`);
-  await expect(page.getByLabel('Learner progress').getByRole('row', { name: /Phase 2\.4\.3 Test Student.*100%.*1 \/ 1.*2.*100%/ })).toBeVisible();
+  await expect(page.getByLabel('Learner progress').getByRole('row', { name: /Phase 2\.4\.3 Test Student.*100%.*1 \/ 1 lessons.*1 \/ 1 passed.*None assigned.*2/ })).toBeVisible();
   // instructor reviews the weighted quiz attempts and drills into the student's lessons (browser UI)
   const quizResults = page.getByLabel('Quiz results');
   await expect(quizResults.getByRole('row', { name: /Phase 2\.4\.3 Test Student.*Imported quiz.*#1.*1 \/ 4.*25% \(pass 70%\).*Not passed/ })).toBeVisible();
@@ -271,7 +271,7 @@ test('Question Bank import: template, preview with row errors and duplicates, im
   await page.getByRole('button', { name: 'Show lessons for Phase 2.4.3 Test Student' }).click();
   await expect(page.getByLabel('Lessons of Phase 2.4.3 Test Student').getByText(/1\. Safe robot motion/)).toBeVisible();
   await expect(page.getByLabel('Lessons of Phase 2.4.3 Test Student').getByText('Completed')).toBeVisible();
-  await expect(page.getByLabel('Lessons of Phase 2.4.3 Test Student').getByText('Best 100%')).toBeVisible();
+  await expect(page.getByLabel('Lessons of Phase 2.4.3 Test Student').getByText(/Best 100%/)).toBeVisible();
   expect([403, 404]).toContain((await api(page, studentToken, 'GET', `/classrooms/${classroomId}/quiz-results`)).status);
   // students cannot read instructor monitoring, and another school's admin cannot either
   expect([403, 404]).toContain((await api(page, studentToken, 'GET', `/classrooms/${classroomId}/learner-progress`)).status);

@@ -44,3 +44,12 @@ export function formatClock(ms: number): string {
   const s = ms / 1000;
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 }
+
+/**
+ * D1 v2: every score percentage is shown as a whole number, rounded DOWN, so the figure on screen never reaches a pass mark
+ * that the attempt did not reach (79.5% of an 80% mark reads 79%, not 80%). Only the display changes: stored scores and the
+ * recorded Passed outcome are untouched. The epsilon absorbs binary noise such as (29 / 100) * 100 = 28.999999999999996.
+ */
+export function formatPercent(value: number | string | null | undefined, empty = '—'): string {
+  return value === null || value === undefined ? empty : `${Math.floor(Number(value) + 1e-9)}%`;
+}
