@@ -28,9 +28,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 
 describe('TeacherSubmissionReview: physical demonstration approval', () => {
   let container: HTMLDivElement; let root: Root;
-  const text = () => container.textContent ?? '';
-  const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
-  beforeEach(() => {
+    beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); vi.clearAllMocks();
     mocks.forSubmission.mockResolvedValue([]); mocks.capabilities.mockResolvedValue({ physicalEnabled: false });
     mocks.robots.mockResolvedValue([{ robotId: 'r1', name: 'Rig', serialNo: 'X', reservation: 'this_classroom' }]);
@@ -44,48 +42,54 @@ describe('TeacherSubmissionReview: physical demonstration approval', () => {
     for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   };
 
-  it('a Python submission opened from the class shows the program and the Approve panel, apart from the grade', async () => {
+  const dlg = () => document.querySelector('[role="dialog"]');
+  const dbutton = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+  const pressAndWait = async (el: HTMLElement | undefined) => { await act(async () => { el!.click(); }); for (let i = 0; i < 3; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+  const card = () => container.querySelector('[data-testid="physical-approval-card"]')!;
+
+  it('a Python submission opened from the class shows the program and a compact approval card, apart from the grade', async () => {
     await open();
     expect(container.querySelector('[data-testid="source"]')!.textContent).toBe('robot.home()');
-    const section = container.querySelector('section[aria-label="Physical demonstration"]')!;
-    expect(section.textContent).toContain('separate from grading');
-    expect(section.querySelector('[data-testid="approval-eligibility"]')!.getAttribute('data-eligible')).toBe('true');
-    expect(text()).toContain('Ready for approval');
-    expect(text()).toContain('Simulation: mujoco');
+    expect(card().textContent).toContain('Separate from grading');
+    expect(card().querySelector('[data-testid="approval-eligibility"]')!.getAttribute('data-eligible')).toBe('true');
+    expect(card().querySelector('select, input[type="checkbox"]')).toBeNull();
+    await pressAndWait(dbutton('Review & Approve'));
+    expect(dlg()!.textContent).toContain('Ada'); expect(dlg()!.textContent).toContain('Wave'); expect(dlg()!.textContent).toContain('mujoco');
   });
 
-  it('a Blockly submission gets the same panel', async () => {
+  it('a Blockly submission gets the same card', async () => {
     await open({ program_version: python('blockly') });
-    expect(container.querySelector('section[aria-label="Physical demonstration"]')).not.toBeNull();
+    expect(card()).not.toBeNull();
   });
 
   it('Approve sends the chosen robot for this submission, and never touches grading', async () => {
     await open();
-    await act(async () => { button('Approve')!.click(); });
+    await pressAndWait(dbutton('Review & Approve')); await pressAndWait(dbutton('Approve for Simulation Run'));
     expect(mocks.approve).toHaveBeenCalledWith('tok', 'sub-1', 'r1', false);
     expect(mocks.assess).not.toHaveBeenCalled(); expect(mocks.release).not.toHaveBeenCalled();
   });
 
   it('a run that was not MuJoCo, or a student who left, disables Approve and says why; grading stays usable', async () => {
-    mocks.eligibility.mockResolvedValue({ eligible: false, problems: [{ code: 'SIMULATION_NOT_MUJOCO', message: 'Only a program that was simulated with MuJoCo can be sent to a robot (this run used a different engine).' }, { code: 'STUDENT_NOT_IN_CLASS', message: 'The student is no longer an active member of this classroom.' }], simulation: { engine: 'mock', state: 'COMPLETED', verdict: 'NOT_EVALUATED' } });
+    mocks.eligibility.mockResolvedValue({ eligible: false, problems: [{ code: 'SIMULATION_NOT_MUJOCO', message: 'Only a program that was simulated with MuJoCo can be sent to a robot (this run used a different engine).' }, { code: 'STUDENT_NOT_IN_CLASS', message: 'The student is no longer an active member of this class.' }], simulation: { engine: 'mock', state: 'COMPLETED', verdict: 'NOT_EVALUATED' } });
     await open();
-    expect(text()).toContain('Not ready for approval');
-    expect(text()).toContain('simulated with MuJoCo');
-    expect(text()).toContain('no longer an active member');
-    expect(button('Approve')!.disabled).toBe(true);
+    expect(card().textContent).toContain('Not ready for approval');
+    await pressAndWait(dbutton('View Requirements'));
+    expect(dlg()!.textContent).toContain('simulated with MuJoCo'); expect(dlg()!.textContent).toContain('no longer an active member');
+    expect(dbutton('Approve for Simulation Run')!.disabled).toBe(true);
     expect(container.querySelector('section[aria-label="Submitted answers"]')).not.toBeNull();
   });
 
   it('with no Lab Session it says to start one, and offers no Approve', async () => {
     mocks.robots.mockResolvedValue([{ robotId: 'r1', name: 'Rig', serialNo: 'X', reservation: 'none' }]);
     await open();
-    expect(text()).toContain('Start a Lab Session');
-    expect(button('Approve')).toBeUndefined();
+    await pressAndWait(dbutton('View Requirements'));
+    expect(dlg()!.textContent).toContain('Start a Lab Session');
+    expect(dbutton('Approve for Simulation Run')).toBeUndefined();
   });
 
   it('a submission that is not a Python/Blockly program has no robot panel', async () => {
     await open({ program_version: { id: 'pv2', versionNumber: 1, robotProgram: { steps: [] }, workspaceJson: { blocks: {} } } });
-    expect(container.querySelector('section[aria-label="Physical demonstration"]')).toBeNull();
+    expect(container.querySelector('[data-testid="physical-approval-card"]')).toBeNull();
     expect(mocks.forSubmission).not.toHaveBeenCalled();
   });
 

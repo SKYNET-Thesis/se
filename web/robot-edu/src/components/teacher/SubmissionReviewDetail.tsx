@@ -19,6 +19,12 @@ import { RobotExecutionPanel } from '../robot/RobotExecutionPanel';
 import { PythonSourceViewer } from '../learning/PythonSourceViewer';
 import { PythonSimulationEvidence } from './PythonSimulationEvidence';
 
+/** Number of robot commands: the stored program's steps, else what the Edge reported for the submitted run. Null when neither says. */
+const commandCount = (program: unknown, simulation: unknown): number | null => {
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : null);
+  return count((program as { steps?: unknown } | null)?.steps) ?? count((simulation as { steps?: unknown } | null)?.steps);
+};
+
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
 
 const Card = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
@@ -181,7 +187,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           {item.python_simulation && <PythonSimulationEvidence evidence={item.python_simulation} />}
         </Card>
 
-        {classroomId && ['python', 'blockly'].includes((item.program_version?.workspaceJson as { language?: string } | null)?.language ?? '') ? <RobotExecutionPanel variant="card" submissionId={submissionId} classroomId={classroomId} token={token} /> : null}
+        {classroomId && ['python', 'blockly'].includes((item.program_version?.workspaceJson as { language?: string } | null)?.language ?? '') ? <RobotExecutionPanel variant="card" submissionId={submissionId} classroomId={classroomId} token={token} summary={{ student: item.full_name, assignment: item.assignment_title, language: (item.program_version?.workspaceJson as { language?: string } | null)?.language ?? null, commands: commandCount(item.program_version?.robotProgram, item.python_simulation?.simulation), sourceSha256: (item.program_version?.workspaceJson as { sourceSha256?: string } | null)?.sourceSha256 ?? null }} /> : null}
 
         <Card title="Attachments">
           {files.isLoading && <p className="text-sm text-ink-muted">Loading attachments…</p>}

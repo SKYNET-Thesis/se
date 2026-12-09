@@ -127,28 +127,60 @@ test('Instructor Approval in the UI: eligible submission -> Approve (fake follow
   // 3. without a Lab Session the panel tells the Instructor to start one; nothing can be approved
   await page.goto(`/teacher/classes/${CL}/submissions/${bl}`);
   await expect(page.getByTestId('approval-eligibility')).toHaveAttribute('data-eligible', 'true', { timeout: 30_000 });
-  await expect(page.getByText('Start a Lab Session for this classroom first.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Approve and send to Edge/ })).toHaveCount(0);
+  await expect(page.locator('main, body').first().locator('select, input[type="checkbox"]')).toHaveCount(0);   // UI5: nothing but the compact card on the page
+  await page.getByRole('button', { name: 'View Requirements' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Start a Lab Session for this classroom first.');
+  await expect(page.getByRole('button', { name: /Approve for/ })).toHaveCount(0);
+  await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
   const ls = await call(page, itoken, 'POST', `/classrooms/${CL}/lab-sessions`, { robotId: robot, durationMinutes: 30 });   // setup through the API (the Lab Session UI is covered by lab-session-management.spec)
   expect([200, 201]).toContain(ls.status);
 
   // 1-2. the review shows the frozen source and the MuJoCo evaluation; 4. click Approve
+  await page.route('**/robot-execution-capabilities', (r) => r.fulfill({ json: { physicalEnabled: true } }));   // UI-only evidence for the Real Robot confirmation: the approve request is never sent
+  await page.reload();
+  await expect(page.getByTestId('approval-eligibility')).toHaveAttribute('data-eligible', 'true', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Review & Approve' }).click();
+  await expect(page.getByRole('radio', { name: 'Simulation run' })).toBeChecked(); await expect(page.getByRole('radio', { name: 'Real SO-101 robot' })).not.toBeChecked();
+  await page.getByRole('radio', { name: 'Real SO-101 robot' }).check();
+  await expect(page.getByRole('button', { name: 'Approve for Real Robot' })).toBeDisabled();
+  await shot(page, 'ui5-modal-real-robot');
+  await page.getByRole('checkbox', { name: 'Confirm real robot' }).check();
+  await expect(page.getByRole('button', { name: 'Approve for Real Robot' })).toBeEnabled();
+  await page.unroute('**/robot-execution-capabilities');
   await page.reload();
   await expect(page.getByTestId('approval-eligibility')).toHaveAttribute('data-eligible', 'true', { timeout: 30_000 });
   await expect(page.locator('body')).toContainText('robot.move_joint("wrist_flex", -20, 2)');
-  await expect(page.getByTestId('approval-eligibility')).toContainText(/mujoco/i);
-  await shot(page, 'closure-approval-before');
-  const approve = page.getByRole('button', { name: /Approve and send to Edge/ });
+  await shot(page, 'ui5-inline-card');
+  await page.getByRole('button', { name: 'Review & Approve' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText(/mujoco/i); await expect(dlg).toContainText('Fake Follower / Simulation Run');
+  await expect(dlg).toContainText(/Source SHA-256/);
+  await shot(page, 'ui5-modal-eligible-1440');
+  for (const [w, h] of [[1366, 768], [768, 1024], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);   // no horizontal overflow
+    await expect(page.getByRole('button', { name: 'Approve for Simulation Run' })).toBeInViewport();            // footer reachable
+    await shot(page, `ui5-modal-eligible-${w}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const approve = page.getByRole('button', { name: 'Approve for Simulation Run' });
   await expect(approve).toBeEnabled();
   const posts: string[] = []; page.on('request', (r) => { if (r.method() === 'POST' && /robot-executions$/.test(r.url())) posts.push(r.url()); });
   await approve.dblclick();                                                              // 9. a double click still approves once
-  await expect(page.getByText(/APPROVED|Approved/).first()).toBeVisible({ timeout: 30_000 });   // 6. the UI updates
-  await expect(approve).toBeDisabled();                                                  // one open execution per robot: the button locks
+  await expect(dlg.getByText(/Approved/).first()).toBeVisible({ timeout: 30_000 });   // 6. the UI updates, no reload
+  await expect(approve).toHaveCount(0);                                                  // one open execution per robot: the approve button is gone
+  await shot(page, 'ui5-modal-approved');
+  await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'View Details' })).toBeVisible();
+  await shot(page, 'ui5-inline-approved');
   expect(posts.length).toBe(1);
   const row = psql(`select state||'|'||physical||'|'||jsonb_array_length(plan->'steps') from public.python_robot_executions where submission_id='${bl}'`);   // 5. exactly one APPROVED execution
   expect(row).toBe('APPROVED|false|5');
   expect(psql(`select count(*) from public.python_robot_executions where submission_id='${bl}'`)).toBe('1');
   await shot(page, 'closure-approval-after');
+  await page.getByRole('button', { name: 'View Details' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Approved'); await expect(page.getByRole('button', { name: /^Start/ })).toHaveCount(0);   // the Instructor can only follow or Stop: the Operator starts it
+  await page.keyboard.press('Escape');
   const again = await call(page, itoken, 'POST', `/submissions/${bl}/robot-executions`, { robotId: robot });
   expect(again.status).toBe(409); expect(again.body.code).toBe('ROBOT_BUSY');
   const physical = await call(page, itoken, 'POST', `/submissions/${py}/robot-executions`, { robotId: robot, physical: true });
@@ -161,9 +193,11 @@ test('Instructor Approval in the UI: eligible submission -> Approve (fake follow
     await call(page, itoken, 'POST', `/robot-executions/${psql(`select id from public.python_robot_executions where submission_id='${bl}'`)}/stop`, {});   // free the robot so only eligibility can refuse
     await page.goto(`/teacher/classes/${CL}/submissions/${py}`);
     await expect(page.getByTestId('approval-eligibility')).toHaveAttribute('data-eligible', 'false', { timeout: 30_000 });
-    await expect(page.getByTestId('approval-eligibility')).toContainText(/no longer an active member/i);
-    await expect(page.getByRole('button', { name: /Approve and send to Edge/ })).toBeDisabled();
-    await shot(page, 'closure-approval-ineligible');
+    await page.getByRole('button', { name: 'View Requirements' }).click();
+    await expect(page.getByRole('dialog')).toContainText(/no longer an active member/i);
+    await expect(page.getByRole('button', { name: 'Approve for Simulation Run' })).toBeDisabled();
+    await shot(page, 'ui5-modal-ineligible');
+    await page.keyboard.press('Escape');
     const refused = await call(page, itoken, 'POST', `/submissions/${py}/robot-executions`, { robotId: robot });
     expect(refused.status).toBe(409); expect(refused.body.code).toBe('STUDENT_NOT_IN_CLASS');
     expect(psql(`select count(*) from public.python_robot_executions where submission_id='${py}'`)).toBe('0');
