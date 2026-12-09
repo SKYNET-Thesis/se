@@ -45,7 +45,7 @@ Production URL, health/version endpoint, feature flags (`ROBOT_EXECUTION_ENABLED
 ## Rollback
 - Backend/Web: revert the merge commit on `main` (new PR) or re-run deploy of `d1e6185`. No migration, so no data rollback.
 - Desktop: reinstall previous .deb/AppImage (0.3.6 or earlier); `execution.json` can keep the older Edge release.
-- Edge: point `execution.json` `agentDir` back to the previous `release-<sha>/agent`; the outbox directory is forward/backward tolerant (unknown statuses ignored → re-flushed as pending is not guaranteed: drain outbox first).
+- Edge: point `execution.json` `agentDir` back to the previous `release-<sha>/agent`; drain the result outbox first (open Approved Programs while online); older Edge releases do not read the outbox.
 
 ## Known risks
 - Edge treats server state CANCELLED as unclear (bounded retries; unreachable in Production).
