@@ -21,7 +21,7 @@ Captured from the release-candidate build on an isolated stack with synthetic da
 | | |
 |---|---|
 | ![Student — My Learning](docs/readme/student-my-learning.png) **Student dashboard** | ![Blockly Lab](docs/readme/blockly-lab.png) **Blockly Lab** — generated Python, MuJoCo replay, PASS |
-| ![Python Lab](docs/readme/python-lab.png) **Python Lab** — Run & Evaluate on MuJoCo | ![Instructor review](docs/readme/instructor-review.png) **Instructor review** — frozen program evidence |
+| ![Python Lab](docs/readme/python-lab.png) **Python Lab** — Run & Evaluate on MuJoCo | ![Instructor approval](docs/readme/instructor-approval-modal.png) **Instructor review** — physical approval opens in a dialog; an Operator still starts it |
 | ![Course management](docs/readme/course-management.png) **Course management** — import / export | ![Desktop Operator](docs/readme/desktop-operator.png) **VISTA Lab Station** — Operator sign-in |
 
 ## Architecture
