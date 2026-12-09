@@ -40,9 +40,10 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
     const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } });
-    const device = async (organizationId: string) => {
-      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${teacher.id}::uuid) RETURNING id`;
-      return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId: null };
+    // SEC-1: a device claims only the robot it is bound to (robot_devices.robot_id). By default the test device is bound to this world's robot; pass null for an unbound one.
+    const device = async (organizationId: string, robotId: string | null = robot.id) => {
+      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,robot_id,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${robotId}::uuid,${teacher.id}::uuid) RETURNING id`;
+      return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId };
     };
     const session = async () => db.$executeRaw`INSERT INTO public.classroom_lab_sessions(organization_id,classroom_id,robot_id,instructor_user_id,state,expires_at) VALUES(${x.org.id}::uuid,${x.room.id}::uuid,${robot.id}::uuid,${teacher.id}::uuid,'active',now()+interval '1 hour')`;
     return { x, robot, submission, teacher: user(teacher.id), student: user(student.user.id), stranger: user(randomUUID()), device, session };
@@ -148,5 +149,30 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     delete process.env.ROBOT_EXECUTION_ENABLED;
     await expect(service.mine(w.student)).rejects.toMatchObject({ response: { code: 'ROBOT_EXECUTION_NOT_AVAILABLE' } });
     process.env.ROBOT_EXECUTION_ENABLED = 'true';
+  });
+
+  it('SEC-1 (F-B): a device claims only the robot it is bound to; an unbound or differently bound device sees and claims nothing, and a re-bound device is told to stop', async () => {
+    const w = await world(); await w.session();
+    const approved = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    const other = await db.robots.create({ data: { name: 'Other', serial_no: `O-${randomUUID().slice(0, 6)}`, model_name: 'SO-101', status: 'available', owner_organization_id: w.x.org.id } });
+    const unbound = await w.device(w.x.org.id, null); const wrongRobot = await w.device(w.x.org.id, other.id); const bound = await w.device(w.x.org.id);
+    // same school, wrong or no binding: the approval is neither listed nor claimable (404-style, no hint that it exists)
+    for (const d of [unbound, wrongRobot]) {
+      expect(await service.pending(d)).toEqual([]);
+      await expect(service.claim(d, approved.id)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    }
+    expect((await db.$queryRaw<Array<{ state: string }>>`SELECT state FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.state).toBe('APPROVED');   // nothing changed
+    expect((await service.pending(bound)).map((e) => e.id)).toEqual([approved.id]);
+    await expect(service.claim(bound, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+    expect(await service.heartbeat(bound, approved.id)).toEqual({ stop: false });
+    // the live binding changed while the program runs: the claimant is told to stop and the execution is no longer renewed
+    const before = (await db.$queryRaw<Array<{ updated_at: Date }>>`SELECT updated_at FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.updated_at;
+    expect(await service.heartbeat({ ...bound, robotId: other.id }, approved.id)).toEqual({ stop: true });
+    expect((await db.$queryRaw<Array<{ updated_at: Date }>>`SELECT updated_at FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.updated_at).toEqual(before);
+    // a device of another school never sees it, even when bound to the same robot id
+    const foreign = await createWorld(db);
+    const alien = await w.device(foreign.org.id, w.robot.id);
+    expect(await service.pending(alien)).toEqual([]);
+    await expect(service.claim(alien, approved.id)).rejects.toBeDefined();
   });
 });

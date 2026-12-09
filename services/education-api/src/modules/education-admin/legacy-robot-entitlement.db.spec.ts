@@ -92,9 +92,11 @@ describeDb('real PostgreSQL WF-01 pre-ownership robot shared by two schools', ()
       expect(await admin.eligibleRobots(s.schoolAdmin, s.x.room.id)).toEqual([expect.objectContaining({ id: robot.id, allocated: true })]);
       const lab = await labs.start(s.teacher, s.x.room.id, { robotId: robot.id }) as { id: string };
       const approved = await executions.approve(s.teacher, s.submission.id, { robotId: robot.id });
-      await expect(executions.claim(s.device, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
-      expect(await executions.heartbeat(s.device, approved.id)).toEqual({ stop: false });
-      await executions.result(s.device, approved.id, { state: 'COMPLETED', stepsDone: 1, engine: 'fake-follower', physical: false });
+      const station = { ...s.device, robotId: robot.id };   // SEC-1: each school's Edge device is bound to the (legacy shared) robot it serves
+      await db.$executeRaw`UPDATE public.robot_devices SET robot_id=${robot.id}::uuid WHERE id=${s.device.id}::uuid`;
+      await expect(executions.claim(station, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+      expect(await executions.heartbeat(station, approved.id)).toEqual({ stop: false });
+      await executions.result(station, approved.id, { state: 'COMPLETED', stepsDone: 1, engine: 'fake-follower', physical: false });
       await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE id=${lab.id}::uuid`;
     }
     expect(await snapshot(robot.id)).toEqual(before);

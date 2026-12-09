@@ -209,7 +209,9 @@ export class RobotExecutionService {
   async pending(device: AuthenticatedDevice) {
     await this.ready();
     await this.expire();
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND state='APPROVED' ORDER BY created_at LIMIT 20`;
+    // SEC-1 (F-B): a device only sees executions of the ONE robot it is bound to. An unbound device sees nothing: it is never a default for every robot of the school.
+    if (!device.robotId) return [];
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND robot_id=${device.robotId}::uuid AND state='APPROVED' ORDER BY created_at LIMIT 20`;
     const context = await this.describe(rows.map((r) => r.id));
     return rows.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null }));
   }
@@ -261,10 +263,12 @@ export class RobotExecutionService {
   /** The Edge asks while running; `stop` is true as soon as the Instructor asked or the reservation is gone. */
   async heartbeat(device: AuthenticatedDevice, executionId: string) {
     await this.ready();
-    const row = await this.deviceRow(device, executionId, true);
-    await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='RUNNING', updated_at=now() WHERE id=${executionId}::uuid AND state IN ('CLAIMED','RUNNING')`;
+    const row = await this.deviceRow(device, executionId, true, false);
+    // The binding is re-read from the live device on every request: a device that was re-bound or unbound mid-run is told to stop, and no longer renews the execution.
+    const bound = device.robotId === row.robot_id;
+    if (bound) await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='RUNNING', updated_at=now() WHERE id=${executionId}::uuid AND state IN ('CLAIMED','RUNNING')`;
     const reserved = (await this.openSession(row.classroom_id, row.robot_id)) === row.lab_session_id;
-    return { stop: row.stop_requested_at !== null || !reserved || FINAL.has(row.state) };
+    return { stop: row.stop_requested_at !== null || !reserved || !bound || FINAL.has(row.state) };
   }
 
   async result(device: AuthenticatedDevice, executionId: string, body: { state?: string; code?: string | null; stepsDone?: number; engine?: string; physical?: boolean }) {
@@ -282,9 +286,10 @@ export class RobotExecutionService {
     return project(updated!);
   }
 
-  private async deviceRow(device: AuthenticatedDevice, executionId: string, claimedByMe = false): Promise<ExecutionRow> {
+  /** `requireBinding`: the device must be bound to the robot of this execution (claim). The claimant may still REPORT (result) and be told to stop (heartbeat) after a re-binding. */
+  private async deviceRow(device: AuthenticatedDevice, executionId: string, claimedByMe = false, requireBinding = true): Promise<ExecutionRow> {
     const [row] = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE id=${executionId}::uuid AND organization_id=${device.organizationId}::uuid`;
-    if (!row || (claimedByMe && row.device_id !== device.id)) throw new NotFoundException({ code: "EXECUTION_NOT_FOUND", message: "Execution was not found." });
+    if (!row || (claimedByMe && row.device_id !== device.id) || (requireBinding && !claimedByMe && device.robotId !== row.robot_id)) throw new NotFoundException({ code: "EXECUTION_NOT_FOUND", message: "Execution was not found." });
     return row;
   }
 }
