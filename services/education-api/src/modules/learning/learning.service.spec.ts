@@ -539,7 +539,7 @@ describe("LearningService assignment delivery", () => {
 
     await expect(blockedService.startAttempt(user, "ca-locked"))
       .rejects.toThrow(ConflictException);
-    expect(mockProgression.assertPrerequisites).toHaveBeenCalledWith(expect.anything(), user.vistaUserId, "lesson-2");
+    expect(mockProgression.assertPrerequisites).toHaveBeenCalledWith(expect.anything(), user.vistaUserId, "lesson-2", { classroomId: "class-1" });
   });
 });
 

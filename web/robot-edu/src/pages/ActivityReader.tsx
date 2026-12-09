@@ -32,6 +32,7 @@ import { useAttemptViewerScope } from '../components/digital-twin/useAttemptView
 import { useActivityProgress } from '../components/learning/useActivityProgress';
 import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
 import { requiresDesktopLab } from '../lib/desktopLabLink';
+import { formatPercent } from '../utils/format';
 
 function RobotReadinessPanel({
   lesson,
@@ -796,7 +797,7 @@ function PracticeQuiz({
             {result.passed ? 'Knowledge Check Passed!' : 'Did not meet passing criteria'}
           </h1>
           <p className="mt-3 text-base text-ink-muted">
-            Score: {result.score}% — verified by the server.
+            Score: {formatPercent(result.score)} — verified by the server.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             {result.passed ? (

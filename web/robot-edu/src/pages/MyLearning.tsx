@@ -9,6 +9,7 @@ import { ProgressBar } from '../components/ui/ProgressBar';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { countLabel } from '../lib/terms';
 import { progressionApi, type ApiStudentQuiz, type CoursePathResponse } from '../lib/api';
+import { formatPercent } from '../utils/format';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { describeLearningLoadFailure } from '../queries/learningLoadError';
 import { cn } from '../utils/cn';
@@ -415,7 +416,8 @@ export function MyLearning() {
                   <div className="grid gap-6">
                     {quizzes.map((quiz) => {
                       const badge = getQuizStatusBadge(quiz.status);
-                      const cta = getQuizCta(quiz.status);
+                      // An open retake keeps the earlier result on screen; only the call to action changes.
+                      const cta = getQuizCta(quiz.retake_in_progress ? 'in_progress' : quiz.status);
 
                       return (
                         <article
@@ -439,16 +441,19 @@ export function MyLearning() {
                           </div>
 
                           {quiz.score !== null && quiz.score !== undefined && (
-                            <div className="mt-4 flex items-center gap-2 text-sm border-t border-line pt-3">
-                              <span className="text-ink-muted">Score:</span>
+                            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm border-t border-line pt-3">
+                              <span className="text-ink-muted">Latest score:</span>
                               <span
                                 className={cn(
                                   'font-bold',
                                   quiz.status === 'passed' ? 'text-ok' : 'text-danger'
                                 )}
                               >
-                                {quiz.score}%
+                                {formatPercent(quiz.score)}
                               </span>
+                              {quiz.best_score !== null && quiz.best_score !== undefined && (
+                                <span className="text-ink-muted">Best score: <span className="font-bold text-ink">{formatPercent(quiz.best_score)}</span></span>
+                              )}
                               {quiz.pass_percent && (
                                 <span className="text-xs text-ink-subtle">
                                   (Passing: {quiz.pass_percent}%)
@@ -456,6 +461,8 @@ export function MyLearning() {
                               )}
                             </div>
                           )}
+
+                          {quiz.retake_in_progress && <p className="mt-2 text-sm text-ink-muted">Retake in progress. Your earlier result is kept until the retake is graded.</p>}
 
                           <div className="mt-5 flex flex-wrap items-center gap-3">
                             <Button

@@ -59,7 +59,7 @@ test('rubric levels: template, descriptors, partial draft, release gate, student
   // 4. complete the rubric (levels 4 and 2) and release; the Blockly example 4,3,3,4,2 = 31/36
   await pick(3, '4'); await pick(4, '2');
   await expect(page.getByTestId('live-rubric-summary')).toContainText('31 / 36');
-  await expect(page.getByTestId('live-rubric-summary')).toContainText('86.11%');
+  await expect(page.getByTestId('live-rubric-summary')).toContainText('86%');
   await expect(page.getByTestId('live-rubric-summary')).toContainText('8.61/10');
   await page.getByRole('button', { name: 'Save assessment' }).click();
   await expect.poll(async () => ((await call(page, teacherToken, 'GET', `/submissions/${submissionId}/assessment`)).body.scores as unknown[] | undefined)?.length).toBe(5);
@@ -77,6 +77,6 @@ test('rubric levels: template, descriptors, partial draft, release gate, student
   await studentPage.goto('/assignments'); await studentPage.getByText('Completed').first().click();
   await expect(studentPage.getByText(/31 \/ 36|86\.11/).first()).toBeVisible();
   await page.goto(`/teacher/classes/${f.classroomId}`);
-  await expect(page.getByRole('region', { name: 'Gradebook' }).or(page.getByLabel('Gradebook'))).toContainText('31 / 36 · 86.11% · 8.61/10');
+  await expect(page.getByRole('region', { name: 'Gradebook' }).or(page.getByLabel('Gradebook'))).toContainText('31 / 36 · 86% · 8.61/10');
   await page.screenshot({ path: `${process.env.VISTA_E2E_SCREENSHOT_DIR ?? '/tmp'}/rubric-levels-gradebook.png`, fullPage: true });
 });

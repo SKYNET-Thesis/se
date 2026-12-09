@@ -33,6 +33,7 @@ import { acceptsAttachments } from '../components/submission/submissionState';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { displayedWorkspace, lockNotice, workspaceLock } from '../components/submission/workspaceAccess';
 import { moduleProgressAfterRun, resultCopy } from './practiceResultModel';
+import { formatPercent } from '../utils/format';
 
 /** Outcome stored by the original knowledge check, which kept no question snapshot. Shown as recorded; never rebuilt or regraded. */
 function recordedKnowledgeCheck(value: unknown): { score: number; passPercent: number | null; passed: boolean } | null {
@@ -47,7 +48,7 @@ function RecordedQuizResult({ title, result, submittedAt, attemptsTo }: { title:
       <section aria-labelledby="recorded-result" className="rounded-xl border border-line bg-surface p-6">
         <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">{title}</p>
         <h1 id="recorded-result" className="mt-1 text-xl font-semibold text-ink">Recorded result</h1>
-        <p className="mt-3 text-sm text-ink">Score: {result.score}%{result.passPercent === null ? '' : ` · Pass mark: ${result.passPercent}%`}</p>
+        <p className="mt-3 text-sm text-ink">Score: {formatPercent(result.score)}{result.passPercent === null ? '' : ` · Pass mark: ${result.passPercent}%`}</p>
         <p className="mt-1 text-sm font-semibold text-ink">{result.passed ? 'Passed' : 'Not passed'}</p>
         {submittedAt && <p className="mt-1 text-sm text-ink-muted">Submitted {new Date(submittedAt).toLocaleString()}</p>}
         <p className="mt-4 text-sm text-ink-muted">Question-by-question detail was not recorded for this attempt, so only the stored outcome is shown.</p>

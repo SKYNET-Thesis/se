@@ -179,12 +179,12 @@ describeDb('real PostgreSQL learning progression journey', () => {
     const f = await fixture();
     const before = await insights.learnerProgress(f.admin, f.x.room.id);
     expect(before).toHaveLength(1);
-    expect(before[0]).toMatchObject({ learnerUserId: f.s.user.id, lessonCount: 2, lessonsCompleted: 0, progressPercent: 0, attemptsSubmitted: 0, bestScore: null });
+    expect(before[0]).toMatchObject({ learnerUserId: f.s.user.id, lessonCount: 2, lessonsCompleted: 0, progressPercent: 0, attemptsSubmitted: 0, quizzesPassed: 0, quizzesApplicable: 1, rubricsGraded: 0, rubricsApplicable: 0, latestOfficialGrade: null });
     await activities.completeSelfReport(f.user, f.reading1.id);
     const a = await learning.startAttempt(f.user, f.quizDelivery.id) as { id: string };
     await progression.submitKnowledgeCheck(f.user, a.id, answers(f, 'a', 'a'));
     const after = (await insights.learnerProgress(f.admin, f.x.room.id))[0];
-    expect(after).toMatchObject({ lessonsCompleted: 1, progressPercent: 50, attemptsSubmitted: 1, bestScore: 100 });
+    expect(after).toMatchObject({ lessonsCompleted: 1, progressPercent: 50, attemptsSubmitted: 1, quizzesPassed: 1, quizzesApplicable: 1 });
     expect(after.progressPercent).toBe((await progression.coursePath(f.user, f.x.course.id)).progressPercent);
 
     const outsider = schoolAdminUser((await createWorld(db)).org.id);
@@ -218,7 +218,7 @@ describeDb('real PostgreSQL learning progression journey', () => {
     expect(results[0]).toMatchObject({ learnerUserId: f.s.user.id, quizTitle: 'Quiz' });
 
     const drill = await insights.learnerLessonProgress(f.admin, f.x.room.id, f.s.user.id);
-    expect(drill.lessons.map((l) => [l.ordinal, l.status, l.bestQuizScore, l.attempts])).toEqual([[1, 'completed', 100, 2], [2, 'not_started', null, 0]]);
+    expect(drill.lessons.map((l) => [l.ordinal, l.status, l.assignments.map((x) => x.quiz?.bestScore ?? null), l.attempts])).toEqual([[1, 'completed', [100], 2], [2, 'not_started', [], 0]]);
 
     // another school's admin, a student, and a learner who is not enrolled in this classroom are all refused
     const outsider = schoolAdminUser((await createWorld(db)).org.id);
