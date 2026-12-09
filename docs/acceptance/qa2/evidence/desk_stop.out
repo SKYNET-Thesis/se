@@ -1,0 +1,5 @@
+EVIDENCE {"step":"F-D","phase":"1 no session at all (no Student, no Operator)","stopsAllAllowed":true,"blockedStops":[],"startArmAllDenied":true,"openStarts":[],"stops":["edge:disconnect","edge:calibration-stop","edge:teleop-disable","edge:teleop-estop","edge:teleop-disconnect","edge:safety-estop","edge:physical-disarm","program:stop","lelab:stop","lelab:disarm"]}
+EVIDENCE {"step":"F-D operator login","ok":true}
+EVIDENCE {"step":"F-D","phase":"2 Operator-only, no Student session","stopsAllAllowed":true,"blockedStops":[],"studentSession":false}
+EVIDENCE {"step":"F-D guarded call after revoke","denied":true,"error":"operator_required:missing_robot_control"}
+EVIDENCE {"step":"F-D","phase":"3 Operator revoked (membership suspended)","stopsAllAllowed":true,"blockedStops":[],"startArmAllDenied":true,"openStarts":[],"stops":["edge:disconnect","edge:calibration-stop","edge:teleop-disable","edge:teleop-estop","edge:teleop-disconnect","edge:safety-estop","edge:physical-disarm","program:stop","lelab:stop","lelab:disarm"]}

@@ -14,7 +14,7 @@ test('Student sees the finished physical-demonstration result without any robot/
   const text = (await section.innerText()).toLowerCase();
   expect(text).toContain('completed'); expect(text).toContain('practice run (no real robot)'); expect(text).not.toContain('real robot ·');
   const serial = psql("select serial_no from robots where id='" + String(fixture.allocatedRobotId) + "'").toLowerCase();
-  const device = psql("select id from robot_devices where name like 'qa1-desktop-station%'").toLowerCase();
+  const device = psql("select id from robot_devices where name like 'qa%-desktop-station%'").toLowerCase();
   const html = (await page.content()).toLowerCase();
   for (const secret of [serial, device, 'device-key', 'plansha', 'plan_sha256', 'enrollment']) expect(html, `page must not contain ${secret}`).not.toContain(secret);
   await page.screenshot({ path: `${process.env.VISTA_QA_SHOTS ?? '/tmp'}/qa1-student-result.png` });

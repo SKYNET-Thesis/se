@@ -1,0 +1,6 @@
+EVIDENCE {"step":"login","ok":true}
+EVIDENCE {"step":"S2 listed","has":true}
+EVIDENCE {"step":"S2 duplicate start","first":true,"second":{"ok":false,"error":"program_already_running"}}
+EVIDENCE {"step":"S2 double claim by a SECOND device","exit":0,"out":"{\"type\": \"log\", \"text\": \"No approved execution is waiting for this school.\"}\n{\"type\": \"result\", \"state\": \"NOT_STARTED\"}\n","err":"","dbState":"RUNNING|-|-|false|-"}
+EVIDENCE {"step":"S2 Web instructor STOP","resp":"[200, {\"id\": \"6d192b35-db59-45d0-9a6a-a9546400e01e\", \"submissionId\": \"98431cd0-890a-4a16-86ee-5e4f1176e2e8\", \"classroomId\": \"18e62f8a-2667-40ce-92de-91bbb9edd1f5\", \"robotId\": \"fe8d8f99-c70d-40fd-8b0d-"}
+EVIDENCE {"step":"S2 result after Web STOP","last":{"state":"STOPPED","code":"STOP_REQUESTED","stepsDone":0,"physical":false,"detail":""},"db":"STOPPED|STOP_REQUESTED|0|false|fake-follower"}
