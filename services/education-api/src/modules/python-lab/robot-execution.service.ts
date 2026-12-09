@@ -211,7 +211,9 @@ export class RobotExecutionService {
     await this.expire();
     // SEC-1 (F-B): a device only sees executions of the ONE robot it is bound to. An unbound device sees nothing: it is never a default for every robot of the school.
     if (!device.robotId) return [];
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND robot_id=${device.robotId}::uuid AND state='APPROVED' ORDER BY created_at LIMIT 20`;
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND robot_id=${device.robotId}::uuid AND state='APPROVED'
+      AND EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=lab_session_id AND s.state='active' AND s.expires_at>now())   -- P2-2: an approval whose Lab Session has ended is not offered to the Operator (claim re-checks everything anyway)
+      ORDER BY created_at LIMIT 20`;
     const context = await this.describe(rows.map((r) => r.id));
     return rows.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null }));
   }

@@ -94,6 +94,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await service.result(mine, second.id, { ...done, state: 'STOPPED' });
     const third = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
     await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE classroom_id=${w.x.room.id}::uuid`;
+    expect((await service.pending(mine)).map((e) => e.id)).not.toContain(third.id);   // P2-2: not offered once its Lab Session has ended
     await expect(service.claim(mine, third.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
     await db.$executeRaw`UPDATE public.python_robot_executions SET start_before=now()-interval '1 second' WHERE id=${third.id}::uuid`;
     await expect(service.claim(mine, third.id)).rejects.toMatchObject({ response: { code: 'NOT_CLAIMABLE' } });
