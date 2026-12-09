@@ -170,8 +170,10 @@ class Outbox:
             with contextlib.suppress(OSError): os.unlink(os.path.join(self.dir, name))
 
 
-def backoff_s(attempts):
-    return min(5 * 2 ** max(attempts - 1, 0), 600)
+def backoff_s(attempts, error=None):
+    wait = min(5 * 2 ** max(attempts - 1, 0), 600)
+    asked = getattr(error, 'retry_after', None)               # a Retry-After / cool-down from the server or the Session is honoured when it is longer
+    return max(wait, min(asked, 3600)) if isinstance(asked, (int, float)) else wait
 
 
 def attempt(call, outbox, entry):
@@ -184,7 +186,7 @@ def attempt(call, outbox, entry):
     except Exception as error:
         if classify(error) == 'permanent':
             outbox.update(execution_id, **stamp, status='REJECTED', lastError=describe(error)); return 'REJECTED'
-        outbox.update(execution_id, **stamp, nextAttemptAt=outbox.now() + backoff_s(n), lastError=describe(error)); return 'PENDING'
+        outbox.update(execution_id, **stamp, nextAttemptAt=outbox.now() + backoff_s(n, error), lastError=describe(error)); return 'PENDING'
     verdict = confirm(response, execution_id, report)
     if verdict == 'UNCLEAR':
         outbox.update(execution_id, **stamp, nextAttemptAt=outbox.now() + backoff_s(n), lastError='unclear_response'); return 'PENDING'

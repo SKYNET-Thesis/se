@@ -93,7 +93,7 @@ def settle_result(call, outbox, execution_id, report, retry_sleep, say):
         kind = O.classify(error)
         try:
             if kind == 'permanent': outbox.update(execution_id, status='REJECTED', attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), lastError=O.describe(error))
-            else: outbox.update(execution_id, attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), nextAttemptAt=outbox.now() + O.backoff_s(1), lastError=O.describe(error))
+            else: outbox.update(execution_id, attempts=entry['delivery']['attempts'] + 1, lastAttemptAt=outbox.now(), nextAttemptAt=outbox.now() + O.backoff_s(1, error), lastError=O.describe(error))
         except (O.OutboxError, OSError): pass
         say('Result REFUSED by the server and kept in the outbox.' if kind == 'permanent' else 'Result stored; it will be sent when the server can be reached.')
         return 'REJECTED' if kind == 'permanent' else 'PENDING'
@@ -206,7 +206,7 @@ def stop_on_input(stream, stop):
 
 
 def main(argv=None):
-    from .agent import Identity, Session, build_engine
+    from .agent import ApiError, Identity, Session, TokenStore, build_engine
     ap = argparse.ArgumentParser(prog='vista-edge-robot-execution')
     ap.add_argument('--identity', default=os.path.expanduser('~/.config/vista-edge/device.json'))
     ap.add_argument('--engine', choices=['mujoco', 'mock'], default='mujoco')
@@ -227,7 +227,8 @@ def main(argv=None):
             report = {'ok': False, 'code': getattr(error, 'code', None) or type(error).__name__}
         return print(json.dumps({'type': 'preflight', **report}), flush=True)
     if os.stat(a.identity).st_mode & 0o077: raise SystemExit('identity file must be readable only by its owner (chmod 600)')
-    session = Session(Identity(a.identity))
+    ident = Identity(a.identity)
+    session = Session(ident, TokenStore(os.path.join(os.path.dirname(os.path.abspath(a.identity)), 'tokens'), ident))
     emit = lambda **data: print(json.dumps(data), flush=True)
     outbox = O.Outbox(os.path.join(os.path.dirname(os.path.abspath(a.identity)), 'outbox'), session.ident.device_id, session.ident.api)
     def flush_stored():
@@ -237,7 +238,11 @@ def main(argv=None):
         return emit(type='delivery', results=flush_stored())
     if a.list:
         stored = flush_stored()
-        return emit(type='list', executions=pending(session.call), delivery=stored)
+        try: executions = pending(session.call)
+        except ApiError as error:
+            emit(type='list_error', status=error.status, retryAfter=error.retry_after)   # a status and a delay only: never a body, a header or a token
+            raise SystemExit(1)
+        return emit(type='list', executions=executions, delivery=stored)
     engine = build_engine(a.engine)
     simulate = engine if callable(engine) else engine.simulate
     path_check = path_check_of(simulate)
