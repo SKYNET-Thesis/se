@@ -13,6 +13,7 @@ import { requiresDesktopLab } from '../lib/desktopLabLink';
 import { assignmentKind } from '../components/submission/submissionState';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { cn } from '../utils/cn';
+import { formatPercent } from '../utils/format';
 
 export type AssignmentsTabKey = 'in-progress' | 'completed';
 
@@ -30,6 +31,34 @@ export const ASSIGNMENTS_TABS: TabConfig[] = [
 export function formatScore(score: number, max?: number | null): string {
   const shown = Number.isInteger(score) ? String(score) : score.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return `${shown} / ${typeof max === 'number' && max > 0 ? max : 100}`;
+}
+
+/**
+ * Results already earned, whatever the newest attempt is doing: quiz best/latest/PASS from graded attempts, or the
+ * official released grade. Renders nothing while there is no result (never an artificial zero).
+ */
+function AssignmentResult({ item, className }: { item: ApiMyLearning; className?: string }) {
+  const isQuiz = item.best_score !== null && item.best_score !== undefined;
+  const hasScore = item.score !== null && item.score !== undefined;
+  if (!isQuiz && !hasScore) return null;
+  const max = typeof item.score_max === 'number' && item.score_max > 0 ? item.score_max : 100;
+  return (
+    <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 text-sm', className)}>
+      {isQuiz ? (
+        <>
+          <span className="text-ink-muted">Best score: <span className="font-bold tabular-nums text-ink">{formatPercent(item.best_score)}</span></span>
+          <span className="text-ink-muted">Latest score: <span className="font-bold tabular-nums text-ink">{formatPercent(item.latest_score)}</span></span>
+          <Badge tone={item.passed ? 'ok' : 'warn'}>{item.passed ? 'Passed' : 'Not passed'}</Badge>
+        </>
+      ) : (
+        <span className="text-ink-muted">
+          Official grade: <span className="font-bold tabular-nums text-ink">{formatPercent((Number(item.score) / max) * 100)}</span>
+          <span className="tabular-nums"> ({formatScore(Number(item.score), item.score_max)})</span>
+        </span>
+      )}
+      {!isQuiz && item.awaiting_grade && <span className="text-ink-muted">Latest submission: awaiting grading</span>}
+    </div>
+  );
 }
 
 export function isAssignmentCompleted(item: ApiMyLearning): boolean {
@@ -229,6 +258,8 @@ export function StudentAssignments() {
                             </p>
                           )}
 
+                          <AssignmentResult item={item} className="mt-4" />
+
                           {item.status === 'submitted' && (
                             <div className="mt-4 rounded-lg bg-sunken p-3 text-xs text-ink-muted">
                               <span className="font-semibold text-ink">Submitted</span> · Awaiting teacher evaluation
@@ -350,12 +381,7 @@ export function StudentAssignments() {
                           </div>
 
                           <div className="mt-5 space-y-3 border-t border-line pt-4">
-                            {item.score !== null && item.score !== undefined && (
-                              <div className="flex items-center gap-2 text-sm">
-                                <span className="text-ink-muted">Score:</span>
-                                <span className="font-bold text-ok">{formatScore(item.score, item.score_max)}</span>
-                              </div>
-                            )}
+                            <AssignmentResult item={item} />
 
                             {item.teacher_feedback && (
                               <div className="rounded-lg bg-sunken p-4">

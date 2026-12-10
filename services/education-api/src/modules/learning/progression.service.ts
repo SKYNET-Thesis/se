@@ -15,7 +15,7 @@ interface CourseRow { id: string; title: string; status: string; description: st
 interface PrerequisiteRow { lessonId: string; title: string; required: boolean; minimumScore: number | string | null; status: string | null; progressPercent: number | string | null; }
 interface LessonRow { id: string; code?: string | null; ordinal: number; title: string; progress_status: string | null; progress_percent: number | string | null; completed_at: Date | null; prerequisites: PrerequisiteRow[] | null; summary?: string | null; learning_items?: string[] | null; estimated_minutes?: number | string | null; }
 interface KnowledgeCheckRow { delivery_status?: string; close_at?: Date | null; attempt_id: string; assignment_id?: string; lesson_id: string; course_id: string; classroom_id: string; status: string; constraints: unknown; success_criteria: unknown; workspace_snapshot?: unknown; grading_snapshot?: unknown; result_snapshot?: unknown; }
-interface SymbolicChainRow { evaluation_id: string; verdict: "passed" | "failed"; attempt_id: string; lesson_id: string; course_id: string; program_version_id: string; challenge_id: string; }
+interface SymbolicChainRow { evaluation_id: string; verdict: "passed" | "failed"; attempt_id: string; lesson_id: string; course_id: string; program_version_id: string; challenge_id: string; classroom_id: string; }
 
 export interface SymbolicProjectionInput { evaluationId: string; attemptId: string; programVersionId: string; verdict: "passed" | "failed"; }
 export interface KnowledgeCheckResult extends ProgressionProjection { passed: boolean; score: number; attemptId: string; }
@@ -54,6 +54,8 @@ export interface QuizRow {
   attempt_status: string | null;
   score: number | null;
   passed: boolean | null;
+  best_score: number | null;
+  retake_in_progress: boolean;
   pass_percent: number | null;
   status: 'not_started' | 'in_progress' | 'passed' | 'failed';
 }
@@ -79,13 +81,15 @@ export class ProgressionService {
         ca.id AS classroom_assignment_id,
         latest.id AS attempt_id,
         latest.status AS attempt_status,
-        latest.score::float AS score,
-        (latest.result_snapshot->>'passed')::boolean AS passed,
-        COALESCE((latest.result_snapshot->>'passPercent')::int, (ch.success_criteria->>'passPercent')::int, (a.constraints->>'passPercent')::int, 80) AS pass_percent,
+        result.latest_score::float AS score,
+        result.best_score::float AS best_score,
+        result.passed,
+        COALESCE((result.latest_result->>'passPercent')::int, (ch.success_criteria->>'passPercent')::int, (a.constraints->>'passPercent')::int, 80) AS pass_percent,
+        COALESCE(latest.status IN ('in_progress','submitted') AND result.evaluated_attempts > 0, false) AS retake_in_progress,
         CASE
-          WHEN latest.status = 'evaluated' AND ((latest.result_snapshot->>'passed')::boolean = true OR latest.score >= COALESCE((latest.result_snapshot->>'passPercent')::int, (ch.success_criteria->>'passPercent')::int, (a.constraints->>'passPercent')::int, 80)) THEN 'passed'
-          WHEN latest.status = 'evaluated' THEN 'failed'
-          WHEN latest.id IS NOT NULL THEN 'in_progress'
+          WHEN result.passed THEN 'passed'
+          WHEN latest.status IN ('in_progress','submitted') THEN 'in_progress'
+          WHEN result.evaluated_attempts > 0 THEN 'failed'
           ELSE 'not_started'
         END AS status
       FROM public.learning_lessons l
@@ -100,11 +104,21 @@ export class ProgressionService {
       JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
       LEFT JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id AND ca.classroom_id=c.id AND ca.status='published'
       LEFT JOIN LATERAL (
-        SELECT att.id, att.status, att.score, att.result_snapshot, att.submitted_at
+        SELECT att.id, att.status
         FROM public.learning_assignment_attempts att
         WHERE att.classroom_assignment_id=ca.id AND att.learner_user_id=${user.vistaUserId}::uuid
         ORDER BY att.started_at DESC LIMIT 1
       ) latest ON true
+      -- D1 v2: results come from evaluated attempts only, so starting a retake never hides an earlier score or PASS.
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*)::int AS evaluated_attempts,
+          MAX(att.score) AS best_score,
+          (array_agg(att.score ORDER BY att.attempt_number DESC))[1] AS latest_score,
+          (array_agg(att.result_snapshot ORDER BY att.attempt_number DESC))[1] AS latest_result,
+          bool_or(COALESCE(att.result_snapshot->>'passed'='true', false)) AS passed
+        FROM public.learning_assignment_attempts att
+        WHERE att.classroom_assignment_id=ca.id AND att.learner_user_id=${user.vistaUserId}::uuid AND att.status='evaluated'
+      ) result ON true
       WHERE co.status='published'
       ORDER BY co.title, l.ordinal`;
   }
@@ -157,12 +171,12 @@ export class ProgressionService {
       if ((attempt.workspace_snapshot as { kind?: string } | undefined)?.kind === 'question_bank_quiz') {
         // An already evaluated attempt keeps returning its stored result (idempotent) even after the window closed.
         if (attempt.status !== 'evaluated') this.assertQuizWindowOpen(attempt);
-        if (attempt.status !== 'evaluated') await this.assertPrerequisites(tx, user.vistaUserId, attempt.lesson_id, { courseLevel: false });
+        if (attempt.status !== 'evaluated') await this.assertPrerequisites(tx, user.vistaUserId, attempt.lesson_id, { courseLevel: false, classroomId: attempt.classroom_id });
         return this.submitQuestionBankKnowledgeCheck(tx, user, attempt, dto);
       }
       if (attempt.status === 'evaluated') throw new NotFoundException('Knowledge check was not found.');
       this.assertQuizWindowOpen(attempt);
-      await this.assertPrerequisites(tx, user.vistaUserId, attempt.lesson_id, { courseLevel: false });
+      await this.assertPrerequisites(tx, user.vistaUserId, attempt.lesson_id, { courseLevel: false, classroomId: attempt.classroom_id });
       const definition = parseKnowledgeCheck(attempt.constraints, attempt.success_criteria);
       const score = gradeKnowledgeCheck(definition, dto);
       const passed = score >= definition.passPercent;
@@ -177,7 +191,7 @@ export class ProgressionService {
         await this.markLessonInProgress(tx, user.vistaUserId, attempt.lesson_id);
         return { attemptId, passed, score, completedLessonId: null, newlyUnlockedLessonIds: [] };
       }
-      const projection = await this.completeLesson(tx, user.vistaUserId, attempt.lesson_id);
+      const projection = await this.completeLesson(tx, user.vistaUserId, attempt.lesson_id, attempt.classroom_id);
       return { attemptId, passed, score, ...projection };
     });
   }
@@ -239,7 +253,7 @@ export class ProgressionService {
       RETURNING id`;
     if (!saved[0]) throw new ConflictException('Quiz could not be finalized.');
     const projection = graded.passed && await this.questionBankLessonReady(tx, user.vistaUserId, attempt.lesson_id, attempt.assignment_id)
-      ? await this.completeLesson(tx, user.vistaUserId, attempt.lesson_id)
+      ? await this.completeLesson(tx, user.vistaUserId, attempt.lesson_id, attempt.classroom_id)
       : { completedLessonId: null, newlyUnlockedLessonIds: [] };
     if (!projection.completedLessonId) await this.markLessonInProgress(tx, user.vistaUserId, attempt.lesson_id);
     const result = { kind: 'question_bank_quiz_result', schemaVersion: 1, attemptId: attempt.attempt_id, ...graded, ...projection };
@@ -292,7 +306,7 @@ export class ProgressionService {
     if (input.verdict !== "passed") return { completedLessonId: null, newlyUnlockedLessonIds: [] };
     const rows = await db.$queryRaw<SymbolicChainRow[]>`
       SELECT se.id AS evaluation_id,se.verdict,a.id AS attempt_id,la.lesson_id,l.course_id,
-        se.program_version_id,la.challenge_id
+        se.program_version_id,la.challenge_id,ca.classroom_id
       FROM public.learning_symbolic_evaluations se
       JOIN public.learning_experiments e ON e.id=se.experiment_id AND e.learner_user_id=se.requested_by_user_id
         AND e.status='succeeded' AND e.execution_mode='schematic'
@@ -311,8 +325,8 @@ export class ProgressionService {
     if (!chain || chain.evaluation_id !== input.evaluationId || chain.attempt_id !== input.attemptId || chain.program_version_id !== input.programVersionId) {
       throw new ConflictException("Symbolic PASS provenance could not be verified for progression.");
     }
-    await this.assertPrerequisites(db, user.vistaUserId, chain.lesson_id, { courseLevel: false });
-    return this.completeLesson(db, user.vistaUserId, chain.lesson_id);
+    await this.assertPrerequisites(db, user.vistaUserId, chain.lesson_id, { courseLevel: false, classroomId: chain.classroom_id });
+    return this.completeLesson(db, user.vistaUserId, chain.lesson_id, chain.classroom_id);
   }
 
   async resolveQualifiedL4ProgramVersion(user: AuthenticatedUser, courseId?: string): Promise<QualifiedProgramVersionHandoff | null> {
@@ -442,6 +456,7 @@ export class ProgressionService {
         JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
         JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
         WHERE attempt.learner_user_id=${user.vistaUserId}::uuid AND assignment.lesson_id=pre.id AND attempt.status='evaluated'
+          AND ${prerequisiteClassScope(user.vistaUserId)}
       ) pre_score ON true
       WHERE l.course_id=${courseId}::uuid
       GROUP BY l.id,l.ordinal,l.title,lp.status,lp.progress_percent,lp.completed_at
@@ -491,7 +506,7 @@ export class ProgressionService {
   }
 
   /** `courseLevel: false` skips the course-level rule: used where the learner's work was authorised when it started (final submission, evidence-based completion). */
-  async assertPrerequisites(db: QueryDb, learnerId: string, lessonId: string, options: { courseLevel?: boolean } = {}): Promise<void> {
+  async assertPrerequisites(db: QueryDb, learnerId: string, lessonId: string, options: { courseLevel?: boolean; classroomId?: string } = {}): Promise<void> {
     // One query: the lesson's own prerequisite rows (NULL row when it has none) plus the owning course's unmet course-level prerequisites.
     const rows = await db.$queryRaw<Array<{ prerequisite_lesson_id: string | null; title: string | null; minimum_score: number | string | null; status: string | null; progress_percent: number | string | null; unmet_courses?: unknown }>>`
       SELECT pr.prerequisite_lesson_id,pre.title,pr.minimum_score,lp.status,score.score AS progress_percent,
@@ -505,6 +520,7 @@ export class ProgressionService {
         JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
         JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
         WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=pre.id AND attempt.status='evaluated'
+          AND ${prerequisiteClassScope(learnerId, options.classroomId)}
       ) score ON true
       WHERE cur.id=${lessonId}::uuid
       ORDER BY pre.ordinal`;
@@ -514,7 +530,7 @@ export class ProgressionService {
     if (blocked) throw new ConflictException({ code: "PREREQUISITE_NOT_COMPLETED", prerequisiteLessonId: blocked.prerequisite_lesson_id, prerequisiteLessonTitle: blocked.title, message: `Complete ${blocked.title} before starting this lesson.` });
   }
 
-  async completeLesson(db: QueryDb, learnerId: string, lessonId: string): Promise<ProgressionProjection> {
+  async completeLesson(db: QueryDb, learnerId: string, lessonId: string, classroomId?: string): Promise<ProgressionProjection> {
     await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${learnerId}:${lessonId}`},0)) IS NULL AS locked`;
     const completed = await db.$queryRaw<Array<{ id: string; already_completed?: boolean }>>`
       WITH existing AS (
@@ -543,6 +559,7 @@ export class ProgressionService {
               JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
               JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
               WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=required.prerequisite_lesson_id AND attempt.status='evaluated'
+                AND ${prerequisiteClassScope(learnerId, classroomId)}
             ),-1)<required.minimum_score))
         )
         AND NOT EXISTS (
@@ -560,6 +577,16 @@ export class ProgressionService {
         status=CASE WHEN learning_lesson_progress.status='completed' THEN 'completed' ELSE 'in_progress' END,
         started_at=COALESCE(learning_lesson_progress.started_at,now()),updated_at=now()`;
   }
+}
+
+/**
+ * D1 v2 BR-D1-04: `minimum_score` only reads scores of the class the learner is working in. Where the request carries no
+ * class (the course path), every class the learner is actively enrolled in counts as current.
+ */
+function prerequisiteClassScope(learnerId: string, classroomId?: string): Prisma.Sql {
+  return classroomId
+    ? Prisma.sql`classroom_assignment.classroom_id=${classroomId}::uuid`
+    : Prisma.sql`classroom_assignment.classroom_id IN (SELECT current_class.classroom_id FROM public.learning_enrollments current_class WHERE current_class.learner_user_id=${learnerId}::uuid AND current_class.status='active')`;
 }
 
 function firstLockReason(prerequisites: Array<{ lessonId: string; title: string; required: boolean; minimumScore: number | null; status: string | null; progressPercent: number | string | null }>): CoursePathLockReason | null {
