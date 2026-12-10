@@ -95,8 +95,9 @@ describe('TeacherAssignmentEditor evaluation readiness (F09)', () => {
     mocks.getAcademic.mockResolvedValue({ assignmentType: 'knowledge', gradingMethod: 'automatic', learningObjectives: [], passScore: null, maxScore: null });
     await render();
     const warnings = Array.from(container.querySelectorAll('[data-testid="academic-warning"]')).map((el) => el.textContent);
-    expect(warnings).toHaveLength(2);
-    expect(warnings[0]).toContain('This is a Blockly activity.');
-    expect(warnings[1]).toContain('No automatic evaluator is configured.');
+    expect(warnings).toEqual(["This is a Blockly activity. Consider 'Blockly programming'."]);
+    // the missing challenge is reported once, by "Grading settings"
+    expect(container.querySelector('[data-testid="evaluation-readiness"]')?.textContent).toContain('Automatic grading needs a Blockly challenge');
+    expect(container.textContent).not.toContain('No automatic evaluator is configured.');
   });
 });
