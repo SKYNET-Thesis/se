@@ -31,3 +31,16 @@ Prompt UI PARTIAL · model loaded YES · real inference YES (synthetic input) ·
 4. Run the CI workflows on GitHub after push approval.
 5. VLA: approve unit-mapping study / any model-adapter work on the frozen Desktop.
 6. Physical acceptance and Production flag/DB verification remain open.
+
+## Update 2026-12-10 (final defense acceptance; branch `feat/final-feedback-vla-model-management`)
+Full detail: `VISTA_DEFENSE_FINAL_ACCEPTANCE_REPORT.md`.
+
+| Feedback | Status now | What changed |
+|---|---|---|
+| 1 Slides | PARTIAL | unchanged: the team builds them; content check only |
+| 2 Demo data | PARTIAL (local COMPLETE, Production NOT VERIFIED) | idempotent incl. the official device-binding step; read-only inventory; Production manifest in `DEFENSE_DEMO_DATA_MANIFEST.md` |
+| 3 Demo workflow | COMPLETE for the software chain on the local stack (fake follower); physical NOT VERIFIED | packaged Desktop 0.3.7 E2E 2/2 |
+| 4 Architecture | COMPLETE | addendum 2 (device binding, AI level) |
+| 5 Editor / UI / course management | COMPLETE locally (TESTED) | Python editor, Blockly drag-drop, UI5, AI Models, **course import/export browser QA 4/4** |
+| 6 Testing | PARTIAL | local CI validation green; **GitHub CI NOT VERIFIED** |
+| 7 VLA | PARTIAL / BLOCKED for action decoding | `EVO1_UPSTREAM_MAINTAINER_QUESTIONS.md`; no valid Evo-1 action exists |

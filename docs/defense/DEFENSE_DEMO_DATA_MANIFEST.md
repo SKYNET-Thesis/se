@@ -70,3 +70,22 @@ Idempotency: step 4 refuses a duplicate package; steps 2, 5, 7 are idempotent by
 
 ## Idempotency run (2026-12-10, disposable PG17, branch feat/final-feedback-vla-model-management)
 Stack brought up with `scripts/defense_demo_local.sh up`, row counts taken, then `seed-defense-demo (identities)`, `seed-theory-demo`, `seed-practical-demo`, `seed-defense-demo (classes)` and the two classroom deliveries were run again. Counts before = after: organizations 1, users 6, courses 2, lessons 7, classrooms 3, classroom members 7, assignments 16, classroom assignments 8, questions 18. **LOCAL DEMO DATA READY and idempotent on the counted tables. PRODUCTION DEMO DATA NOT VERIFIED.** Stack torn down afterwards.
+
+## Final defense acceptance additions (2026-12-10)
+**Inventory (read-only):** `scripts/defense_demo_inventory.sh` prints item counts of the disposable stack (courses, lessons, assignments by language, rubric criteria, questions, classrooms, members, robots, active bound devices, entitlements, users).
+
+**Idempotency incl. the device step:** inventory taken, `scripts/defense_demo_device.py` re-run (it reported "station exists … robot bound: True … PASS one non-revoked station"), inventory taken again → **no difference**. Course import is idempotent by content hash (duplicate needs explicit consent, see `COURSE_IMPORT_EXPORT_BROWSER_QA_2026-12-10.md`).
+
+**Dataset checklist (disposable stack):** six accounts · theory course (3 modules, quizzes) · practical course (4 modules; Blockly Level 1 and Python Level 2 templates with `simulationCriteria`) · rubrics (122 criteria across the seeded courses) · quiz questions (44 questions, 45 versions) · three classrooms with published assignments · one SO-101 robot resource entitled to the school · one **official** Edge device binding (`scripts/defense_demo_device.py`).
+
+### Production deployment manifest (needs Owner approval for each write; nothing here was applied to Production)
+| Order | Item | Mechanism | Credentials |
+|---|---|---|---|
+| 1 | Release deployed incl. DB scope AA; migration **AB** released through the release workflow (staged today) | Owner / release workflow | none in Git |
+| 2 | School, accounts | account-management UI (temporary password shown once) | never written down |
+| 3 | Courses | export JSON from the disposable stack → `import/preview` → `import` → review the **draft** → publish | none |
+| 4 | Offerings, classrooms, enrolments, practicals published | school UI | none |
+| 5 | Robot resource allocated; `robot.control` to the Operator | School/System admin | none |
+| 6 | **Edge device**: register through the official device API bound to the robot, enrol on the station PC | `POST /education-admin/organizations/:org/devices {robotId}` + `vista_edge.agent enroll` | enrolment code shown once; identity file 0600 outside Git |
+| 7 | Rehearsal with a throw-away submission; Lab Session and approval right before the demo | Instructor | none |
+The production Station Binding already in use (robot/device ids recorded in the Master Plan) must **not** be changed by this manifest.

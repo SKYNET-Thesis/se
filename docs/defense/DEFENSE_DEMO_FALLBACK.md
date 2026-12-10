@@ -12,6 +12,10 @@ Principle: never replace a live step with a recording and call it live. If somet
 | Desktop / Edge crash | Window closes | Reopen; unfinished results are kept in the durable outbox and delivered when the API is reachable | |
 | Robot not available / physical part not authorised | — | Run Part D with the **fake follower**; say so explicitly. Show `QA1_WEB_DESKTOP_FAKE_FOLLOWER_2026-12-09.md` and the Release V2 report | "Physical SO-101 acceptance of this release is a separate step that is not claimed." |
 | Student result not visible on Web | Card empty | Reload; check the execution state in the Instructor dialog (`View Result`) | |
+| Operator login works but Start leaves the execution `APPROVED` and the Desktop shows `MODEL_MISSING` | Desktop result panel | Copy the SO-101 model folder (`web/robot-edu/public/assets/so101`) to the Desktop user-data `model/` | Station setup issue, not a failed program |
+| Approved Programs list is empty although the Instructor approved | Empty list | The Edge device must be bound to **that robot** (SEC-1). Check the binding in School Admin → Devices; re-provision through the official flow, never SQL | "The server only shows a station the programs of its own robot." |
+| `engineVersion` is 4.x or Run & Evaluate fails the MuJoCo check | Evaluation card / agent log | Reinstall the Edge requirements (`mujoco==3.17.0`) | |
+| VLA question that goes beyond the registry | — | Say what `EVO1_VLA_INTEGRATION_REPORT.md` §4 says; do not improvise | "That level is not verified." |
 | Anything unexpected near the robot | — | Press STOP (Desktop or Web). Stop first, discuss afterwards | |
 
 Not allowed: playing a video of a robot run as if live; editing the database during the demo; enabling physical flags on the spot.

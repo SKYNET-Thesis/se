@@ -1,13 +1,13 @@
 # VISTA — final defense readiness (2026-12-10)
 
-Branch `feat/final-feedback-vla-model-management`, worktree `se-final-vla`, from `9bb2aed`; latest commit `fe2adee`. Release V2 `e3214bd` untouched (it is an ancestor; nothing was changed in it). Desktop 0.3.7 untouched. Nothing pushed, merged or deployed.
+Branch `feat/final-feedback-vla-model-management`, worktree `se-final-vla`, from `9bb2aed`. **Superseded for status by `VISTA_DEFENSE_FINAL_ACCEPTANCE_REPORT.md` (2026-12-10, later commits).** Release V2 `e3214bd` untouched (it is an ancestor; nothing was changed in it). Desktop 0.3.7 untouched. Nothing pushed, merged or deployed.
 
 ## 7-feedback matrix
 | Feedback | Implementation | Evidence | Remaining | Status |
 |---|---|---|---|---|
 | F1 Slides | Content guide | `DEFENSE_SLIDE_CONTENT_GUIDE.md` | Team builds and confirms | PARTIAL |
-| F2 Demo data | Seeds + manifest | Idempotent (counts equal); used by the browser rehearsal below | Production NOT VERIFIED; no Edge device/robot binding in the provisioning script | PARTIAL |
-| F3 Demo workflow | Script/checklist/fallback + **real rehearsal** | `REHEARSAL_RESULTS_2026-12-10.md`: Chrome + API + PG + MuJoCo 3.x, 4/4; operator step on fake follower COMPLETED; student result seen; grading released | Desktop Electron 0.3.7 not launched; grading via API; physical NOT VERIFIED | PARTIAL |
+| F2 Demo data | Seeds + manifest | Idempotent (counts equal); used by the browser rehearsal below | Production NOT VERIFIED; **Update:** Edge device binding now provisioned through the official API (`scripts/defense_demo_device.py`), idempotent | PARTIAL |
+| F3 Demo workflow | Script/checklist/fallback + **real rehearsal** | `REHEARSAL_RESULTS_2026-12-10.md`: Chrome + API + PG + MuJoCo 3.x, 4/4; operator step on fake follower COMPLETED; student result seen; grading released | **Update:** packaged Desktop 0.3.7 now driven end to end (`DESKTOP_ELECTRON_E2E_2026-12-10.md`, 2/2, fake follower). Previously: Desktop Electron 0.3.7 not launched; grading via API; physical NOT VERIFIED | PARTIAL |
 | F4 Architecture | Doc + AI addendum | `DEFENSE_ARCHITECTURE_EXPLANATION.md` | — | COMPLETE |
 | F5 Editor/UI/Course | Browser QA | Python editor spec (starter, highlighting, `robot.` autocomplete of 5 commands, no overflow 1440/768/390), Blockly drag-drop in `web-closure`, UI5 dialog at 4 widths, AI Models; screenshots | Course import/export UI not re-driven in the browser this round (covered by earlier W7/W8 specs) | PARTIAL |
 | F6 Tests/CI | New specs + CI step | See tests below | GitHub CI NOT VERIFIED (not pushed) | PARTIAL |
@@ -47,7 +47,7 @@ New permissions `education.ai_model.manage` (School Admin) and `education.ai_mod
 Not production-verified: Production DB/flags/`robot.control`, migration AB, Edge device binding for demo, physical robot.
 1. Decide on integrating this branch (separate from Release V2).
 2. Approve migration AB (staged) for the release workflow.
-3. Pin `mujoco<4` in `edge/ubuntu-agent/requirements.txt` or accept 4.x and update the spec check (the Edge run only passed with 3.x).
+3. ~~Pin MuJoCo~~ **Done** (`edge/ubuntu-agent/requirements.txt` → `mujoco==3.17.0`, commit `5b6348b`); assertions were not changed.
 4. Ask the checkpoint author for a licence; supply calibration and action semantics for Evo-1.
 5. Push for GitHub CI when ready; rehearse once on the Owner's Desktop 0.3.7 with the fake follower.
 6. Any physical test.

@@ -71,3 +71,8 @@ Reading the picture left to right:
 ## Addendum (2026-12-10): AI model registry and VLA path
 - Web LMS gained **School Admin → AI Models**: a registry (`school_ai_models`) of catalogue models per school. It is metadata only; checkpoints are not stored in the database and nothing is executed by the Web.
 - The VLA path is: prompt (+ images) → external runtime running Evo-1 → action chunk → adapter → Edge plan validator → Instructor approval → Desktop Operator → execution. The server and Web never send a model output to a motor. Today the chain stops at the validator because the model's action units are not degrees (see `EVO1_VLA_INTEGRATION_REPORT.md`).
+
+## Addendum 2 (2026-12-10): device binding and what the Desktop E2E proved
+- **Device binding.** An Edge device belongs to a school and is bound to **one robot resource** when it is registered (`POST /education-admin/organizations/:org/devices {robotId}`, needs the school's entitlement for that robot). `GET /devices/me/robot-executions` returns only executions for the robot the device is bound to (SEC-1); an unbound or revoked device sees nothing (revoked → 401). The Desktop additionally checks the program's robot against its own Station Binding before it lets the Operator start.
+- **Packaged Desktop 0.3.7 was driven end to end** (`DESKTOP_ELECTRON_E2E_2026-12-10.md`) on a disposable stack with the fake follower. This is evidence for the software chain, not for a physical robot.
+- **AI integration level (one line for slides):** registry + prompt gate exist; inference, action decoding, simulation and Desktop/Edge integration for VLA do **not**.
