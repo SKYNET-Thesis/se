@@ -131,17 +131,25 @@ jobs:
           # d03_mig_* databases (and build their own pre-D03 template) on this disposable service container. Without this variable the strict runner would fail them as skipped.
           VISTA_D03_MIGRATION_TEST_URL: ${{ env.MAIN_DB_URL }}
         run: python scripts/run_database_safety_tests.py
-      - name: Apply staged migrations to the DISPOSABLE runner database only (final-schema tests; never a release, writes no ledger row)
-        shell: bash
-        run: |
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
-          # AB (school AI model registry) is staged, unreleased: applied to this disposable database only so its PostgreSQL integration spec runs; never to Production.
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261210_ab_school_ai_models.sql
+      - name: Apply staged migration M to the DISPOSABLE runner database only (final-schema tests; never a release, writes no ledger row)
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
       # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (now released by scope Y) (exact-signature allowlist in the verifier).
+      # AB (school_ai_models) is unreleased and not on the frozen table allowlist, so these checks run BEFORE AB is applied.
       - name: Staged migration M tests (isolated path; none skipped)
         env:
           VISTA_STAGED_M_DATABASE_URL: ${{ env.MAIN_DB_URL }}
-        run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged
+        run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged --pattern "test_staged_m*.py"
+      # AB (school AI model registry) is staged, unreleased: applied to this disposable database only so its tests and PostgreSQL integration spec run; never to Production.
+      - name: Apply staged migration AB to the DISPOSABLE runner database only
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261210_ab_school_ai_models.sql
+      - name: Seed one organization and one user in the DISPOSABLE runner database (the AB constraint tests need them; synthetic, never a release)
+        run: |
+          psql "$MAIN_DB_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.organizations(name,type,segment) VALUES ('CI disposable school','institution','education')"
+          psql "$MAIN_DB_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.users(email,full_name,signup_method) VALUES ('ci-ab-fixture@example.invalid','CI AB Fixture','admin_created')"
+      - name: Staged migration AB tests (isolated path; none skipped)
+        env:
+          VISTA_STAGED_M_DATABASE_URL: ${{ env.MAIN_DB_URL }}
+        run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged --pattern "test_staged_ab*.py"
       - name: Apply staged prerequisite assessment migration to the disposable runner database
         run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261206_prerequisite_replacement_assessment.sql
       - name: Apply staged prerequisite retirement migration to the disposable runner database
