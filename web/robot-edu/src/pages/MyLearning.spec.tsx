@@ -231,13 +231,13 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     await act(async () => { container.querySelector<HTMLButtonElement>('#tab-quizzes')?.click(); });
 
     expect(container.textContent).toContain('Passed');
-    expect(container.textContent).toContain('Latest score:49%');
+    expect(container.textContent).toContain('Latest score:49.5%');
     expect(container.textContent).toContain('Best score: 90%');
     expect(container.textContent).toContain('Retake in progress. Your earlier result is kept until the retake is graded.');
     expect(container.textContent).toContain('Continue Quiz');
   });
 
-  it('shows 59.5 as 59%, never as the 60% pass mark, and keeps the recorded failed outcome', async () => {
+  it('shows 59.5 exactly as 59.5%, never as the 60% pass mark, and keeps the recorded failed outcome', async () => {
     mocks.sessionState = {
       session: { access_token: 'ready-token', expires_at: 10, user: { id: 'student-1' } },
       loading: false,
@@ -247,14 +247,14 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     await renderRoute();
     await act(async () => { container.querySelector<HTMLButtonElement>('#tab-quizzes')?.click(); });
 
-    expect(container.textContent).toContain('Latest score:59%');
+    expect(container.textContent).toContain('Latest score:59.5%');
     expect(container.textContent).toContain('(Passing: 60%)');
     expect(container.textContent).toContain('Failed');
     expect(container.textContent).toContain('Retry Quiz');
     expect(container.textContent).not.toContain('Passed');
   });
 
-  it('shows 79.5 as 79% with Failed and exactly 80 as 80% with Passed', async () => {
+  it('shows 79.5 exactly as 79.5% with Failed and exactly 80 as 80% with Passed', async () => {
     mocks.sessionState = {
       session: { access_token: 'ready-token', expires_at: 10, user: { id: 'student-1' } },
       loading: false,
@@ -267,7 +267,7 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     await renderRoute();
     await act(async () => { container.querySelector<HTMLButtonElement>('#tab-quizzes')?.click(); });
     const cards = [...container.querySelectorAll('article')].map((a) => a.textContent ?? '');
-    expect(cards[0]).toContain('Short quiz'); expect(cards[0]).toContain('Failed'); expect(cards[0]).toContain('Latest score:79%'); expect(cards[0]).not.toContain('80%Best');
+    expect(cards[0]).toContain('Short quiz'); expect(cards[0]).toContain('Failed'); expect(cards[0]).toContain('Latest score:79.5%'); expect(cards[0]).not.toContain('80%Best');
     expect(cards[1]).toContain('Exact quiz'); expect(cards[1]).toContain('Passed'); expect(cards[1]).toContain('Latest score:80%');
   });
 
