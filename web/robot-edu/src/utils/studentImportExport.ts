@@ -34,16 +34,25 @@ function localDateTime(iso: string | undefined, timeZone = Intl.DateTimeFormat()
 
 const isNew = (status: string) => status === 'created' || status === 'created_and_added';
 
+/**
+ * ACC1 credential rule: a temporary password is exported only for an account the server created in THIS operation (status created / created_and_added).
+ * A single-use setup code issued by the server in this operation is kept for non-failed rows. Failed rows never carry a secret.
+ */
+export function issuedCredentials(item: { status: string; temporaryPassword?: string; setupCode?: string }): { password: string; setupCode: string } {
+  if (item.status === 'failed') return { password: '', setupCode: '' };
+  const password = isNew(item.status) ? item.temporaryPassword ?? '' : '';
+  return { password, setupCode: password ? '' : item.setupCode ?? '' };
+}
+
 export function studentOnboardingRows(source: StudentOnboardingSource, { className = '', origin = window.location.origin, timeZone }: StudentOnboardingOptions = {}): string[][] {
   return [[...STUDENT_HEADERS], ...source.results.map((item) => {
     const failed = item.status === 'failed';
-    const password = failed ? '' : item.temporaryPassword ?? '';
-    const setupCode = failed || password ? '' : item.setupCode ?? '';
+    const { password, setupCode } = issuedCredentials(item);
     const created = item.status === 'created_and_added' ? 'Created and added' : 'Created';
     let status = 'Existing student (no new credential)';
     let reason = '';
     if (failed) { status = 'Failed'; reason = item.message || item.code || 'Failed'; }
-    else if (password) status = isNew(item.status) ? created : 'Existing student (new temporary password issued)';
+    else if (password) status = created;
     else if (setupCode) status = isNew(item.status) ? created : 'Existing student (new setup code issued)';
     else if (item.credentialProvisioningPending) { status = 'Provisioning in progress (no credential)'; reason = 'Retry this row shortly.'; }
     else if (isNew(item.status)) status = `${created} (no credential returned)`;
@@ -59,7 +68,7 @@ export const buildStudentOnboardingXlsx = (source: StudentOnboardingSource, opti
 
 export function onboardingSummary(source: StudentOnboardingSource) {
   const count = (test: (item: StudentOnboardingSource['results'][number]) => boolean) => source.results.filter(test).length;
-  return { created: count((item) => isNew(item.status)), existing: count((item) => item.status === 'unchanged' || item.status === 'existing_added'), failed: count((item) => item.status === 'failed'), withLogin: count((item) => item.status !== 'failed' && Boolean(item.temporaryPassword || item.setupCode)) };
+  return { created: count((item) => isNew(item.status)), existing: count((item) => item.status === 'unchanged' || item.status === 'existing_added'), failed: count((item) => item.status === 'failed'), withLogin: count((item) => { const c = issuedCredentials(item); return Boolean(c.password || c.setupCode); }) };
 }
 
 const TEACHER_HEADERS = ['Full Name', 'Email', 'Employee Code', 'Onboarding Method', 'Delivery Status', 'Next Step', 'Creation Status', 'Error Reason'];
