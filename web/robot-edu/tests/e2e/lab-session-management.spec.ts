@@ -16,7 +16,7 @@ test.describe.serial('Robot Resources, allocation and Classroom Lab Session', ()
   let sessionId = '';
   test.beforeEach(async ({ page }) => { page.on('dialog', (dialog) => { void dialog.accept(); }); });
 
-  test('System Admin registers, edits, entitles, revokes and retires a robot entirely in the Web UI', async ({ page }) => {
+  test('System Admin registers and assigns a robot; only the owning School Admin disables, reactivates and retires it', async ({ page }) => {
     await signIn(page, fixture, 'admin');
     await page.goto('/');
     await page.getByRole('link', { name: 'Robot Resources' }).click();
@@ -44,25 +44,54 @@ test.describe.serial('Robot Resources, allocation and Classroom Lab Session', ()
     await detail.getByRole('button', { name: 'Save details' }).click();
     await expect(detail.getByRole('heading', { name: /Details/ })).toBeVisible();
     await expect(page.getByRole('dialog', { name: new RegExp(`Lab robot ${run} edited`) })).toBeVisible();
-    await detail.getByLabel('Grant to organization').selectOption(f.schoolId);
-    await detail.getByRole('button', { name: 'Grant entitlement' }).click();
-    await expect(detail.getByText(/active · from/)).toBeVisible();
-    await page.screenshot({ path: path.join(shots, 'lab-session-admin-entitlement.png'), fullPage: true });
-    await detail.getByRole('button', { name: 'Revoke' }).click();
-    await page.getByRole('dialog', { name: /^Revoke .* entitlement/ }).getByRole('button', { name: 'Revoke entitlement' }).click();   // in-app confirmation (F05)
-    await expect(detail.getByText(/ended · from/)).toBeVisible();
-    await detail.getByRole('button', { name: 'Disable' }).click();
-    await page.getByRole('dialog', { name: /^Disable / }).getByRole('button', { name: 'Disable robot' }).click();
-    await expect(detail.getByText(/Disabled \(maintenance\)/)).toBeVisible();
-    await detail.getByRole('button', { name: 'Retire' }).click();
-    await page.getByRole('dialog', { name: /^Retire / }).getByRole('button', { name: 'Retire robot' }).click();
-    await expect(detail.getByText(/Status: Retired/)).toBeVisible();
-    // unauthorized users cannot reach management
+    await detail.getByLabel('Owning school').selectOption(f.schoolId);
+    await detail.getByRole('button', { name: 'Assign to school' }).click();
+    await page.getByRole('dialog', { name: /^Assign / }).getByRole('button', { name: 'Assign robot' }).click();
+    await expect(detail.getByText(/^Owned by /)).toBeVisible();
+    await expect(detail.getByRole('button', { name: /^(Revoke|Disable|Retire)/ })).toHaveCount(0);
+    await expect(detail.getByLabel('Owning school')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /^Assign / })).toHaveCount(0);   // confirmation fully closed before the screenshot
+    await page.screenshot({ path: path.join(shots, 'wf01-system-admin-robot.png'), fullPage: true });
+    const adminToken = await signIn(page, fixture, 'admin');
+    const registry = (await call(page, adminToken, 'GET', '/education-admin/robots')).body as Array<{ id: string; serialNo: string }>;
+    const robotId = registry.find((item) => item.serialNo === serial)!.id;
+    expect((await call(page, adminToken, 'PATCH', `/education-admin/robots/${robotId}`, { status: 'retired' })).status).toBe(403);
+    expect((await call(page, adminToken, 'POST', `/education-admin/robots/${robotId}/entitlements`, { organizationId: f.otherSchoolId })).status).toBe(409);
+
     const schoolToken = await signIn(page, fixture, 'schoolAdmin');
+    await page.goto('/school/robots');
+    const card = page.getByRole('listitem', { name: new RegExp(serial) });
+    await expect(card).toContainText('Available');
+    await expect(card).toContainText('Unknown');
+    await expect(card).toContainText('Idle');
+    await page.screenshot({ path: path.join(shots, 'wf01-school-admin-robots.png'), fullPage: true });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(card).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: path.join(shots, 'wf01-school-admin-robots-mobile.png') });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await card.getByRole('button', { name: 'Disable' }).click();
+    const disable = page.getByRole('dialog', { name: /^Disable / });
+    await expect(disable).toContainText('not an emergency stop');
+    await page.screenshot({ path: path.join(shots, 'wf01-school-admin-disable.png') });
+    await disable.getByRole('button', { name: 'Disable robot' }).click();
+    await expect(card).toContainText('Disabled');
+    await card.getByRole('button', { name: 'Reactivate' }).click();
+    await page.getByRole('dialog', { name: /^Reactivate / }).getByRole('button', { name: 'Reactivate robot' }).click();
+    await expect(card.getByRole('button', { name: 'Disable' })).toBeVisible();
+    await card.getByRole('button', { name: 'Retire' }).click();
+    const retire = page.getByRole('dialog', { name: /^Retire / });
+    await retire.getByLabel(`Type ${serial} to confirm`).fill(serial);
+    await page.screenshot({ path: path.join(shots, 'wf01-school-admin-retire.png') });
+    await retire.getByRole('button', { name: 'Retire robot' }).click();
+    await expect(card).toContainText('Retired');
+    await expect(card.getByRole('button', { name: 'Reactivate' })).toHaveCount(0);
+    // unauthorized users cannot reach platform management
     expect((await call(page, schoolToken, 'GET', '/education-admin/robots')).status).toBe(404);
     expect((await call(page, schoolToken, 'POST', '/education-admin/robots', { serialNo: `X-${run}-AAA`, name: 'nope' })).status).toBe(404);
     const studentToken = await signIn(page, fixture, 'student');
     expect((await call(page, studentToken, 'GET', '/education-admin/robots')).status).toBe(404);
+    expect((await call(page, studentToken, 'GET', `/education-admin/organizations/${f.schoolId}/robots`)).status).toBe(404);
   });
 
   test('School Admin allocates Robot A to Classroom 1 and 2 and Robot B to Classroom 2; duplicates and cross-organization are rejected', async ({ page }) => {

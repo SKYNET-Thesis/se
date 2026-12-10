@@ -2,7 +2,7 @@
 
 Reached only through `executor.execute_plan` with a commissioning profile (commissioning.py); there is none by default. Tested on a fake bus only:
 no real motor has ever been commanded through this module. Known limits:
-  - `disconnect` turns torque off, as LeRobot does: the arm can fall from wherever it is;
+  - `disconnect` turns torque off, as LeRobot does (a completed run first returns to the pose it started from; STOP and faults do not);
   - the motor lock is shared by users of this module; the Desktop additionally holds its own hardware lease so Teleoperation cannot run at the same time.
 """
 import fcntl
@@ -37,15 +37,16 @@ class SO101Driver:
         finally:
             self.disconnect()   # closes the bus (torque off) and releases the lock
 
-    def connect(self, start_pose_tolerance_deg=None):
-        """Fail closed in this order: calibration identity, exclusive ownership, motors match the calibration. Nothing is ever calibrated here."""
+    def connect(self, verify=None):
+        """Fail closed in this order: calibration identity, exclusive ownership, motors match the calibration, then `verify(pose)` on the pose read
+        with torque off. Only after that is the goal synchronised and torque enabled. Nothing is ever calibrated here."""
         if self._robot is not None:
             raise AdapterRefused('ALREADY_CONNECTED', 'driver is already connected')
         try:
             robot = self._open()
             present = robot.bus.sync_read('Present_Position')
-            if start_pose_tolerance_deg is not None and any(not abs(v) <= start_pose_tolerance_deg for v in present.values()):   # five joints in degrees and the gripper in percent: the plan starts from all zeros
-                raise AdapterRefused('START_POSE_NOT_HOME', 'move the arm to the home pose by hand (torque is off)')
+            if verify is not None:
+                verify({f'{name}.pos': value for name, value in present.items()})
             # configure() re-enables torque: the stored goal must equal the present position first, or the arm jumps to an old target.
             robot.bus.sync_write('Goal_Position', present)
             robot.configure()

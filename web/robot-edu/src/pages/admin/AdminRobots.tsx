@@ -8,14 +8,18 @@ import { useConfirmAction } from '../../hooks/useConfirmAction';
 import { Field, inputClasses } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { educationAdminApi, robotRegistryApi, type ApiRobotRegistryItem } from '../../lib/api';
+import { educationAdminApi, robotRegistryApi, type ApiRobotRegistryItem, type RobotOwnership } from '../../lib/api';
 
-const STATUS_LABEL: Record<string, string> = { available: 'Available', in_use: 'In use', maintenance: 'Disabled (maintenance)', retired: 'Retired' };
+const STATUS_LABEL: Record<string, string> = { available: 'Available', in_use: 'In use', maintenance: 'Disabled', retired: 'Retired' };
 const key = ['system-admin', 'robots'] as const;
+const ownershipText = (ownership: RobotOwnership | undefined, owner: string | null | undefined) =>
+  ownership === 'assigned' ? `Owned by ${owner ?? 'one school'}`
+    : ownership === 'conflict' ? 'Ownership conflict'
+      : ownership === 'unconfirmed' ? 'Owner not recorded (one school holds an entitlement)' : 'Not assigned to a school';
 const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
 
 /**
- * System Administrator workspace: register logical Robot Resources and manage which organizations are entitled to them.
+ * System Administrator workspace: register physical Robot Resources, assign each to its one owning school, and see (read only) their status.
  * Registration creates no AWS infrastructure, certificate or credential; a resource is never shown as connected or ready here.
  */
 export function AdminRobots() {
@@ -31,7 +35,7 @@ export function AdminRobots() {
     <div className="mx-auto w-full min-w-0 max-w-[1240px] px-4 py-6 md:px-8 md:py-9">
       <PageHeader
         title="Robot Resources"
-        description="Register logical robot resources and grant or revoke organization entitlements. Registering a resource does not create cloud infrastructure, certificates or credentials, and does not make it ready for use."
+        description="Register robot resources and assign each one to its owning school. Registering a resource does not create cloud infrastructure, certificates or credentials, and does not make it ready for use."
         actions={<Button variant="primary" icon={<PlusIcon className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>Add robot</Button>}
       />
       {list.isLoading ? <p className="mt-6 text-sm text-ink-muted" role="status">Loading robot resources…</p> : null}
@@ -41,7 +45,7 @@ export function AdminRobots() {
         <div className="relative mt-6 w-full max-w-full overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Registered robot resources</caption>
-            <thead className="bg-sunken text-xs text-ink-muted"><tr><th className="p-3">Name</th><th className="p-3">Serial</th><th className="p-3">Model</th><th className="p-3">Status</th><th className="p-3">Entitled orgs</th><th className="p-3">Allocations</th><th className="p-3">Open sessions</th><th className="p-3"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead className="bg-sunken text-xs text-ink-muted"><tr><th className="p-3">Name</th><th className="p-3">Serial</th><th className="p-3">Model</th><th className="p-3">Status</th><th className="p-3">Owning school</th><th className="p-3">Allocations</th><th className="p-3">Open sessions</th><th className="p-3"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {list.data.map((robot: ApiRobotRegistryItem) => (
                 <tr key={robot.id} className="border-t border-line">
@@ -49,7 +53,7 @@ export function AdminRobots() {
                   <td className="whitespace-nowrap p-3 font-mono text-[13px] text-ink-muted">{robot.serialNo}</td>
                   <td className="whitespace-nowrap p-3 text-ink-muted">{robot.modelName}</td>
                   <td className="p-3">{STATUS_LABEL[robot.status] ?? robot.status}{!robot.commissioned ? <span className="ml-2 text-xs text-ink-muted">Not commissioned</span> : null}</td>
-                  <td className="p-3">{robot.activeEntitlements}</td>
+                  <td className="p-3">{ownershipText(robot.ownership, robot.ownerOrganizationName)}{robot.duplicateSerial ? <span className="ml-2 text-xs text-danger">Duplicate serial</span> : null}</td>
                   <td className="p-3">{robot.allocations}</td>
                   <td className="p-3">{robot.openLabSessions}</td>
                   <td className="p-3 text-right"><Button variant="secondary" onClick={() => setSelectedId(robot.id)}>Manage</Button></td>
@@ -67,8 +71,10 @@ export function AdminRobots() {
 
 function CreateRobotDialog({ token, onClose, onDone }: { token: string; onClose: () => void; onDone: () => Promise<void> }) {
   const [form, setForm] = useState({ serialNo: '', name: '', modelName: 'SO-101', firmwareVersion: '', notes: '' });
+  const [ownerId, setOwnerId] = useState('');
+  const orgs = useQuery({ queryKey: ['system-admin', 'organizations'], queryFn: () => educationAdminApi.managedOrganizations(token) });
   const create = useMutation({
-    mutationFn: () => robotRegistryApi.create(token, { serialNo: form.serialNo.trim(), name: form.name.trim(), modelName: form.modelName.trim() || undefined, firmwareVersion: form.firmwareVersion.trim() || undefined, notes: form.notes.trim() || undefined }),
+    mutationFn: () => robotRegistryApi.create(token, { serialNo: form.serialNo.trim(), name: form.name.trim(), modelName: form.modelName.trim() || undefined, firmwareVersion: form.firmwareVersion.trim() || undefined, notes: form.notes.trim() || undefined, ownerOrganizationId: ownerId || undefined }),
     onSuccess: onDone,
   });
   const set = (name: keyof typeof form) => (event: { target: { value: string } }) => setForm((current) => ({ ...current, [name]: event.target.value }));
@@ -86,6 +92,14 @@ function CreateRobotDialog({ token, onClose, onDone }: { token: string; onClose:
         <Field label="Model">{(p) => <input {...p} className={inputClasses} value={form.modelName} onChange={set('modelName')} maxLength={60} />}</Field>
         <Field label="Firmware version (optional)">{(p) => <input {...p} className={inputClasses} value={form.firmwareVersion} onChange={set('firmwareVersion')} maxLength={60} />}</Field>
         <Field label="Notes (optional)">{(p) => <textarea {...p} className={inputClasses} rows={2} value={form.notes} onChange={set('notes')} maxLength={1000} />}</Field>
+        <Field label="Owning school (optional, cannot be changed later)">
+          {(p) => (
+            <select {...p} className={inputClasses} value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
+              <option value="">Assign later</option>
+              {(orgs.data ?? []).map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </select>
+          )}
+        </Field>
         {create.isError ? <p role="alert" className="text-sm text-danger">{message(create.error)}</p> : null}
       </div>
     </Dialog>
@@ -100,7 +114,7 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
   const orgs = useQuery({ queryKey: ['system-admin', 'organizations'], queryFn: () => educationAdminApi.managedOrganizations(token) });
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: key }); await onChanged(); };
   const act = useMutation({ mutationFn: (action: () => Promise<unknown>) => action(), onSuccess: refresh });
-  // Confirmed actions (disable, retire, revoke) use their own mutation so a failure is shown inside the confirmation dialog, which stays open.
+  // The confirmed assignment uses its own mutation so a failure is shown inside the confirmation dialog, which stays open.
   const confirmed = useMutation({ mutationFn: (action: () => Promise<unknown>) => action(), onSuccess: refresh });
   const confirm = useConfirmAction<{ title: string; description: string; confirmLabel: string; action: () => Promise<unknown> }>(message);
   const data = detail.data;
@@ -112,11 +126,7 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
         <div className="space-y-5 text-sm">
           <section aria-label="Operational status">
             <p className="text-ink">Status: <strong>{STATUS_LABEL[data.status] ?? data.status}</strong>{!data.commissioned ? ' · not commissioned, runtime connectivity not reported' : ''}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {data.status !== 'available' && data.status !== 'retired' ? <Button variant="secondary" disabled={act.isPending} onClick={() => act.mutate(() => robotRegistryApi.update(robotId, token, { status: 'available' }))}>Enable</Button> : null}
-              {data.status === 'available' ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Disable ${data.name}?`, description: 'The robot is put into maintenance and cannot start new Lab Sessions. Open Lab Sessions are ended through controlled termination. Entitlements, allocations and history are kept, and you can enable it again.', confirmLabel: 'Disable robot', action: () => robotRegistryApi.update(robotId, token, { status: 'maintenance' }) })}>Disable</Button> : null}
-              {data.status !== 'retired' ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Retire ${data.name}?`, description: 'History is kept. A retired robot can no longer be allocated to classrooms or enabled again.', confirmLabel: 'Retire robot', action: () => robotRegistryApi.update(robotId, token, { status: 'retired' }) })}>Retire</Button> : null}
-            </div>
+            <p className="mt-1 text-ink-muted">Read only here. Disabling, reactivating and retiring a robot is done by the school that owns it.</p>
           </section>
           <section aria-label="Details">
             <h3 className="font-semibold text-ink">Details</h3>
@@ -138,28 +148,28 @@ function RobotDetailDialog({ token, robotId, onClose, onChanged }: { token: stri
               </div>
             )}
           </section>
-          <section aria-label="Entitlements">
-            <h3 className="font-semibold text-ink">Organization entitlements</h3>
+          <section aria-label="School ownership">
+            <h3 className="font-semibold text-ink">School ownership</h3>
+            <p className="mt-1 text-ink">{ownershipText(data.ownership, data.ownerOrganizationName)}</p>
             <ul className="mt-2 space-y-1">
-              {data.entitlements.length === 0 ? <li className="text-ink-muted">No organization is entitled to this robot.</li> : null}
               {data.entitlements.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-3">
-                  <span>{item.organizationName} · {item.active ? 'active' : 'ended'} · from {new Date(item.validFrom).toLocaleDateString()}{item.validTo ? ` to ${new Date(item.validTo).toLocaleDateString()}` : ''}</span>
-                  {item.active ? <Button variant="secondary" disabled={act.isPending} onClick={() => confirm.open({ title: `Revoke ${item.organizationName}'s entitlement to ${data.name}?`, description: 'New runs at this school stop immediately and an open Lab Session ends safely. Past sessions and results are kept. You can grant the entitlement again later.', confirmLabel: 'Revoke entitlement', action: () => robotRegistryApi.revokeEntitlement(robotId, item.id, token) })}>Revoke</Button> : null}
-                </li>
+                <li key={item.id} className="text-ink-muted">{item.organizationName} · {item.active ? 'active' : 'ended'} entitlement · from {new Date(item.validFrom).toLocaleDateString()}{item.validTo ? ` to ${new Date(item.validTo).toLocaleDateString()}` : ''}</li>
               ))}
             </ul>
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <Field label="Grant to organization">
-                {(p) => (
-                  <select {...p} className={inputClasses} value={orgId} onChange={(event) => setOrgId(event.target.value)}>
-                    <option value="">Select an organization</option>
-                    {(orgs.data ?? []).map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-                  </select>
-                )}
-              </Field>
-              <Button variant="primary" disabled={!orgId || act.isPending} onClick={() => act.mutate(async () => { await robotRegistryApi.grantEntitlement(robotId, token, orgId); setOrgId(''); })}>Grant entitlement</Button>
-            </div>
+            {data.ownership === 'conflict' ? <p className="mt-2 text-danger">More than one school is linked to this robot. Nothing is changed automatically; reconcile it through the owner-approved procedure.</p> : null}
+            {(data.ownership === 'unassigned' || data.ownership === 'unconfirmed') && data.status !== 'retired' ? (
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <Field label="Owning school">
+                  {(p) => (
+                    <select {...p} className={inputClasses} value={orgId} onChange={(event) => setOrgId(event.target.value)}>
+                      <option value="">Select a school</option>
+                      {(orgs.data ?? []).map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+                    </select>
+                  )}
+                </Field>
+                <Button variant="primary" disabled={!orgId || act.isPending} onClick={() => confirm.open({ title: `Assign ${data.name} to ${orgs.data?.find((org) => org.id === orgId)?.name ?? 'this school'}?`, description: 'A physical robot belongs to one school. This cannot be transferred or reassigned afterwards.', confirmLabel: 'Assign robot', action: async () => { await robotRegistryApi.grantEntitlement(robotId, token, orgId); setOrgId(''); } })}>Assign to school</Button>
+              </div>
+            ) : null}
           </section>
           <section aria-label="Allocations">
             <h3 className="font-semibold text-ink">Classroom allocations (read only)</h3>

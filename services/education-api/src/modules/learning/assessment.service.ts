@@ -56,7 +56,21 @@ export class AssessmentService {
     const rows=await this.detail(submissionId);const detail=rows[0] as Record<string,any>|undefined;if(!detail)throw new NotFoundException("Submission was not found.");
     if(detail.symbolic_evaluation?.programVersionId!==detail.program_version?.id)detail.symbolic_evaluation=null;
     detail.experiments=await this.evidence(submission);
+    detail.python_simulation=await this.pythonSimulation(submission.learner_user_id,detail.program_version);
     return detail;
+  }
+
+  /** The simulation run behind a submitted Python program. A Python submission has no learning_experiments row: its evidence is the Edge's report on the
+   *  Python Lab job. The job must belong to this learner and hold exactly the submitted source and plan, so a workspace cannot borrow another run's result. */
+  private async pythonSimulation(learnerUserId:string,version:{workspaceJson?:{language?:unknown;jobId?:unknown;source?:unknown}|null;robotProgram?:{steps?:unknown}|null}|null|undefined) {
+    const workspace=version?.workspaceJson;
+    if(workspace?.language!=="python"||typeof workspace.jobId!=="string"||typeof workspace.source!=="string"||!Array.isArray(version?.robotProgram?.steps))return null;
+    const rows=await this.prisma.$queryRaw<Array<{job_id:string;state:string;simulation:Record<string,unknown>|null;completed_at:Date|null}>>`
+      SELECT j.id AS job_id,j.state,j.result->'simulation' AS simulation,j.updated_at AS completed_at FROM public.python_lab_jobs j
+      WHERE j.id::text=${workspace.jobId} AND j.learner_user_id=${learnerUserId}::uuid AND j.source_code=${workspace.source}
+        AND j.plan->'steps'=${JSON.stringify(version.robotProgram.steps)}::jsonb`;
+    const job=rows[0];
+    return job?.simulation?{jobId:job.job_id,state:job.state,completedAt:job.completed_at,simulation:job.simulation}:null;
   }
 
   async assessment(user:AuthenticatedUser,submissionId:string) {

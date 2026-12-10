@@ -27,6 +27,8 @@ test('Authorization matrix: other-school admin, wrong role, non-owner classmate 
   const instructor = await token(page, 'instructor');
   const peer = await token(page, 'otherStudent'); // an enrolled classmate in the same school (not the attempt owner)
   const otherAdmin = await token(page, 'otherSchoolAdmin');
+  const precondition = await call(page, student, 'POST', `/classroom-assignments/${fixture.programDeliveryId}/attempts`);   // own precondition: the matrix probes this attempt
+  expect(precondition.status, precondition.text).toBe(201);
   const attempts = JSON.parse((await call(page, student, 'GET', '/me/attempts')).text) as Array<{ id: string; classroom_assignment_id: string; status: string }>;
   expect(attempts.length).toBeGreaterThan(0);
   const attemptId = attempts[0].id;

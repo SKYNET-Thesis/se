@@ -460,6 +460,58 @@
         "functions": 19
       },
       "verifier": "y"
+    },
+    "AA": {
+      "description": "Scope AA (WF-03): one new table python_robot_executions (Instructor-approved executions of submitted Python plans on an Edge device): RLS, one backend policy, runtime SELECT/INSERT/UPDATE, nothing for PUBLIC/anon/authenticated, one-open-execution-per-robot unique index. Additive: no existing table or row changes, no backfill. Rollback while the table is empty: DROP TABLE; afterwards switch ROBOT_EXECUTION_ENABLED off and keep it.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. The Education API tolerates both schemas (the feature answers 'not available' without the table), so the application may be deployed before or after; the feature stays off until ROBOT_EXECUTION_ENABLED is set.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required",
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions",
+        "20261204_x_revoke_exposed_privileges",
+        "20261205_y_course_versions",
+        "20261205_z_course_description_edits"
+      ],
+      "versions": [
+        "20261206_aa_python_robot_executions"
+      ],
+      "sha256": {
+        "20261206_aa_python_robot_executions": "ba6d140660a1a149256293da040b3d2837e84f5c273ee878bc56a239a9abdd31"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 101,
+        "rls_enabled": 59,
+        "policies": 58,
+        "triggers": 37,
+        "functions": 19
+      },
+      "expectedCatalogAfter": {
+        "tables": 102,
+        "rls_enabled": 60,
+        "policies": 59,
+        "triggers": 37,
+        "functions": 19
+      },
+      "verifier": "aa"
     }
   }
 }

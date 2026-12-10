@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { createHmac, randomUUID } from "node:crypto";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
+import { ownerPermits } from "./robot-ownership";
 
 const AUDIENCE = "vista-digital-twin-viewer";
 const TTL_SECONDS = 60;
@@ -47,7 +48,7 @@ export class DigitalTwinScopeService {
           SELECT 1 FROM public.org_entitlements entitlement
           WHERE entitlement.organization_id=c.organization_id AND entitlement.robot_id=allocation.robot_id
             AND entitlement.resource_type='robot' AND entitlement.valid_from<=now()
-            AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now())
+            AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now()) AND ${ownerPermits("entitlement")}
         )
       LIMIT 1`;
     const scope = scopes[0];
@@ -94,7 +95,7 @@ export class DigitalTwinScopeService {
           SELECT 1 FROM public.org_entitlements entitlement
           WHERE entitlement.organization_id=c.organization_id AND entitlement.robot_id=allocation.robot_id
             AND entitlement.resource_type='robot' AND entitlement.valid_from<=now()
-            AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now()))
+            AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now()) AND ${ownerPermits("entitlement")})
       LIMIT 1`;
     const scope = rows[0];
     // 404 for every failure mode: the response must not reveal whether the attempt exists, belongs to someone else, or is closed.
@@ -145,7 +146,7 @@ export class DigitalTwinScopeService {
       FROM public.robots r
       JOIN public.org_entitlements entitlement ON entitlement.robot_id=r.id
         AND entitlement.resource_type='robot' AND entitlement.valid_from<=now()
-        AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now())
+        AND (entitlement.valid_to IS NULL OR entitlement.valid_to>now()) AND ${ownerPermits("entitlement")}
       JOIN public.memberships visible_membership ON visible_membership.organization_id=entitlement.organization_id
         AND visible_membership.user_id=${user.vistaUserId}::uuid AND visible_membership.status='active' AND visible_membership.starts_at <= now() AND (visible_membership.ends_at IS NULL OR visible_membership.ends_at > now())
       WHERE r.model_name='SO-101'

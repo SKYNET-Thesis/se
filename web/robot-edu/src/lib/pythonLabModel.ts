@@ -2,10 +2,11 @@
 export type PythonJobState = 'CREATED' | 'VALIDATING' | 'SIMULATING' | 'READY_FOR_APPROVAL' | 'APPROVED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'TIMED_OUT';
 export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
-  plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string } | null;
-  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number> } | null } | null;
+  plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string; jointOrder?: unknown; trajectory?: unknown } | null;
+  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null } | null;
   submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
+  assignmentContext?: { classroomAssignmentId?: string } | null;
 }
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
 export const isTerminal = (s: PythonJobState) => TERMINAL.has(s);
@@ -16,7 +17,7 @@ export const STARTER_CODE = `# VISTA Python Lab — SIMULATION only (no robot is
 #   robot.home()
 #   robot.move_joint(joint, degrees, duration_s)   # duration_s: 0.5 .. 10 seconds
 #   robot.open_gripper()      robot.close_gripper()
-#   robot.wait(seconds)                            # 0 .. 30 seconds
+#   robot.wait(seconds)                            # more than 0, up to 30 seconds
 # Joints and limits (degrees): shoulder_pan, shoulder_lift, elbow_flex, wrist_flex: -90..90 | wrist_roll: -150..150
 # A move may not exceed 60 degrees per second. Any other command is rejected, never ignored.
 
@@ -74,3 +75,9 @@ export const lessonRefFromSearch = (search: string): string | undefined => {
   const value = new URLSearchParams(search).get('lessonRef')?.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, LESSON_REF_MAX);
   return value || undefined;
 };
+
+/** The programming mode of an activity is the assignment's own configuration (`constraints.language`), never the course level or title. */
+export const isPythonAssignment = (constraints: unknown): boolean =>
+  Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'python';
+export const pythonLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
+  `/python-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;

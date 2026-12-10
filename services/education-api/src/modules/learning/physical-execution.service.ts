@@ -11,6 +11,7 @@ import { pinnedSimulationModel, verifySimulationAttestation, type SimulationVerd
 import { hasEdgeAttestationKey, loadEdgeAttestationKeys } from "./edge-attestation";
 import { DigitalTwinTelemetryClient } from "./digital-twin-telemetry.client";
 import { ExperimentEvidenceService } from "./experiment-evidence.service";
+import { ownerPermits } from "./robot-ownership";
 
 /** State a control session takes when a prepared reservation is rejected before the runtime started. Must be allowed by public.control_sessions' state CHECK
  * (created, ready, active, hold, stopped, emergency_locked, fault, completed); a runtime `preflight_failed` is mapped to `fault` the same way. */
@@ -32,11 +33,13 @@ type EligibilityCode =
   | "SYMBOLIC_PASS_REQUIRED"
   | "ROBOT_NOT_ALLOCATED"
   | "ROBOT_ENTITLEMENT_INVALID"
+  | "ROBOT_OUT_OF_SERVICE"
   | "LAB_SESSION_NOT_ACTIVE"
   | "ROBOT_RESERVED_BY_ANOTHER_CLASSROOM"
   | "CONTROL_SESSION_POLICY_INVALID";
 
 interface PhysicalScope {
+  robot_status?: string | null;
   attempt_id: string;
   classroom_assignment_id: string;
   assignment_id: string;
@@ -617,7 +620,7 @@ export class PhysicalExecutionService {
         ca.classroom_id,c.organization_id,m.id AS membership_id,a.program_id,
         s.id AS submission_id,s.program_version_id,pv.robot_program,
         se.id AS symbolic_evaluation_id,se.verdict AS symbolic_verdict,
-        allocation.robot_id,allocation.lab_gate,allocation.lab_session_id,allocation.reserved_by_other,r.name AS robot_name,r.model_name AS robot_model,r.serial_no AS robot_serial,
+        allocation.robot_id,allocation.lab_gate,allocation.lab_session_id,allocation.reserved_by_other,r.status AS robot_status,r.name AS robot_name,r.model_name AS robot_model,r.serial_no AS robot_serial,
         entitlement.id AS entitlement_id,
         COALESCE(m.safety_profile_id,role.default_safety_profile_id) AS safety_profile_id,
         CASE WHEN sp.id IS NULL THEN NULL ELSE jsonb_build_object(
@@ -665,6 +668,7 @@ export class PhysicalExecutionService {
           AND entitlement_row.resource_type='robot'
           AND entitlement_row.valid_from<=now()
           AND (entitlement_row.valid_to IS NULL OR entitlement_row.valid_to>now())
+          AND ${ownerPermits("entitlement_row")}
         ORDER BY entitlement_row.valid_from DESC LIMIT 1
       ) entitlement ON true
       LEFT JOIN public.safety_profiles sp ON sp.id=COALESCE(m.safety_profile_id,role.default_safety_profile_id)
@@ -680,6 +684,7 @@ export class PhysicalExecutionService {
     if (!scope.symbolic_evaluation_id || scope.symbolic_verdict !== "passed") return { code: "SYMBOLIC_PASS_REQUIRED", message: "A matching persisted symbolic PASS is required." };
     if (!scope.robot_id) return { code: "ROBOT_NOT_ALLOCATED", message: "No Robot is allocated to this Classroom." };
     if (!scope.entitlement_id) return { code: "ROBOT_ENTITLEMENT_INVALID", message: "The allocated Robot is not currently entitled to this Organization." };
+    if (scope.robot_status === "maintenance" || scope.robot_status === "retired") return { code: "ROBOT_OUT_OF_SERVICE", message: "The school has taken this Robot out of service." };
     // Classroom Lab Session: allocation grants eligibility only. Exclusive use needs an open reservation held by THIS classroom.
     if (scope.lab_gate !== false && !scope.lab_session_id) {
       return scope.reserved_by_other

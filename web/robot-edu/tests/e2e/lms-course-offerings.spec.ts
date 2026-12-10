@@ -43,7 +43,7 @@ test('a School Administrator views and creates several offerings of one course f
   // view: the panel is inside the course's Settings tab and starts without our offerings
   let panel = await openSettings(page, course.id);
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('shared, never copied');
+  await expect(panel).toContainText("Each offering delivers this course version to one school's classrooms.");
   await expect(panel).not.toContainText(`OFF-${run}-A`);
 
   // create two offerings of the SAME course from the course itself
@@ -57,7 +57,7 @@ test('a School Administrator views and creates several offerings of one course f
     await expect(dialog).not.toBeVisible();
     await expect(panel).toContainText(code);
   }
-  await expect(panel.getByRole('listitem').filter({ hasText: `OFF-${run}-A` })).toContainText('draft');
+  await expect(panel.getByRole('listitem').filter({ hasText: `OFF-${run}-A` })).toContainText('Draft');
   await expect(panel.getByRole('listitem').filter({ hasText: `OFF-${run}-B` })).toContainText('Spring 2026');
 
   // a duplicate code is explained by the server's own rule

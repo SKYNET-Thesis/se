@@ -35,7 +35,7 @@ export const teacherLearningInvalidations = (classroomId: string) => [teacherLea
 export const teacherReviewInvalidations=(classroomId:string,submissionId:string)=>[teacherLearningKeys.submission(submissionId),teacherLearningKeys.submissions(classroomId)];
 
 export interface DraftAssignmentInput {
-  requiresDesktop?: boolean;
+  templateAssignmentId?: string; requiresDesktop?: boolean;
   lessonId: string;
   challengeId: string;
   title: string;
@@ -51,6 +51,7 @@ export function createDraftBody(input: DraftAssignmentInput) {
     title: input.title.trim(),
     instructions: input.instructions.trim(),
     ...(input.language === 'python' && !input.challengeId ? { language: 'python' as const } : {}),
+    ...(input.language === 'python' && !input.challengeId && input.templateAssignmentId ? { templateAssignmentId: input.templateAssignmentId } : {}),
     ...(input.requiresDesktop && (input.language === 'python' || input.challengeId) ? { requiresDesktop: true } : {}),
   };
 }
@@ -71,8 +72,8 @@ export function assignmentStatusLabel(status: string) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
-export function draftForDeliveryOption(option: { lesson_id: string; title: string; instructions: string } | undefined): DraftAssignmentInput {
-  return option ? { lessonId: option.lesson_id, challengeId: '', title: option.title, instructions: option.instructions } : { lessonId: '', challengeId: '', title: '', instructions: '' };
+export function draftForDeliveryOption(option: { lesson_id: string; title: string; instructions: string; language?: string | null } | undefined): DraftAssignmentInput {
+  return option ? { lessonId: option.lesson_id, challengeId: '', title: option.title, instructions: option.instructions, ...(option.language === 'python' ? { language: 'python' as const } : {}) } : { lessonId: '', challengeId: '', title: '', instructions: '' };
 }
 
 export const canPublishAssignment = (status: string) => status === 'draft';

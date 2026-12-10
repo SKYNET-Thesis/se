@@ -2,7 +2,8 @@ import { isModifiedSince, workspaceFingerprint } from '../utils/workspaceFingerp
 import { perfMark } from '../utils/perf';
 import { prefetchSo101Assets } from '../components/studio/so101Assets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
+import { isPythonAssignment, pythonLabAssignmentPath } from '../lib/pythonLabModel';
 import * as Blockly from 'blockly';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpenIcon, CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, CircleIcon, FileQuestionIcon, PauseIcon, PlayIcon, RotateCcwIcon, SparklesIcon, TriangleAlertIcon, XCircleIcon } from 'lucide-react';
@@ -66,6 +67,7 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
   const { attemptId = '' } = useParams();
   const { session } = useSupabaseSession();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [data, setData] = useState<PracticeState | null>(null);
   // D03: a submitted/evaluated attempt is final (the server rejects further edits); retrying means starting a new attempt.
   const [attemptLocked, setAttemptLocked] = useState(false);
@@ -140,6 +142,8 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
       const evidenceRequest = quizAttempt ? null : settle(Promise.all([learnerApi.submissions(token), learnerApi.experiments(token), learnerApi.symbolicEvaluations(token)]));
       const assignment = await assignmentApi.detail(attempt.classroom_assignment_id, token);
       perfMark('practice:assignment');
+      // A Python practical never opens the block editor (deep link, history or refresh): hand over to the Python Lab before any program is created.
+      if (isPythonAssignment(assignment.constraints)) { if (active) navigate(pythonLabAssignmentPath(attempt.classroom_assignment_id, attempt.id), { replace: true }); return; }
       if (active && (quizAttempt || (assignment.constraints as { kind?: string } | null | undefined)?.kind === 'knowledge_check')) setLoadingQuiz(true);
       if (active) { setEarly({ title: assignment.title, instructions: assignment.instructions ?? null }); setLoadStage('program'); }
       // Lesson and challenge objects only decorate the page; they must never delay the editor.
@@ -196,7 +200,7 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
       if (active) { setData({ attempt, assignment, program, lesson: lessonValue }); setAttemptLocked(attempt.status !== 'in_progress'); perfMark('practice:data-ready'); }
     })().catch((requestError: unknown) => { if (active) setError(requestError instanceof Error ? requestError.message : 'Could not load this practice workspace.'); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [attemptId, quizHint, session]);
+  }, [attemptId, quizHint, session, navigate]);
   const allowedBlocks = useMemo(() => Array.isArray(data?.assignment.allowed_blocks) && data.assignment.allowed_blocks.every((item) => typeof item === 'string') ? data.assignment.allowed_blocks as string[] : [], [data?.assignment.allowed_blocks]);
   const assignmentConstraints = data?.assignment.constraints && typeof data.assignment.constraints === 'object' && !Array.isArray(data.assignment.constraints) ? data.assignment.constraints as Record<string, unknown> : {};
   const isCurriculumProgramming = assignmentConstraints.kind === 'symbolic_program';

@@ -66,11 +66,11 @@ class KmMigrationContractTests(unittest.TestCase):
     def test_manifest_ends_with_n_after_l_and_m_is_staged_byte_identical_and_never_manifested(self):
         manifest = json.loads((ROOT / "database/migrations/manifest.json").read_text())["migrations"]
         versions = [e["version"] for e in manifest]
-        self.assertEqual(versions[-15:-6], ["20261116_k_course_authoring_capabilities", "20261116_l_runtime_role", "20261118_n_student_password_change_required", "20261119_o_wf01_robot_allocation_permission", "20261119_p_course_level_tags_prerequisites_assignment_difficulty", "20261120_q_media_archive", "20261127_s_classroom_lab_sessions", "20261128_t_rubric_level_descriptors", "20261128_u_staff_password_change_required"])  # R and V (scope R-V) follow, asserted below; N (additive student columns) follows L, then the unscoped local WF-01 candidate O; M stays staged
-        self.assertEqual(versions[-6:-4], ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs"])
-        self.assertEqual(versions[-4], "20261204_w_support_and_learning_questions")
-        self.assertEqual(versions[-3], "20261204_x_revoke_exposed_privileges")
-        self.assertEqual(versions[-2:], ["20261205_y_course_versions", "20261205_z_course_description_edits"])
+        self.assertEqual(versions[-16:-7], ["20261116_k_course_authoring_capabilities", "20261116_l_runtime_role", "20261118_n_student_password_change_required", "20261119_o_wf01_robot_allocation_permission", "20261119_p_course_level_tags_prerequisites_assignment_difficulty", "20261120_q_media_archive", "20261127_s_classroom_lab_sessions", "20261128_t_rubric_level_descriptors", "20261128_u_staff_password_change_required"])  # R and V (scope R-V) follow, asserted below; N (additive student columns) follows L, then the unscoped local WF-01 candidate O; M stays staged
+        self.assertEqual(versions[-7:-5], ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs"])
+        self.assertEqual(versions[-5], "20261204_w_support_and_learning_questions")
+        self.assertEqual(versions[-4], "20261204_x_revoke_exposed_privileges")
+        self.assertEqual(versions[-3:], ["20261205_y_course_versions", "20261205_z_course_description_edits", "20261206_aa_python_robot_executions"])
         self.assertNotIn("20261116_m_revoke_public_temp_privilege", versions)
         self.assertFalse((ROOT / "database/migrations/20261116_m_revoke_public_temp_privilege.sql").exists())  # not in the manifest directory either
         staged = (ROOT / "database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql").read_bytes()

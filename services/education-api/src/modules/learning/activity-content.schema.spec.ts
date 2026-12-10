@@ -48,4 +48,11 @@ describe('validateActivityContent', () => {
     })).toMatchObject({ instructions: 'Inspect the tabletop before beginning.', estimatedMinutes: 15 });
     expect(() => validateActivityContent('physical_lab', { version: 1, robotProgram: { steps: [] } })).toThrow(BadRequestException);
   });
+
+  it('accepts code samples and the live Robot API block, with no other fields', () => {
+    const content = { version: 1, blocks: [{ type: 'code', text: 'robot.home()' }, { type: 'robot_api' }] };
+    expect(validateActivityContent('reading', content)).toEqual(content);
+    expect(() => validateActivityContent('reading', { version: 1, blocks: [{ type: 'robot_api', html: '<b>x</b>' }] })).toThrow(BadRequestException);
+    expect(() => validateActivityContent('reading', { version: 1, blocks: [{ type: 'code', text: 'x', run: true }] })).toThrow(BadRequestException);
+  });
 });

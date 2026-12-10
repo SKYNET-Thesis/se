@@ -6,6 +6,7 @@ import { IotCommandService } from "./iot-command.service";
 import { LabSessionSchemaProbe } from "./lab-session-schema";
 import { LearningScopeService } from "./learning-scope.service";
 import { PhysicalExecutionService, TERMINAL_CONTROL_SESSION_STATES } from "./physical-execution.service";
+import { ownerPermits } from "./robot-ownership";
 
 /**
  * Classroom Lab Session: a supervised, bounded, classroom-level EXCLUSIVE reservation of one allocated robot.
@@ -19,6 +20,8 @@ import { PhysicalExecutionService, TERMINAL_CONTROL_SESSION_STATES } from "./phy
  * session; if a stop cannot be confirmed the session stays `quarantined` and the robot stays blocked (there is no force unlock).
  */
 export type LabSessionState = "active" | "terminating" | "quarantined" | "released";
+/** Something that still uses a robot; administrative status changes are refused while one exists. */
+export type RobotActivity = "execution" | "control_session" | "stop_unconfirmed" | "lab_session";
 export type EndedByRole = "instructor" | "school_admin" | "system" | "expiry";
 const OPEN = ["active", "terminating", "quarantined"] as const;
 
@@ -97,6 +100,38 @@ export class LabSessionService {
     return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${robotId}::text, 0))`;
   }
 
+  // ---------------------------------------------------------------- activity
+
+  /**
+   * Runs `work` holding the robot's reservation lock (no Lab Session can start meanwhile) and tells it what still uses the robot.
+   * Read-only towards the robot: nothing is stopped, terminated or commanded.
+   */
+  async withRobotActivity<T>(robotId: string, work: (tx: Prisma.TransactionClient, activity: RobotActivity | null) => Promise<T>): Promise<T> {
+    const labReady = this.schema ? await this.schema.isReady() : true;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, robotId);
+      return work(tx, await this.robotActivity(tx, robotId, labReady));
+    });
+  }
+
+  /** What uses the robot right now, most immediate first; null when it is idle. */
+  async robotActivity(db: Pick<Prisma.TransactionClient, "$queryRaw">, robotId: string, labReady = true): Promise<RobotActivity | null> {
+    const [python] = await db.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.python_robot_executions') IS NOT NULL AS ok`;
+    if (python?.ok) {
+      const running = await db.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.python_robot_executions WHERE robot_id=${robotId}::uuid AND (state IN ('CLAIMED','RUNNING') OR (state='APPROVED' AND start_before>now())) LIMIT 1`;
+      if (running[0]) return "execution";
+    }
+    if (await this.physical.hasActiveControlSession(robotId)) return "control_session";
+    if (await this.physical.edgeStopUnconfirmed(robotId)) return "stop_unconfirmed";
+    if (labReady) {
+      const open = await db.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.classroom_lab_sessions WHERE robot_id=${robotId}::uuid AND state IN ('active','terminating','quarantined') LIMIT 1`;
+      if (open[0]) return "lab_session";
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------- start / extend
 
   async start(user: AuthenticatedUser, classroomId: string, dto: { robotId: string; durationMinutes?: number }) {
@@ -114,7 +149,7 @@ export class LabSessionService {
           SELECT r.id FROM public.robots r
           JOIN public.learning_classroom_robot_allocations al ON al.robot_id=r.id AND al.classroom_id=${classroomId}::uuid
           JOIN public.org_entitlements e ON e.robot_id=r.id AND e.organization_id=${classroom.organization_id}::uuid AND e.resource_type='robot'
-            AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
+            AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND ${ownerPermits("e")}
           WHERE r.id=${dto.robotId}::uuid AND r.status='available' LIMIT 1`;
         if (!eligible[0]) throw labSessionError("conflict", "ROBOT_NOT_AVAILABLE_FOR_CLASSROOM", "This robot is not allocated, entitled and available for this classroom.");
         const open = await tx.$queryRaw<LabSessionRow[]>`SELECT * FROM public.classroom_lab_sessions WHERE robot_id=${dto.robotId}::uuid AND state IN ('active','terminating','quarantined') FOR UPDATE`;
@@ -305,7 +340,7 @@ export class LabSessionService {
     }>>`
       SELECT r.id AS robot_id,r.name,r.serial_no,r.model_name,r.status AS robot_status,
         EXISTS (SELECT 1 FROM public.org_entitlements e WHERE e.robot_id=r.id AND e.organization_id=${room[0].organization_id}::uuid AND e.resource_type='robot'
-          AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())) AS entitled,
+          AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND ${ownerPermits("e")}) AS entitled,
         mine.id AS mine_id,mine.state AS mine_state,mine.expires_at AS mine_expires,
         EXISTS (SELECT 1 FROM public.classroom_lab_sessions o WHERE o.robot_id=r.id AND o.classroom_id<>${classroomId}::uuid AND o.state IN ('active','terminating','quarantined')) AS other_open,
         EXISTS (SELECT 1 FROM public.control_sessions cs WHERE cs.robot_id=r.id AND cs.ended_at IS NULL
@@ -331,7 +366,8 @@ export class LabSessionService {
     }));
   }
 
-  private async connectivity(robotId: string): Promise<"online" | "offline" | "unknown"> {
+  /** Runtime connectivity as reported by the Device Shadow; "unknown" without evidence. */
+  async connectivity(robotId: string): Promise<"online" | "offline" | "unknown"> {
     if (!this.iot?.enabled?.()) return "unknown";
     try {
       const shadow = await this.iot.readShadow(robotId);
