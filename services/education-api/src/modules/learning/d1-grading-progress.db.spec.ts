@@ -213,9 +213,72 @@ describeDb('real PostgreSQL D1 v2 grading and progress policy', () => {
     await addAttempt(other.delivery.id, f.s.user.id, 1, 40);
     const row = await progressOf(f);
     expect(row).toMatchObject({ quizzesPassed: 1, quizzesApplicable: 2 });
-    expect(row).not.toHaveProperty('bestScore');
+    // Owner policy (Release V2 integration): no breaking API change. The deprecated class-wide bestScore keeps its old meaning (highest evaluated score).
+    expect(row).toHaveProperty('bestScore', 100);
     const drill = await insights.learnerLessonProgress(f.teacher, f.x.room.id, f.s.user.id);
+    expect(drill.lessons[0]).toHaveProperty('bestQuizScore', 100);
     expect(drill.lessons[0].assignments.map((a) => [a.title, a.quiz?.bestScore, a.quiz?.passed])).toEqual([['Quiz A', 100, true], ['Quiz B', 40, false]]);
+  });
+
+  it('INT-01: abandoned and in-progress attempts never count towards the best score or PASS', async () => {
+    const f = await fixture();
+    await take(f, 4);
+    await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: f.delivery.id, learner_user_id: f.s.user.id, attempt_number: 2, status: 'abandoned', score: 100, result_snapshot: { passed: true } } });
+    await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: f.delivery.id, learner_user_id: f.s.user.id, attempt_number: 3, status: 'in_progress', score: 100, result_snapshot: { passed: true } } });
+    expect(await gradeRow(f, f.quiz.id)).toMatchObject({ bestScore: 40, passed: false });
+    expect(await progressOf(f)).toMatchObject({ quizzesPassed: 0, bestScore: 40 });
+  });
+
+  it('INT-02: the attempt limit is not bypassed by best-of scoring', async () => {
+    const f = await fixture();
+    await db.learning_classroom_assignments.update({ where: { id: f.delivery.id }, data: { max_attempts: 2 } });
+    await take(f, 3); await take(f, 5);
+    await expect(learning.startAttempt(f.user, f.delivery.id)).rejects.toMatchObject({ response: { code: 'ATTEMPT_LIMIT_REACHED' } });
+    expect(await gradeRow(f, f.quiz.id)).toMatchObject({ bestScore: 50, passed: false });
+  });
+
+  it('INT-03: the pass threshold compares the raw score: exactly 60 passes, 59.99 does not, nothing is rounded up', async () => {
+    const f = await fixture();
+    const exact = await take(f, 6);
+    expect(exact.result).toMatchObject({ passed: true, score: 60 });
+    const other = await addQuiz(f, { title: 'Quiz C' });
+    await addAttempt(other.delivery.id, f.s.user.id, 1, 59.99);
+    const row = await progressOf(f);
+    expect(row).toMatchObject({ quizzesPassed: 1, quizzesApplicable: 2 });
+    const drill = await insights.learnerLessonProgress(f.teacher, f.x.room.id, f.s.user.id);
+    expect(drill.lessons[0].assignments.find((a) => a.title === 'Quiz C')!.quiz).toMatchObject({ bestScore: 59.99, passed: false });
+  });
+
+  it('INT-04: re-releasing a corrected grade replaces the official grade', async () => {
+    const r = await rubricFixture();
+    const first = await r.submit(); await r.grade(first.submission.id, 8);
+    expect((await gradeRow(r.f, r.assignment.id)).official).toMatchObject({ percentage: 80 });
+    await assessment.reopenGrading(r.f.teacher, first.attempt.id, 'corrected score');
+    expect((await gradeRow(r.f, r.assignment.id)).official).toBeNull();
+    await r.grade(first.submission.id, 5);
+    expect((await gradeRow(r.f, r.assignment.id)).official).toMatchObject({ attemptId: first.attempt.id, percentage: 50 });
+    expect((await progressOf(r.f)).latestOfficialGrade).toMatchObject({ percentage: 50 });
+  });
+
+  it('INT-05: a draft assessment never becomes the official grade; progress and completion do not drop on a failed retake', async () => {
+    const r = await rubricFixture();
+    const first = await r.submit(); await r.grade(first.submission.id, 8);
+    const second = await r.submit();
+    await assessment.assess(r.f.teacher, second.submission.id, { scores: [{ criterionId: (await db.learning_rubric_criteria.findFirstOrThrow({ where: { assignment_id: r.assignment.id } })).id, awardedPoints: 1 }] } as never); // drafted, not released
+    expect((await gradeRow(r.f, r.assignment.id)).official).toMatchObject({ attemptId: first.attempt.id, percentage: 80 });
+    await take(r.f, 9); await take(r.f, 2);
+    expect(await progressOf(r.f)).toMatchObject({ quizzesPassed: 1, rubricsGraded: 1, lessonsCompleted: 1 });
+  });
+
+  it('INT-06: another school never leaks into this classroom, in either direction', async () => {
+    const f = await fixture();
+    await take(f, 9);
+    const g = await fixture();
+    await take(g, 2);
+    expect(await progressOf(f)).toMatchObject({ quizzesPassed: 1, bestScore: 90 });
+    expect(await progressOf(g)).toMatchObject({ quizzesPassed: 0, bestScore: 20 });
+    expect((await insights.learnerProgress(f.teacher, f.x.room.id)).map((row) => row.learnerUserId)).toEqual([f.s.user.id]);
+    expect((await insights.gradebook(f.teacher, f.x.room.id) as Array<Record<string, any>>).every((r) => r.learnerUserId === f.s.user.id)).toBe(true);
   });
 
   it('AC-10: the gradebook carries quiz best/latest and the rubric official grade side by side', async () => {
