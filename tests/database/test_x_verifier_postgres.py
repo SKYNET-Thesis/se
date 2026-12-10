@@ -30,7 +30,7 @@ class StaticTests(unittest.TestCase):
         self.assertEqual(x["verifier"], "x")
         self.assertIn('"X"', (ROOT / ".github/workflows/production-database-release.yml").read_text())
         self.assertIn("verify_production_release_x", (ROOT / "scripts/production_db_release.py").read_text())
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-3], xv.VERSION)   # Y and Z (scope Y) follow X
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-4], xv.VERSION)   # Y, Z (scope Y) and AA follow X
         self.assertTrue(rw["productionStatus"].startswith("RELEASED 2026-12-03")); self.assertIn("DO NOT RE-RUN", rw["productionStatus"])
 
     def test_r_v_w_are_byte_identical_to_what_production_recorded(self):

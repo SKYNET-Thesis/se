@@ -1,2 +1,2 @@
-import { IsOptional, IsString, MaxLength, IsBoolean } from 'class-validator';
-export class UpdateAssignmentDto { @IsOptional() @IsString() @MaxLength(200) title?:string; @IsOptional() @IsString() instructions?:string; @IsOptional() @IsBoolean() attachmentsEnabled?:boolean; @IsOptional() @IsBoolean() requiresDesktop?:boolean; }
+import { IsOptional, IsString, MaxLength, IsBoolean, IsArray, ArrayMaxSize } from 'class-validator';
+export class UpdateAssignmentDto { @IsOptional() @IsString() @MaxLength(200) title?:string; @IsOptional() @IsString() instructions?:string; @IsOptional() @IsBoolean() attachmentsEnabled?:boolean; @IsOptional() @IsBoolean() requiresDesktop?:boolean; @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(1000, { each: true }) hints?:string[]; @IsOptional() @IsBoolean() hintsEnabled?:boolean; }

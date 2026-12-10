@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { JointState } from './twinTelemetry';
 import { SO101_JOINTS, SO101_NAMES, SO101_URDF, resolveSo101Mesh, toUrdfRadians } from './so101Model';
 
-export function So101DigitalTwinViewer({ frame, fresh, calibrated }: { frame: JointState | null; fresh: boolean; calibrated: boolean }) {
+export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass = 'h-[380px] md:h-[480px]', poseReset = true }:
+  { frame: JointState | null; fresh: boolean; calibrated: boolean; heightClass?: string; poseReset?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const drive = useRef<((frame: JointState | null, fresh: boolean) => void) | null>(null);
   const resetCamera = useRef<(() => void) | null>(null);
@@ -133,12 +134,12 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated }: { frame: Jo
 
   useEffect(() => { latestInput.current = { frame, fresh, calibrated }; drive.current?.(frame, fresh && calibrated); }, [frame, fresh, calibrated]);
 
-  return <div className="relative h-[380px] w-full overflow-hidden rounded-lg bg-[#242a2d] md:h-[480px]">
+  return <div className={`relative w-full overflow-hidden rounded-lg bg-[#242a2d] ${heightClass}`}>
     <div ref={host} className="h-full w-full" aria-label="SO-101 so101_new_calib 3D digital twin" />
     {!ready && <p className="absolute left-4 top-4 rounded bg-black/60 px-3 py-2 text-xs text-white">{error ?? 'Loading SO-101 URDF and meshes…'}</p>}
     <div className="absolute bottom-4 right-4 flex gap-2">
       <button type="button" onClick={() => resetCamera.current?.()} className="rounded bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-900">Reset camera</button>
-      <button type="button" onClick={() => resetPose.current?.()} className="rounded bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-900">Reset fixture pose</button>
+      {poseReset && <button type="button" onClick={() => resetPose.current?.()} className="rounded bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-900">Reset fixture pose</button>}
     </div>
   </div>;
 }

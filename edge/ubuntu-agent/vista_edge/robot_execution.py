@@ -49,11 +49,21 @@ def _commissioned_driver(profile):
     return from_commissioning(profile)
 
 
-def preflight(driver):
-    """Read-only pose check for a physical run: is the arm, held by hand with torque off, at the home pose the plan starts from?"""
-    pose = driver.read_pose()
-    away = {name: round(float(value), 1) for name, value in pose.items() if not abs(value) <= X.START_TOLERANCE_DEG}
-    return {'ok': not away, 'tolerance': X.START_TOLERANCE_DEG, 'pose': {name: round(float(value), 1) for name, value in pose.items()}, 'away': away}
+def path_check_of(simulate):
+    """The transit-path check belongs to the MuJoCo engine; the mock engine has none, and then nothing physical runs."""
+    return getattr(getattr(simulate, '__self__', None), 'check_path', None)
+
+
+def preflight(driver, profile, path_check):
+    """Read-only check before a physical run (torque off, nothing moves): can the run start from where the arm is?"""
+    pose = {f'{name}.pos': float(value) for name, value in driver.read_pose().items()}
+    shown = {key[:-4]: round(value, 1) for key, value in pose.items()}
+    try:
+        C.check_pose(pose, profile)
+        path_check(pose, X.HOME_POSE)
+    except Exception as error:
+        return {'ok': False, 'tolerance': 'trong dải calibration', 'pose': shown, 'away': {'lý do': str(error)}}
+    return {'ok': True, 'tolerance': 'trong dải calibration', 'pose': shown, 'away': {}}
 
 
 def deliver(call, path, body, sleep=time.sleep):
@@ -66,7 +76,7 @@ def deliver(call, path, body, sleep=time.sleep):
             sleep(min(2 ** attempt, 10))
 
 
-def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None):
+def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None):
     """`call(method, path, body=None)` is the authenticated device client. Returns the reported result, or None when nothing was run."""
     waiting = call('GET', '/devices/me/robot-executions')['executions']
     if execution_id is not None:
@@ -87,6 +97,8 @@ def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFol
             say('REFUSED: this machine is not commissioned for that robot.'); return None
         if preview is None or preview.get('engine') != 'mujoco' or preview.get('ok') is not True:
             say('REFUSED: a real run needs a passing physics simulation on this machine.'); return None
+        if path_check is None:
+            say('REFUSED: a real run needs the transit path check (MuJoCo).'); return None
         try:
             C.check_plan(plan, commissioning)
         except C.CommissioningError as error:
@@ -99,7 +111,7 @@ def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFol
         if not preview.get('ok'):
             say('REFUSED: the simulation did not pass.'); return None
     expected = f"ROBOT {item['id'][:8]}" if physical else item['id'][:8]
-    say('REAL ROBOT: the arm will move. Be at the robot, support it, keep the power switch in reach.' if physical else 'FAKE follower only: no real robot will move.')
+    say('REAL ROBOT: the arm will move from where it is, run the program and return. Be at the robot with the power switch in reach.' if physical else 'FAKE follower only: no real robot will move.')
     if ask(f"Operator: type {expected} to start, anything else to cancel: ").strip() != expected:
         say('Not started.'); return None
 
@@ -127,7 +139,7 @@ def run_one(call, *, ask=input, say=print, simulate=None, driver_factory=FakeFol
     try:
         driver = (physical_driver or _commissioned_driver)(commissioning) if physical else driver_factory()
         result = X.execute_plan(plan, request_id=item['id'], approval=approval, driver=driver, stop=stop, clock=clock, sleep=sleep,
-                                commissioning=commissioning if physical else None)
+                                commissioning=commissioning if physical else None, path_check=path_check if physical else None)
     except KeyboardInterrupt:
         result = {'state': 'STOPPED', 'code': 'OPERATOR_INTERRUPT', 'stepsDone': 0, 'engine': 'so101-follower' if physical else 'fake-follower', 'physical': physical}
     except Exception as error:   # the commissioned arm could not even be opened (not connected, port busy)
@@ -175,13 +187,14 @@ def main(argv=None):
     mode.add_argument('--list', action='store_true', help='print the waiting executions as one JSON line')
     mode.add_argument('--preflight', action='store_true', help='read the arm pose with torque off (needs --commissioning); one JSON line, nothing moves')
     mode.add_argument('--run', metavar='ID', help='run one execution already confirmed by the Operator in the Desktop; JSON lines out, "STOP" on stdin')
-    ap.add_argument('--commissioning', help='owner-written commissioning file of the real follower; without it only the fake follower runs')
+    ap.add_argument('--commissioning', help='commissioning file of the real follower (see vista_edge.commissioning); without it only the fake follower runs')
     ap.add_argument('--confirm-physical', action='store_true', help='with --run: the Operator confirmed a REAL robot run in the Desktop')
     a = ap.parse_args(argv)
     if a.preflight:
         if not a.commissioning: raise SystemExit('--preflight needs --commissioning')
         try:
-            report = preflight(_commissioned_driver(C.load(a.commissioning)))
+            profile = C.load(a.commissioning)
+            report = preflight(_commissioned_driver(profile), profile, path_check_of(build_engine(a.engine)))
         except Exception as error:
             report = {'ok': False, 'code': getattr(error, 'code', None) or type(error).__name__}
         return print(json.dumps({'type': 'preflight', **report}), flush=True)
@@ -192,15 +205,16 @@ def main(argv=None):
         return emit(type='list', executions=pending(session.call))
     engine = build_engine(a.engine)
     simulate = engine if callable(engine) else engine.simulate
+    path_check = path_check_of(simulate)
     profile = C.load(a.commissioning) if a.commissioning else None
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(name, lambda *_: stop.set())   # a polite kill must still turn torque off
     if not a.run:
-        return run_one(session.call, simulate=simulate, commissioning=profile, stop_requested=stop)
+        return run_one(session.call, simulate=simulate, commissioning=profile, stop_requested=stop, path_check=path_check)
     stop_on_input(sys.stdin, stop)
     confirmed = f'ROBOT {a.run[:8]}' if a.confirm_physical else a.run[:8]   # a physical run needs the separate physical confirmation
-    report = run_one(session.call, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile)
+    report = run_one(session.call, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile, path_check=path_check)
     emit(type='result', **(report or {'state': 'NOT_STARTED'}))
 
 

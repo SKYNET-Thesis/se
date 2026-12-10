@@ -25,6 +25,7 @@ import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
 import { prerequisiteAssessmentMissingForSchool } from "../learning/course-prerequisites";
 import { assertCourseVersionWritable, courseContentProblem } from "../learning/course-lifecycle";
+import { ownerPermits } from "../learning/robot-ownership";
 
 @Injectable()
 export class EducationAdminService {
@@ -64,11 +65,11 @@ export class EducationAdminService {
              COUNT(DISTINCT cm.id) FILTER (WHERE cm.status = 'active' AND cm.classroom_role = 'student')::int AS student_count,
              COUNT(DISTINCT cm.id) FILTER (WHERE cm.status = 'active' AND cm.classroom_role IN ('teacher', 'teaching_assistant'))::int AS teaching_staff_count,
              (jsonb_agg(jsonb_build_object('id',r.id,'name',r.name,'serialNo',r.serial_no,'modelName',r.model_name)) FILTER (WHERE r.id IS NOT NULL AND r.status='available' AND EXISTS (
-               SELECT 1 FROM public.org_entitlements e WHERE e.robot_id=r.id AND e.organization_id=c.organization_id AND e.resource_type='robot'
+               SELECT 1 FROM public.org_entitlements e WHERE e.robot_id=r.id AND e.organization_id=c.organization_id AND e.resource_type='robot' AND ${ownerPermits("e")}
                  AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
              )))->0 AS allocated_robot,
              COALESCE(jsonb_agg(DISTINCT jsonb_build_object('id',r.id,'name',r.name,'serialNo',r.serial_no,'modelName',r.model_name)) FILTER (WHERE r.id IS NOT NULL AND r.status='available' AND EXISTS (
-               SELECT 1 FROM public.org_entitlements e WHERE e.robot_id=r.id AND e.organization_id=c.organization_id AND e.resource_type='robot'
+               SELECT 1 FROM public.org_entitlements e WHERE e.robot_id=r.id AND e.organization_id=c.organization_id AND e.resource_type='robot' AND ${ownerPermits("e")}
                  AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
              )),'[]'::jsonb) AS allocated_robots
       FROM public.learning_classrooms c
@@ -600,7 +601,7 @@ export class EducationAdminService {
 
   async eligibleRobots(user: AuthenticatedUser, classroomId: string) {
     const classroom = await this.classroomForAllocation(user, classroomId);
-    return this.prisma.$queryRaw`SELECT DISTINCT r.id,r.name,r.serial_no AS "serialNo",r.model_name AS "modelName",r.status,EXISTS (SELECT 1 FROM public.learning_classroom_robot_allocations a WHERE a.classroom_id=${classroomId}::uuid AND a.robot_id=r.id) AS allocated FROM public.robots r JOIN public.org_entitlements e ON e.robot_id=r.id WHERE e.organization_id=${classroom.organization_id}::uuid AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND r.status='available' ORDER BY r.name`;
+    return this.prisma.$queryRaw`SELECT DISTINCT r.id,r.name,r.serial_no AS "serialNo",r.model_name AS "modelName",r.status,EXISTS (SELECT 1 FROM public.learning_classroom_robot_allocations a WHERE a.classroom_id=${classroomId}::uuid AND a.robot_id=r.id) AS allocated FROM public.robots r JOIN public.org_entitlements e ON e.robot_id=r.id WHERE e.organization_id=${classroom.organization_id}::uuid AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND r.status='available' AND ${ownerPermits("e")} ORDER BY r.name`;
   }
 
   /**
@@ -615,7 +616,7 @@ export class EducationAdminService {
       const eligible = await tx.$queryRaw<{ id: string }[]>`SELECT r.id FROM public.robots r
         JOIN public.org_entitlements e ON e.robot_id=r.id
         WHERE r.id=${dto.robotId}::uuid AND r.status='available' AND e.organization_id=${classroom.organization_id}::uuid
-          AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
+          AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now()) AND ${ownerPermits("e")}
         ORDER BY e.valid_from DESC LIMIT 1 FOR UPDATE OF r,e`;
       if (!eligible[0]) throw new NotFoundException("Robot was not eligible for this classroom.");
       const rows = await tx.$queryRaw<Array<{ id: string; classroom_id: string; robot_id: string; created_at: Date }>>`

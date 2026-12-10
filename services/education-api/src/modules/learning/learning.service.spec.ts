@@ -36,11 +36,25 @@ describe("LearningService assignment delivery", () => {
     expect(sql).toContain("c.status='active'");
   });
 
+  it('tells a learner why an assignment of a locked module cannot be worked on, and says nothing to the teacher', async () => {
+    const classroomSpy = jest.spyOn(LearningService.prototype as never, 'classroom' as never).mockResolvedValue(undefined as never);
+    const canManageClassroom = jest.fn().mockResolvedValue(false);
+    const assertPrerequisites = jest.fn().mockRejectedValue(new ConflictException({ code: 'PREREQUISITE_NOT_COMPLETED', message: 'Complete Module 1 before starting this lesson.' }));
+    const gated = new LearningService({ $queryRaw: queryRaw } as never, { canManageClassroom } as never, { assertPrerequisites } as never);
+    queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', lesson_id: 'lesson-2' }]);
+    await expect(gated.assignment(user as never, 'delivery-a')).resolves.toMatchObject({ lock_reason: 'Complete Module 1 before starting this lesson.' });
+    canManageClassroom.mockResolvedValue(true);
+    queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', lesson_id: 'lesson-2' }]);
+    await expect(gated.assignment(user as never, 'delivery-a')).resolves.toMatchObject({ lock_reason: null });
+    expect(assertPrerequisites).toHaveBeenCalledTimes(1);
+    classroomSpy.mockRestore();
+  });
+
   it('returns the grading rubric in the student-visible assignment payload (published deliveries only for learners)', async () => {
     const classroomSpy = jest.spyOn(service as never, 'classroom' as never).mockResolvedValue(undefined as never);
     (service as unknown as { scope: { canManageClassroom: jest.Mock } }).scope.canManageClassroom = jest.fn().mockResolvedValue(false);
     queryRaw.mockResolvedValueOnce([{ classroom_id: 'class-a' }]).mockResolvedValueOnce([{ id: 'delivery-a', rubric: [{ title: 'Clarity', maxPoints: 6 }] }]);
-    const result = await service.assignment(user as never, 'delivery-a') as { rubric: unknown[] };
+    const result = await service.assignment(user as never, 'delivery-a') as unknown as { rubric: unknown[] };
     expect(result.rubric).toHaveLength(1);
     const sql = (queryRaw.mock.calls[1][0] as TemplateStringsArray).join('?');
     expect(sql).toContain('learning_rubric_criteria');
@@ -254,6 +268,61 @@ describe("LearningService assignment delivery", () => {
     expect(txQuery).toHaveBeenCalledTimes(2);
   });
 
+  describe("a Python practical made from a course template", () => {
+    const templateId = "11111111-1111-4111-8111-111111111111";
+    const build = (templateRows: unknown[]) => {
+      const txQuery = jest.fn()
+        .mockResolvedValueOnce(templateRows)
+        .mockResolvedValueOnce([{ id: "assignment-1" }])
+        .mockResolvedValueOnce([{ id: "delivery-1", assignment_id: "assignment-1", status: "draft" }]);
+      const svc = new LearningService(
+        { $queryRaw: jest.fn().mockResolvedValueOnce([{ id: "lesson-1", organization_id: "org-1" }]), $transaction: jest.fn(async (work) => work({ $queryRaw: txQuery })) } as never,
+        { assertTeacherClassroomAccess: jest.fn().mockResolvedValue(undefined) } as never,
+      );
+      return { svc, txQuery };
+    };
+    const template = { id: templateId, constraints: { language: "python", hints: ["idea", "commands", "example"], hintsEnabled: true } };
+    const constraintsOf = (values: unknown[]) => JSON.parse(values.find((v) => typeof v === "string" && v.startsWith("{")) as string);
+
+    it("copies hints, rubric and the Python setup by template ID, whatever the assignment is called", async () => {
+      const { svc, txQuery } = build([template]);
+      await svc.createAssignment(user, "class-1", { lessonId: "lesson-1", title: "A completely different name", templateAssignmentId: templateId });
+      const [lookup, ...lookupValues] = txQuery.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(lookup.join("?")).not.toContain("title=");
+      expect(lookup.join("?")).toContain("NOT classroom_authored");
+      expect(lookupValues).toEqual([templateId, "lesson-1"]);
+      const [, ...values] = txQuery.mock.calls[1] as [TemplateStringsArray, ...unknown[]];
+      expect(constraintsOf(values)).toEqual({ language: "python", templateId, hints: ["idea", "commands", "example"], hintsEnabled: true });
+      expect(values).toContain(templateId); // the rubric is copied from the template
+    });
+    it("refuses a template that does not belong to the module", async () => {
+      const { svc, txQuery } = build([]);
+      await expect(svc.createAssignment(user, "class-1", { lessonId: "lesson-1", title: "x", templateAssignmentId: templateId })).rejects.toBeInstanceOf(NotFoundException);
+      expect(txQuery).toHaveBeenCalledTimes(1);
+    });
+    it("accepts the instructor's own hints on a practical without a template", async () => {
+      const txQuery = jest.fn().mockResolvedValueOnce([{ id: "assignment-1" }]).mockResolvedValueOnce([{ id: "delivery-1" }]);
+      const svc = new LearningService(
+        { $queryRaw: jest.fn().mockResolvedValueOnce([{ id: "lesson-1", organization_id: "org-1" }]), $transaction: jest.fn(async (work) => work({ $queryRaw: txQuery })) } as never,
+        { assertTeacherClassroomAccess: jest.fn().mockResolvedValue(undefined) } as never,
+      );
+      await svc.createAssignment(user, "class-1", { lessonId: "lesson-1", title: "My practical", language: "python", hints: ["mine"] });
+      const [, ...values] = txQuery.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(constraintsOf(values)).toEqual({ language: "python", hints: ["mine"], hintsEnabled: true });
+    });
+    it("does not attach any template to an assignment that merely has the same title", async () => {
+      const txQuery = jest.fn().mockResolvedValueOnce([{ id: "assignment-1" }]).mockResolvedValueOnce([{ id: "delivery-1" }]);
+      const svc = new LearningService(
+        { $queryRaw: jest.fn().mockResolvedValueOnce([{ id: "lesson-1", organization_id: "org-1" }]), $transaction: jest.fn(async (work) => work({ $queryRaw: txQuery })) } as never,
+        { assertTeacherClassroomAccess: jest.fn().mockResolvedValue(undefined) } as never,
+      );
+      await svc.createAssignment(user, "class-1", { lessonId: "lesson-1", title: "SO-101 Basic Joint and Gripper Control", language: "python" });
+      const [, ...values] = txQuery.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(constraintsOf(values)).toEqual({ language: "python" });
+      expect(txQuery).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("inherits the curriculum blocks and target of a challenge's canonical assignment so the student toolbox can satisfy the challenge", async () => {
     const rootQuery = jest.fn().mockResolvedValueOnce([{ id: "lesson-1", organization_id: "org-1" }]).mockResolvedValueOnce([{ id: "challenge-1" }]);
     const target = { frame: "learning_preview_v1", arm: "left", position: { x: 240, y: 220, z: 120 } };
@@ -443,6 +512,35 @@ describe("LearningService assignment delivery", () => {
       const { svc, update } = build({ attachments: { enabled: true } });
       await svc.updateAssignment(user, "class-1", "a-1", { title: "New" });
       expect(update.mock.calls[0][0].data).toEqual({ title: "New" });
+    });
+    it("renaming a practical made from a template keeps its hints, template and settings", async () => {
+      const { svc, update } = build({ language: "python", templateId: "t-1", hints: ["a"], hintsEnabled: true });
+      await svc.updateAssignment(user, "class-1", "a-1", { title: "Renamed" });
+      expect(update.mock.calls[0][0].data).toEqual({ title: "Renamed" });   // constraints are not rewritten; rubric rows are keyed by assignment id
+    });
+    it("keeps edited and switched-off hints when the practical is renamed or other settings are saved", async () => {
+      const edited = { language: "python", templateId: "t-1", hints: ["my own"], hintsEnabled: false };
+      const renamed = build(edited);
+      await renamed.svc.updateAssignment(user, "class-1", "a-1", { title: "Renamed", instructions: "New text" });
+      expect(renamed.update.mock.calls[0][0].data).toEqual({ title: "Renamed", instructions: "New text" });
+      const saved = build(edited);                                   // what the editor's Save Draft sends
+      await saved.svc.updateAssignment(user, "class-1", "a-1", { title: "Renamed", requiresDesktop: false });
+      expect(saved.update.mock.calls[0][0].data.constraints).toEqual(edited);   // nothing is read back from the template
+    });
+    it("lets a Python assignment made without a template get its own hints", async () => {
+      const { svc, update } = build({ language: "python" });
+      await svc.updateAssignment(user, "class-1", "a-1", { hints: ["mine"] });
+      expect(update.mock.calls[0][0].data.constraints).toEqual({ language: "python", hints: ["mine"] });
+    });
+    it("lets an instructor edit or switch off the hints of a Python assignment, keeping its other constraints", async () => {
+      const { svc, update } = build({ language: "python", hints: ["old"], hintsEnabled: true });
+      await svc.updateAssignment(user, "class-1", "a-1", { hints: [" one ", "", "two"], hintsEnabled: false });
+      expect(update.mock.calls[0][0].data.constraints).toEqual({ language: "python", hints: ["one", "two"], hintsEnabled: false });
+    });
+    it("refuses hints on an assignment that is not a Python practical", async () => {
+      const { svc, update } = build({ kind: "symbolic_program" });
+      await expect(svc.updateAssignment(user, "class-1", "a-1", { hintsEnabled: false })).rejects.toBeInstanceOf(BadRequestException);
+      expect(update).not.toHaveBeenCalled();
     });
   });
 

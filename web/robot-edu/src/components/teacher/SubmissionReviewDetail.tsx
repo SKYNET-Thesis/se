@@ -17,6 +17,7 @@ import { EvidenceCard, Meta } from './EvidenceCard';
 import { WrittenAnswers } from './WrittenAnswers';
 import { RobotExecutionPanel } from '../robot/RobotExecutionPanel';
 import { PythonSourceViewer } from '../learning/PythonSourceViewer';
+import { PythonSimulationEvidence } from './PythonSimulationEvidence';
 
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
 
@@ -169,7 +170,8 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           <p className="text-[13px] text-ink-muted">Deterministic checks and persisted runs are evidence for you. They never assign a grade.</p>
           <p className={`mt-3 text-lg font-bold ${verdict.tone === 'pass' ? 'text-ok' : verdict.tone === 'fail' ? 'text-danger' : 'text-ink-muted'}`}>{verdict.label === 'PASS' ? 'Symbolic checks: PASS' : verdict.label === 'FAIL' ? 'Symbolic checks: FAIL' : 'No symbolic evaluation recorded'}</p>
           {item.symbolic_evaluation && <ul className="mt-2 space-y-1 text-sm">{item.symbolic_evaluation.ruleResults.map((rule) => <li key={rule.ordinal}><strong>{rule.passed ? 'Passed' : 'Failed'}:</strong> {rule.reason}</li>)}</ul>}
-          {item.experiments.length ? <div className="mt-4 space-y-3">{item.experiments.map((experiment) => <EvidenceCard key={experiment.id} evidence={experiment} />)}</div> : <p className="mt-3 text-sm text-ink-muted">No simulation or experiment evidence is stored for this submission.</p>}
+          {item.experiments.length ? <div className="mt-4 space-y-3">{item.experiments.map((experiment) => <EvidenceCard key={experiment.id} evidence={experiment} />)}</div> : item.python_simulation ? null : <p className="mt-3 text-sm text-ink-muted">No simulation or experiment evidence is stored for this submission.</p>}
+          {item.python_simulation && <PythonSimulationEvidence evidence={item.python_simulation} />}
         </Card>
 
         <Card title="Attachments">

@@ -3,6 +3,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { LearningScopeService } from "./learning-scope.service";
+import { visibleConstraints } from "./assignment-hints";
 
 /** Read models composed from authoritative learning records; no derived grades. */
 @Injectable()
@@ -30,14 +31,14 @@ export class LearningInsightsService {
     if (!rows[0]) throw new NotFoundException("Assignment was not found.");
     await this.scope.assertClassroomAccess(user, rows[0].classroom_id);
     if (rows[0].status !== "published" && !await this.scope.canManageClassroom(user, rows[0].classroom_id)) throw new NotFoundException("Assignment was not found.");
-    return this.one(this.prisma.$queryRaw`SELECT a.id,a.lesson_id,a.challenge_id,a.title,a.instructions,a.allowed_blocks,a.constraints,a.due_at,a.created_at,ca.id AS classroom_assignment_id,ca.classroom_id,ca.status AS classroom_assignment_status,ca.available_from,ca.close_at,ca.max_attempts FROM public.learning_assignments a JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id WHERE a.id=${assignmentId}::uuid`, "Assignment was not found.");
+    return this.one(this.prisma.$queryRaw`SELECT a.id,a.lesson_id,a.challenge_id,a.title,a.instructions,a.allowed_blocks,${visibleConstraints(false)},a.due_at,a.created_at,ca.id AS classroom_assignment_id,ca.classroom_id,ca.status AS classroom_assignment_status,ca.available_from,ca.close_at,ca.max_attempts FROM public.learning_assignments a JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id WHERE a.id=${assignmentId}::uuid`, "Assignment was not found.");
   }
   async rubric(user: AuthenticatedUser, assignmentId: string) {
     await this.assignment(user, assignmentId);
     return this.prisma.$queryRaw`SELECT id,assignment_id,title,description,max_points,ordinal FROM public.learning_rubric_criteria WHERE assignment_id=${assignmentId}::uuid ORDER BY ordinal`;
   }
   async challengeAssignments(user: AuthenticatedUser, challengeId: string) {
-    const rows = await this.prisma.$queryRaw`SELECT DISTINCT a.id,a.lesson_id,a.challenge_id,a.title,a.instructions,a.allowed_blocks,a.constraints,a.due_at,ca.id AS classroom_assignment_id,ca.classroom_id,ca.status FROM public.learning_assignments a JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id JOIN public.learning_classroom_members cm ON cm.classroom_id=ca.classroom_id AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) JOIN public.learning_classrooms cl ON cl.id=ca.classroom_id AND cl.organization_id=m.organization_id WHERE a.challenge_id=${challengeId}::uuid AND (ca.status='published' OR cm.classroom_role IN ('teacher','teaching_assistant')) ORDER BY a.created_at DESC`;
+    const rows = await this.prisma.$queryRaw`SELECT DISTINCT a.id,a.lesson_id,a.challenge_id,a.title,a.instructions,a.allowed_blocks,${visibleConstraints(false)},a.due_at,ca.id AS classroom_assignment_id,ca.classroom_id,ca.status FROM public.learning_assignments a JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id JOIN public.learning_classroom_members cm ON cm.classroom_id=ca.classroom_id AND cm.user_id=${user.vistaUserId}::uuid AND cm.status='active' JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) JOIN public.learning_classrooms cl ON cl.id=ca.classroom_id AND cl.organization_id=m.organization_id WHERE a.challenge_id=${challengeId}::uuid AND (ca.status='published' OR cm.classroom_role IN ('teacher','teaching_assistant')) ORDER BY a.created_at DESC`;
     return rows;
   }
   async myDashboard(user: AuthenticatedUser) {

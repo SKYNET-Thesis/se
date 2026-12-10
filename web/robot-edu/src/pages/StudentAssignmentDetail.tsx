@@ -13,6 +13,7 @@ import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
 import { requiresDesktopLab } from '../lib/desktopLabLink';
+import { pythonLabAssignmentPath } from '../lib/pythonLabModel';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -48,15 +49,20 @@ export function StudentAssignmentDetail() {
   const kind = assignmentKind(item.constraints);
   const win = windowState(item);
   const max = item.max_attempts ?? null;
-  const action = nextAction(attempts, win, max);
+  // The server refuses runs and attempts for a locked module; the page says why instead of offering them.
+  const locked = item.lock_reason ?? null;
+  const action = locked ? { kind: 'blocked' as const, reason: 'Module locked' } : nextAction(attempts, win, max);
+  // A Python practical is worked on in the Python Lab; the Lab creates the attempt when the student submits a run.
+  const openAttempt = (attemptId: string) => navigate(kind === 'python' ? pythonLabAssignmentPath(classroomAssignmentId, attemptId) : `/practice/${attemptId}`, { state: { kind } });
   const proceed = () => {
     if (actionLock.current || start.isPending) return;
-    if (action.kind === 'continue') return navigate(`/practice/${action.attemptId}`, { state: { kind } });
+    if (kind === 'python') { if (action.kind !== 'blocked') navigate(pythonLabAssignmentPath(classroomAssignmentId)); return; }
+    if (action.kind === 'continue') return openAttempt(action.attemptId);
     if (action.kind !== 'start') return;
     actionLock.current = true;
     start.mutate();
   };
-  const label = action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
+  const label = kind === 'python' && action.kind !== 'blocked' ? 'Open Python Lab' : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
     <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>
@@ -64,7 +70,8 @@ export function StudentAssignmentDetail() {
     <h1 className="mt-2 text-3xl font-semibold text-ink">{item.title}</h1>
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
     <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
-    {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
+    {locked && <p role="note" className="mt-4 max-w-2xl rounded-md bg-warn-soft p-3 text-sm text-ink">{locked}</p>}
+    {!locked && requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
     {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
@@ -94,12 +101,12 @@ export function StudentAssignmentDetail() {
     )}
     <section className="mt-8">
       <div className="flex items-end justify-between gap-4">
-        <div><h2 className="text-lg font-semibold text-ink">Your attempts</h2><p className="mt-1 text-sm text-ink-muted">{kind === 'programming' ? 'Opens your Blockly workspace with your saved program.' : kind === 'quiz' ? 'Answers are saved as a draft while you work and graded when you submit.' : 'Each attempt keeps its own work, files and result.'}</p></div>
+        <div><h2 className="text-lg font-semibold text-ink">Your attempts</h2><p className="mt-1 text-sm text-ink-muted">{kind === 'programming' ? 'Opens your Blockly workspace with your saved program.' : kind === 'python' ? 'Opens the Python Lab: write the program, run it in simulation, then submit a passed run.' : kind === 'quiz' ? 'Answers are saved as a draft while you work and graded when you submit.' : 'Each attempt keeps its own work, files and result.'}</p></div>
         {history.data && <Button loading={start.isPending} disabled={action.kind === 'blocked'} onClick={proceed}>{label}</Button>}
       </div>
       {start.error && <p role="alert" className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger">{start.error instanceof Error ? start.error.message : 'Unable to start attempt.'}</p>}
       {history.error && <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-danger-soft p-3 text-sm text-danger"><p>Your attempts could not be loaded.</p><Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button></div>}
-      {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={(attemptId) => navigate(`/practice/${attemptId}`, { state: { kind } })} />}
+      {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={openAttempt} />}
     </section>
   </main>;
 }

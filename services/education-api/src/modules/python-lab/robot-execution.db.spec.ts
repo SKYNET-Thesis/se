@@ -3,7 +3,7 @@ import { createDb, createStudent, createWorld, describeDb, joinClassroom, type D
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { planSha256, RobotExecutionService } from './robot-execution.service';
 
-/** Real PostgreSQL: needs the staged WF-03 table (database/staged-migrations/20261205_python_robot_executions.sql) on the disposable database; skipped without it. */
+/** Real PostgreSQL: needs migration AA (python_robot_executions) on the disposable database; skipped without it. */
 describeDb('real PostgreSQL WF-03 robot execution', () => {
   jest.setTimeout(60_000);
   const db = (describeDb === describe ? createDb() : undefined) as unknown as Db;
@@ -13,7 +13,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
   beforeAll(async () => {
     await db.$connect();
     present = (await db.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.python_robot_executions') IS NOT NULL AS ok`)[0]!.ok;
-    if (process.env.CI && !present) throw new Error('CI must apply database/staged-migrations/20261205_python_robot_executions.sql: these tests may not pass by doing nothing');
+    if (process.env.CI && !present) throw new Error('CI must bootstrap migration AA (python_robot_executions): these tests may not pass by doing nothing');
     service = new RobotExecutionService(db as never, new LearningScopeService(db as never));
     process.env.ROBOT_EXECUTION_ENABLED = 'true';
   });
@@ -127,6 +127,19 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await expect(service.result(mine, approved.id, done)).rejects.toMatchObject({ response: { code: 'PHYSICAL_EXECUTION_BLOCKED' } });
     await expect(service.result(mine, approved.id, { ...done, engine: 'so101-follower', physical: true })).resolves.toMatchObject({ state: 'COMPLETED', engine: 'so101-follower', physical: true });
     delete process.env.ROBOT_PHYSICAL_EXECUTION_ENABLED;
+  });
+
+  it('a robot owned by another school can neither be approved nor claimed, whatever this school still holds', async () => {
+    if (!present) return;
+    const w = await world(); await w.session();
+    const mine = await w.device(w.x.org.id);
+    const approved = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    const owner = await createWorld(db);
+    await db.robots.update({ where: { id: w.robot.id }, data: { owner_organization_id: owner.org.id } });
+    await expect(service.claim(mine, approved.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
+    await expect(service.approve(w.teacher, w.submission.id, { robotId: w.robot.id })).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
+    await db.robots.update({ where: { id: w.robot.id }, data: { owner_organization_id: w.x.org.id } });
+    await expect(service.claim(mine, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
   });
 
   it('is off unless the server enables it', async () => {

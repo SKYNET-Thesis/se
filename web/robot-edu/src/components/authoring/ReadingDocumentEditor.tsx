@@ -28,6 +28,7 @@ import { Button } from '../ui/Button';
 import { MediaAssetLibraryModal, type MediaAsset } from './MediaAssetLibraryModal';
 import { isAudioMedia } from '../../lib/learningMediaKinds';
 import { learningMediaApi } from '../../lib/api';
+import { LessonCode, LessonRobotApi } from '../learning/LessonCodeBlocks';
 
 export type ReadingBlock =
   | { type: 'heading'; text: string }
@@ -35,6 +36,8 @@ export type ReadingBlock =
   | { type: 'bullet_list'; items: string[] }
   | { type: 'numbered_list'; items: string[] }
   | { type: 'link'; text: string; url: string }
+  | { type: 'code'; text: string }
+  | { type: 'robot_api' }
   | { type: 'image'; mediaId: string; alt: string };
 
 export interface ReadingContent {
@@ -531,6 +534,8 @@ export function ReadingDocumentEditor({
                 <p className="text-sm italic text-ink-muted">No content added to this reading activity yet.</p>
               ) : (
                 content.blocks.map((block, idx) => {
+                  if (block.type === 'code') return <LessonCode key={idx} text={block.text} />;
+                  if (block.type === 'robot_api') return <LessonRobotApi key={idx} />;
                   if (block.type === 'heading') {
                     return (
                       <h2 key={idx} className="text-xl font-bold text-ink mt-6 mb-2">
@@ -711,6 +716,20 @@ export function ReadingDocumentEditor({
                           aria-label={`Paragraph ${index + 1}`}
                         />
                       )}
+
+                      {block.type === 'code' && (
+                        <textarea
+                          id={`block-editor-${index}`}
+                          rows={4}
+                          value={block.text}
+                          onChange={(e) => updateBlockText(index, e.target.value)}
+                          className="w-full resize-y rounded-md bg-sunken p-2 font-mono text-[13px] leading-6 text-ink outline-none"
+                          aria-label={`Code ${index + 1}`}
+                          spellCheck={false}
+                        />
+                      )}
+
+                      {block.type === 'robot_api' && <p className="text-xs text-ink-muted">Shows the maintained Robot API reference to learners.</p>}
 
                       {block.type === 'link' && (
                         <div className="space-y-2">

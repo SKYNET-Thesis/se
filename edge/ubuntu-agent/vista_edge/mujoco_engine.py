@@ -81,6 +81,29 @@ class Engine:
             out.add(tuple(sorted((b1, b2))))
         return out
 
+    def _depths(self, pose):
+        """{link pair: penetration depth in metres} for a pose given as {joint.pos: deg, gripper.pos: percent}. Kinematics only."""
+        d = mujoco.MjData(self.model)
+        values = [math.radians(pose[f'{j}.pos']) for j in JOINT_OF] + [JAW_OPEN_RAD * pose['gripper.pos'] / 100.0]
+        for adr, value in zip(self.qadr, values):
+            d.qpos[adr] = value
+        mujoco.mj_forward(self.model, d)
+        out = {}
+        for c in d.contact[:d.ncon]:
+            pair = tuple(sorted(mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_BODY, int(self.model.geom_bodyid[g])) for g in (c.geom1, c.geom2)))
+            out[pair] = max(out.get(pair, 0.0), -float(c.dist))
+        return out
+
+    def check_path(self, start, goal, samples=200):
+        """Straight joint-space path from `start` to `goal`. A pair already touching at `start` (a resting arm folded on itself, where the collision
+        meshes overlap) may stay touching but never deeper; any other penetration is a collision. No table or objects are modelled."""
+        allowed = self._depths(start)
+        for k in range(1, samples + 1):
+            pose = {key: start[key] + (goal[key] - start[key]) * k / samples for key in goal}
+            for pair, depth in self._depths(pose).items():
+                if depth > PENETRATION_M and depth > allowed.get(pair, 0.0) + PENETRATION_M:
+                    raise SimError('APPROACH_COLLISION', f'transit path: {" and ".join(pair)} collide at {100 * k / samples:.0f}% of the move')
+
     def simulate(self, plan, max_wall_s=20.0):
         plan = P.validate_plan(plan)  # the engine never runs an unvalidated plan
         m = self.model; d = mujoco.MjData(m); dt = m.opt.timestep
