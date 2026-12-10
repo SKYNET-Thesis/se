@@ -37,7 +37,7 @@ describe('QuizResultView', () => {
 
   it('shows weighted score, earned/max points, PASS/FAIL, rating, counts and distinguishes accuracy from the weighted score', async () => {
     await mount(base());
-    expect(document.querySelector('[data-testid="quiz-weighted-score"]')?.textContent).toBe('66%');
+    expect(document.querySelector('[data-testid="quiz-weighted-score"]')?.textContent).toBe('66.67%');
     expect(document.querySelector('[data-testid="quiz-pass-fail"]')?.textContent).toBe('FAIL');
     expect(document.querySelector('[data-testid="quiz-rating"]')?.textContent).toBe('Needs Improvement');
     expect(document.querySelector('[data-testid="quiz-points-summary"]')?.textContent).toContain('4 of 6 points earned');
@@ -55,7 +55,7 @@ describe('QuizResultView', () => {
   it('lists only question types that are present and shows correct/total with accuracy', async () => {
     await mount(base());
     const section = document.querySelector('[data-testid="quiz-type-analytics"]')!;
-    expect(section.textContent).toContain('Single Choice'); expect(section.textContent).toContain('2/3 correct · accuracy 66%');
+    expect(section.textContent).toContain('Single Choice'); expect(section.textContent).toContain('2/3 correct · accuracy 66.67%');
     expect(section.textContent).toContain('True/False'); expect(section.textContent).not.toContain('Multiple Choice');
     expect(section.querySelectorAll('circle').length).toBe(3); // track + one segment per present type
   });

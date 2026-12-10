@@ -86,13 +86,16 @@ export class LearningInsightsService {
    */
   async learnerProgress(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomPermission(user, classroomId, ["learning.work.review"]);
-    const rows = await this.prisma.$queryRaw<Array<{ learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; attemptsSubmitted: number; lastActivityAt: Date | null }>>`
+    const rows = await this.prisma.$queryRaw<Array<{ learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; attemptsSubmitted: number; bestScore: number | null; lastActivityAt: Date | null }>>`
       SELECT u.id AS "learnerUserId",u.full_name AS "fullName",u.email,
         (SELECT COUNT(*)::int FROM public.learning_lessons l WHERE l.course_id=e.course_id) AS "lessonCount",
         (SELECT COUNT(*)::int FROM public.learning_lesson_progress lp JOIN public.learning_lessons l ON l.id=lp.lesson_id
           WHERE l.course_id=e.course_id AND lp.learner_user_id=e.learner_user_id AND lp.status='completed') AS "lessonsCompleted",
         (SELECT COUNT(*)::int FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id AND att.status IN ('submitted','evaluated')) AS "attemptsSubmitted",
+        -- Backward compatible (deprecated): same meaning as before D1 v2 - the highest evaluated attempt score of this class across its assignments. Prefer quizzesPassed / latestOfficialGrade.
+        (SELECT MAX(att.score)::float FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
+          WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id AND att.status='evaluated') AS "bestScore",
         (SELECT MAX(COALESCE(att.submitted_at,att.started_at)) FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id) AS "lastActivityAt"
       FROM public.learning_enrollments e JOIN public.users u ON u.id=e.learner_user_id
@@ -130,8 +133,12 @@ export class LearningInsightsService {
       SELECT e.course_id,u.full_name FROM public.learning_enrollments e JOIN public.users u ON u.id=e.learner_user_id
       WHERE e.classroom_id=${classroomId}::uuid AND e.learner_user_id=${learnerUserId}::uuid AND e.status='active'`;
     if (!enrolled[0]) throw new NotFoundException("Learner was not found in this classroom.");
-    const lessons = await this.prisma.$queryRaw<Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: Date | null; attempts: number }>>`
+    const lessons = await this.prisma.$queryRaw<Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: Date | null; bestQuizScore: number | null; attempts: number }>>`
       SELECT l.id AS "lessonId",l.ordinal,l.title,COALESCE(lp.status,'not_started') AS status,lp.completed_at AS "completedAt",
+        -- Backward compatible (deprecated): the highest evaluated attempt score of this lesson in this class. Prefer assignments[].quiz.
+        (SELECT MAX(att.score)::float FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
+          JOIN public.learning_assignments a ON a.id=ca.assignment_id
+          WHERE ca.classroom_id=${classroomId}::uuid AND a.lesson_id=l.id AND att.learner_user_id=${learnerUserId}::uuid AND att.status='evaluated') AS "bestQuizScore",
         (SELECT COUNT(*)::int FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           JOIN public.learning_assignments a ON a.id=ca.assignment_id
           WHERE ca.classroom_id=${classroomId}::uuid AND a.lesson_id=l.id AND att.learner_user_id=${learnerUserId}::uuid) AS attempts
