@@ -15,3 +15,7 @@ export class ValidateSchoolAiModelDto {
 export class DisableSchoolAiModelDto {
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+
+export class ProposeVlaDto {
+  @IsString() @MaxLength(1000) prompt!: string;
+}

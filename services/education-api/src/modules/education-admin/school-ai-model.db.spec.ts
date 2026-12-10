@@ -18,7 +18,7 @@ describeDb('real PostgreSQL school AI model registry', () => {
     return { authUserId: 'a', vistaUserId: row.id, email: 'x@test', status, systemRoleCodes: [], systemPermissions: [],
       memberships: [{ id: 'm', organizationId, roleCode, status: 'active', permissions }] } as never;
   }
-  const admin = (o: string, status = 'active') => member(o, 'school_admin', ['education.classroom.resource.allocate'], status);
+  const admin = (o: string, status = 'active') => member(o, 'school_admin', ['education.ai_model.manage', 'education.ai_model.view'], status);
   async function school(withRobot = true) {
     const w = await createWorld(db);
     if (withRobot) await db.robots.create({ data: { serial_no: `AI-${w.org.id.slice(0, 8)}`, name: 'Rig', owner_organization_id: w.org.id } });
@@ -72,7 +72,7 @@ describeDb('real PostgreSQL school AI model registry', () => {
       () => svc.list(ay, x.org.id),
       () => svc.validate(ay, y.org.id, m.id, { artifactSha256: PIN }),       // right school, other school's model id
     ]) await expect(call()).rejects.toBeInstanceOf(NotFoundException);
-    const instructor = await member(x.org.id, 'instructor', ['education.classroom.view']);
+    const instructor = await member(x.org.id, 'instructor', ['education.ai_model.view']);
     const student = await member(x.org.id, 'student', []);
     for (const u of [instructor, student]) {
       await expect(svc.register(u, x.org.id, { catalogKey: 'evo1-so101', version: 'final-40k' })).rejects.toBeInstanceOf(NotFoundException);
@@ -86,16 +86,29 @@ describeDb('real PostgreSQL school AI model registry', () => {
   it('shows an instructor only the active models of their own school, without the checksum pin; the system administrator can read any school', async () => {
     const w = await school(); const a = await admin(w.org.id);
     const m = await reg(a, w.org.id);
-    const instructor = await member(w.org.id, 'instructor', []);
+    const instructor = await member(w.org.id, 'instructor', ['education.ai_model.view']);
     expect(await svc.list(instructor, w.org.id)).toEqual([]);
     await svc.validate(a, w.org.id, m.id, { artifactSha256: PIN }); await svc.activate(a, w.org.id, m.id);
     const seen = await svc.list(instructor, w.org.id);
     expect(seen).toHaveLength(1);
     expect(JSON.stringify(seen)).not.toContain(PIN);
     await expect(svc.assertUsable(instructor, w.org.id, m.id)).resolves.toBeTruthy();
-    const other = await school(); const instructorElsewhere = await member(other.org.id, 'instructor', []);
+    const other = await school(); const instructorElsewhere = await member(other.org.id, 'instructor', ['education.ai_model.view']);
     await expect(svc.assertUsable(instructorElsewhere, w.org.id, m.id)).rejects.toBeInstanceOf(NotFoundException);
     expect(await svc.list(await createSystemAdmin(db), w.org.id)).toHaveLength(1);
     expect(JSON.stringify(svc.catalog(a))).not.toContain(PIN);
+  });
+
+  it('answers a prompt for an active model with UNAVAILABLE (no action), and refuses a disabled model, a student and an empty prompt', async () => {
+    const w = await school(); const a = await admin(w.org.id);
+    const m = await reg(a, w.org.id);
+    const instructor = await member(w.org.id, 'instructor', ['education.ai_model.view']);
+    await expect(svc.propose(instructor, w.org.id, m.id, { prompt: 'pick up the cube' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_NOT_ACTIVE' }) });
+    await svc.validate(a, w.org.id, m.id, { artifactSha256: PIN }); await svc.activate(a, w.org.id, m.id);
+    await expect(svc.propose(instructor, w.org.id, m.id, { prompt: 'pick up the cube' })).resolves.toMatchObject({ state: 'UNAVAILABLE', actionDecoding: 'BLOCKED', proposal: null });
+    await expect(svc.propose(instructor, w.org.id, m.id, { prompt: '  ' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'PROMPT_REQUIRED' }) });
+    await expect(svc.propose(await member(w.org.id, 'student', []), w.org.id, m.id, { prompt: 'x' })).rejects.toBeInstanceOf(NotFoundException);
+    await svc.disable(a, w.org.id, m.id, {});
+    await expect(svc.propose(instructor, w.org.id, m.id, { prompt: 'pick up the cube' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_NOT_ACTIVE' }) });
   });
 });

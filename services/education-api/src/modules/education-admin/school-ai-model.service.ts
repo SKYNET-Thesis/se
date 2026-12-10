@@ -4,8 +4,9 @@ import type { AuthenticatedUser } from "../identity/auth/authenticated-user.inte
 import { findCatalogModel, MODEL_CATALOG } from "./ai-model-catalog";
 import type { DisableSchoolAiModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 
-/** Same permission the School Administrator role already holds for school resources (migration O); no new permission is invented. */
-const MANAGE = "education.classroom.resource.allocate";
+/** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
+const MANAGE = "education.ai_model.manage";
+const VIEW = "education.ai_model.view";
 const SELECT = `id, organization_id AS "organizationId", catalog_key AS "catalogKey", name, version, source, license, checksum_sha256 AS "checksumSha256",
   robot_type AS "robotType", runtime, status, active, validation, created_at AS "createdAt", updated_at AS "updatedAt"`;
 
@@ -28,7 +29,7 @@ export class SchoolAiModelService {
   async list(user: AuthenticatedUser, organizationId: string) {
     this.requireActive(user);
     const staff = this.isManager(user, organizationId);
-    const viewer = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && ["instructor", "teacher"].includes(m.roleCode));
+    const viewer = user.status === "active" && user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && m.permissions.includes(VIEW));
     if (!staff && !viewer && !this.isSystem(user)) throw new NotFoundException("Organization was not found.");
     const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE organization_id=$1::uuid ${staff || this.isSystem(user) ? "" : "AND active"} ORDER BY created_at DESC`, organizationId);
     return rows.map(({ checksumSha256: _c, ...r }) => r);
@@ -82,11 +83,22 @@ export class SchoolAiModelService {
   /** Gate for any future inference request: only an active, READY model of the caller's own school passes. */
   async assertUsable(user: AuthenticatedUser, organizationId: string, id: string) {
     this.requireActive(user);
-    const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(MANAGE) || ["instructor", "teacher"].includes(m.roleCode)));
+    const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(MANAGE) || m.permissions.includes(VIEW)));
     if (!member) throw new NotFoundException("Organization was not found.");
     const row = await this.own(organizationId, id);
     if (!row.active || row.status !== "READY") throw new ConflictException("MODEL_NOT_ACTIVE");
     return { id, status: row.status };
+  }
+
+  /**
+   * Instructor prompt → proposal. There is no inference runtime configured on the server and the model's action units are not verified, so this never
+   * returns an action: an unusable model is refused first (MODEL_NOT_ACTIVE), a usable one answers UNAVAILABLE with the exact reason. Nothing is queued or sent to a robot.
+   */
+  async propose(user: AuthenticatedUser, organizationId: string, id: string, dto: { prompt: string }) {
+    await this.assertUsable(user, organizationId, id);
+    if (!dto.prompt?.trim()) throw new BadRequestException("PROMPT_REQUIRED");
+    return { state: "UNAVAILABLE" as const, code: "INFERENCE_RUNTIME_NOT_CONFIGURED", actionDecoding: "BLOCKED",
+      message: "No inference runtime is connected to the server, and this model's action units are not verified as robot degrees. No action was produced and nothing was sent to a robot.", proposal: null };
   }
 
   private requireActive(user: AuthenticatedUser) { if (user.status !== "active") throw new ForbiddenException("Account is not active."); }

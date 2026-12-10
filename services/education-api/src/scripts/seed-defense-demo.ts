@@ -32,8 +32,8 @@ export const PEOPLE = {
 } as const;
 const ROLE_PERMISSIONS: Record<string, { scope: string; permissions: string[] }> = {
   system_admin: { scope: 'system', permissions: ['org.manage'] },
-  school_admin: { scope: 'organization', permissions: ['learning.delivery.manage', 'learning.course.author', 'education.classroom.read', 'education.classroom.manage', 'education.classroom.members.manage', 'education.classroom.resource.allocate', 'education.members.read', 'education.members.provision', 'robot.control'] },
-  instructor: { scope: 'organization', permissions: ['learning.delivery.manage', 'learning.course.author', 'learning.course.publish', 'learning.work.review', 'learning.assessment.assess'] },
+  school_admin: { scope: 'organization', permissions: ['learning.delivery.manage', 'learning.course.author', 'education.classroom.read', 'education.classroom.manage', 'education.classroom.members.manage', 'education.classroom.resource.allocate', 'education.ai_model.manage', 'education.ai_model.view', 'education.members.read', 'education.members.provision', 'robot.control'] },
+  instructor: { scope: 'organization', permissions: ['learning.delivery.manage', 'learning.course.author', 'learning.course.publish', 'learning.work.review', 'learning.assessment.assess', 'education.ai_model.view'] },
   student: { scope: 'organization', permissions: ['learning.work.write'] },
 };
 const COURSES = { theory: 'Introduction to Robotics & AI — Theory', practical: 'Introduction to Robotics Programming — SO-101 Demo' };

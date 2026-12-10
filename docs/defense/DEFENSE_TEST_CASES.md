@@ -28,3 +28,18 @@ Status vocabulary: **PASS (auto)** = an automated test passed on release `e3214b
 | TC-VLA-01 | VLA | Model proposal is validated, not executed | Evo-1 chunk (synthetic input) | 1 Run inference. 2 Convert to plan. 3 Validate | Out-of-range proposal refused; `execution: not_executed` | `services/ai-integration/tests/test_vla_plan_adapter.py` | PASS (auto) for the adapter; end-to-end VLA demo NOT RUN |
 
 Rules used: no assertion was loosened and no test deleted to obtain these results. Cases marked "NOT RUN" are not counted as passed.
+
+## Added 2026-12-10 — AI Models, prompt gate, rehearsal
+| ID | Workflow | Requirement | Preconditions | Steps | Expected | Automation | Evidence |
+|---|---|---|---|---|---|---|---|
+| AIM-01 | WF01 | School Admin registers a catalogue model | School has an SO-101 robot | School Admin → AI Models → Import model → select Evo-1 → review → Confirm import | Card status Registered; Activate absent | `ai-models-browser.spec.ts` #1, `school-ai-model.db.spec.ts` | `browser/01…` |
+| AIM-02 | WF01 | Wrong checksum fails | AIM-01 | Validate with 64×`a` | Failed; Activate refused (409 `MODEL_NOT_READY`) | same | `browser/02…` |
+| AIM-03 | WF01 | Right checksum → READY → Active | AIM-01 | Validate with catalogue pin; Activate | Ready, Active | same | `browser/03-*` (1440/768/390) |
+| AIM-04 | WF01 | Disable | AIM-03 | Disable | Disabled, Inactive; Instructor no longer sees it | `ai-models-browser.spec.ts` #3 | `browser/05…` |
+| AIM-05 | Security | Cross-school / Instructor / Student / unauthenticated refused | two schools | API calls | 404 / 404 / 404 / 401 | DB spec + browser spec #3 | logs |
+| AIM-06 | Security | Unsupported source/version/robot | — | register with URL key, wrong version, school without SO-101 | 400 `MODEL_NOT_SUPPORTED` / `MODEL_VERSION_MISMATCH` / `NO_COMPATIBLE_ROBOT` | DB spec | log |
+| AIM-07 | WF04 | Prompt gate | active model | Instructor enters prompt | `UNAVAILABLE`, `BLOCKED`, no proposal; disabled model 409 | DB spec, `TeacherVlaPrompt.spec.tsx`, browser spec #2/#3 | `browser/04…` |
+| REH-01 | WF02/WF03 | Blockly drag-drop → MuJoCo PASS → Submit; Python → MuJoCo → Submit; Instructor approves in UI5 dialog; ineligible refused; Student sees no Approve | demo dataset, real Edge agent with MuJoCo 3.x | `web-closure.spec.ts` | 4/4 passed | Playwright (Chrome) | `rehearsal/` |
+| REH-02 | WF03 | Operator step on fake follower | APPROVED execution, device bound to robot | `vista_edge.robot_execution --list` then `--run <id>` | COMPLETED, 5 steps, `fake-follower`, `physical:false`; student `/me/robot-executions` shows COMPLETED | manual script (not Electron GUI) | `REHEARSAL_RESULTS_2026-12-10.md` |
+| REH-03 | WF02 | Grade, hidden until release, release | submitted work | assess → read as student → release → read | hidden then visible | HTTP script | same |
+| EDT-01 | UI | Python editor starter, highlighting, `robot.` autocomplete (5 commands), no overflow at 1440/768/390 | demo dataset | `python-editor-qa.spec.ts` | pass | Playwright | `browser/python-*` |

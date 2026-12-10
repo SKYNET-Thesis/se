@@ -29,4 +29,9 @@ Counts: DB spec 5/5 (real PostgreSQL); web Vitest 4/4; `tsc --noEmit` clean for 
 | UI | PARTIAL: component tests only; no browser run at 390/768/1440 |
 | Production migration / Production data | NOT DONE, needs Owner |
 | GitHub CI | NOT RUN (workflow step added to `database-bootstrap.yml`) |
-| Permission `education.classroom.resource.allocate` reused instead of a dedicated permission | Owner may prefer a dedicated one (needs a data migration) |
+| Permission | **Done (2026-12-10 V3):** dedicated `education.ai_model.manage` (School Admin) and `education.ai_model.view` (School Admin, Instructor), added idempotently to staged migration AB; `education.classroom.resource.allocate` no longer grants anything here |
+
+## V3 additions (2026-12-10)
+- Permissions: service checks the new codes; DB spec 6/6 (adds the prompt gate). Roles `school_admin`/`instructor` exist in the canonical schema; the grant was applied twice without error and after a rollback.
+- Browser (real Chrome, real API, PostgreSQL disposable): `ai-models-browser.spec.ts` 3/3 — import dialog with licence text, invalid checksum → Failed, valid → Ready → Active, layout at 1440/768/390 without horizontal overflow, Instructor sees the model and the **UNAVAILABLE / BLOCKED** proposal state, Student has no access, cross-school/instructor/student/unsupported-source refused by the API, a disabled model disappears for the Instructor and its proposal request returns 409. Screenshots: `browser/`.
+- Instructor prompt page `/teacher/vla-prompt`: no fake action. The server has no inference runtime, so a proposal request for an active model answers `UNAVAILABLE`, `actionDecoding: BLOCKED`, `proposal: null`. Vitest 2/2.

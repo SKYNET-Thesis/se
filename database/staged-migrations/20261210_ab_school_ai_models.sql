@@ -39,3 +39,17 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- Dedicated permissions (replace the earlier reuse of education.classroom.resource.allocate). Idempotent; roles that do not exist yet are simply not granted.
+INSERT INTO public.permissions(code, description) VALUES
+  ('education.ai_model.manage', 'Register, validate, activate and disable the school''s AI models'),
+  ('education.ai_model.view',   'View the school''s active AI models')
+ON CONFLICT (code) DO UPDATE SET description = EXCLUDED.description;
+INSERT INTO public.role_permissions(role_id, permission_id)
+SELECT r.id, p.id FROM public.roles r JOIN public.permissions p ON p.code IN ('education.ai_model.manage','education.ai_model.view')
+WHERE r.code = 'school_admin' AND r.scope = 'organization'
+ON CONFLICT DO NOTHING;
+INSERT INTO public.role_permissions(role_id, permission_id)
+SELECT r.id, p.id FROM public.roles r JOIN public.permissions p ON p.code = 'education.ai_model.view'
+WHERE r.code = 'instructor' AND r.scope = 'organization'
+ON CONFLICT DO NOTHING;

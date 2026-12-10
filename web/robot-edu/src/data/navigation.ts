@@ -65,7 +65,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher/assignments', label: 'Assignments', icon: ClipboardCheckIcon },
     { to: '/teacher/challenges', label: 'Blockly challenges', icon: PuzzleIcon },
     { to: '/teacher/quizzes', label: 'Quizzes', icon: FileQuestionIcon },
-    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon }]
+    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon },
+    { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
 
   },
   {
@@ -86,7 +87,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/teacher', label: 'Overview', icon: LayoutDashboardIcon, end: true },
     { to: '/teacher/classes', label: 'My Classes', icon: UsersIcon },
-    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon }]
+    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon },
+    { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
   }],
 
   admin: [

@@ -22,6 +22,7 @@ const StudentQuestions = lazy(() => import('./pages/teacher/StudentQuestions').t
 const DeviceSupport = lazy(() => import('./pages/school/DeviceSupport').then((module) => ({ default: module.DeviceSupport })));
 const SupportInbox = lazy(() => import('./pages/admin/SupportInbox').then((module) => ({ default: module.SupportInbox })));
 const SchoolAiModels = lazy(() => import('./pages/school/SchoolAiModels').then((module) => ({ default: module.SchoolAiModels })));
+const TeacherVlaPrompt = lazy(() => import('./pages/teacher/TeacherVlaPrompt').then((module) => ({ default: module.TeacherVlaPrompt })));
 const SchoolRobots = lazy(() => import('./pages/school/SchoolRobots').then((module) => ({ default: module.SchoolRobots })));
 const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
@@ -130,6 +131,7 @@ export function App() {
                   <Route path="teacher/assignments/:classroomId/:assignmentId" element={<RequireRole roles={['teacher']}><TeacherAssignmentEditor /></RequireRole>} />
  <Route path="teacher/quizzes" element={<RequireRole roles={['teacher']}><QuizDeliveries audience="teacher" /></RequireRole>} />
                   <Route path="teacher/challenges" element={<RequireRole roles={['teacher']}><TeacherChallenges /></RequireRole>} />
+                  <Route path="teacher/vla-prompt" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><TeacherVlaPrompt /></Suspense></RequireRole>} />
                   <Route path="teacher/submissions" element={<RequireRole roles={['teacher']}><TeacherSubmissions /></RequireRole>} />
                   <Route path="admin/organizations" element={<RequireRole roles={['admin']}><AdminOrganizations /></RequireRole>} />
                   <Route path="admin/robots" element={<RequireRole roles={['admin']}><AdminRobots /></RequireRole>} />

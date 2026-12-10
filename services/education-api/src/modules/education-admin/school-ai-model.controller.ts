@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { CurrentUser } from "../identity/auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
-import { DisableSchoolAiModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
+import { DisableSchoolAiModelDto, ProposeVlaDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 import { SchoolAiModelService } from "./school-ai-model.service";
 
 @ApiTags("School AI models")
@@ -18,4 +18,5 @@ export class SchoolAiModelController {
   @Post("organizations/:organizationId/ai-models/:id/validate") @HttpCode(200) validate(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Param("id", ParseUUIDPipe) id: string, @Body() dto: ValidateSchoolAiModelDto) { return this.models.validate(user, o, id, dto); }
   @Post("organizations/:organizationId/ai-models/:id/activate") @HttpCode(200) activate(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Param("id", ParseUUIDPipe) id: string) { return this.models.activate(user, o, id); }
   @Post("organizations/:organizationId/ai-models/:id/disable") @HttpCode(200) disable(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Param("id", ParseUUIDPipe) id: string, @Body() dto: DisableSchoolAiModelDto) { return this.models.disable(user, o, id, dto); }
+  @Post("organizations/:organizationId/ai-models/:id/proposals") @HttpCode(200) propose(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Param("id", ParseUUIDPipe) id: string, @Body() dto: ProposeVlaDto) { return this.models.propose(user, o, id, dto); }
 }
