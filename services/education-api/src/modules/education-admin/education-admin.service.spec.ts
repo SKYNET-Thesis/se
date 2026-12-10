@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { EducationAdminService } from "./education-admin.service";
+import { ImportProvisioningError } from "./import-errors";
 
 const baseUser = {
   authUserId: "auth-1", vistaUserId: "user-1", email: "admin@school.test", status: "active",
@@ -428,4 +429,26 @@ describe("EducationAdminService school user provisioning", () => {
     expect(transaction).not.toHaveBeenCalled();
     expect(invite).not.toHaveBeenCalled();
   });
+  it("returns what a teacher onboarding file needs for every row, and no secret", async () => {
+    queryRaw.mockResolvedValue([{ code: "t-old" }]);
+    transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work({ $queryRaw: jest.fn().mockResolvedValue([{ id: "user-new" }]), $executeRaw: jest.fn().mockResolvedValue(1) }));
+    invite
+      .mockResolvedValueOnce({ id: "auth-new" })
+      .mockResolvedValueOnce({ id: "auth-known", alreadyExisted: true })
+      .mockRejectedValueOnce(new ImportProvisioningError("ACCOUNT_INVITE_RATE_LIMITED", "Invite HTTP 429"));
+    const teacher = (code: string) => ({ firstName: "An", lastName: code, employeeCode: code, email: `${code}@School.test` });
+
+    const result = await service.importUsers(actor, "school-a", { kind: "teachers", rows: [teacher("T-new"), teacher("T-known"), teacher("T-limit"), teacher("T-old"), { firstName: "No", lastName: "Mail", employeeCode: "T-bad" }] });
+
+    const file = result.results.map(({ name, email, employeeCode, status, emailStatus }) => ({ name, email, employeeCode, status, emailStatus }));
+    expect(file).toEqual([
+      { name: "An T-new", email: "t-new@school.test", employeeCode: "T-new", status: "created", emailStatus: "sent" },
+      { name: "An T-known", email: "t-known@school.test", employeeCode: "T-known", status: "created", emailStatus: "skipped" },
+      { name: "An T-limit", email: "t-limit@school.test", employeeCode: "T-limit", status: "failed", emailStatus: "failed" },
+      { name: "An T-old", email: "t-old@school.test", employeeCode: "T-old", status: "unchanged", emailStatus: "skipped" },
+      { name: "No Mail", email: undefined, employeeCode: "T-bad", status: "failed", emailStatus: "skipped" },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/password|token|https?:|setupCode/i);
+  });
+
 });
