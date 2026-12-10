@@ -118,6 +118,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/school/import', label: 'Import users', icon: InboxIcon },
     { to: '/school/roles', label: 'Roles & permissions', icon: ClipboardCheckIcon },
     { to: '/school/robots', label: 'Robots', icon: BotIcon },
+    { to: '/school/ai-models', label: 'AI Models', icon: BotIcon },
     { to: '/school/devices', label: 'Edge devices', icon: Cpu },
     { to: '/school/support', label: 'Device support', icon: InboxIcon },
     { to: '/school/profile', label: 'School profile', icon: BuildingIcon }]

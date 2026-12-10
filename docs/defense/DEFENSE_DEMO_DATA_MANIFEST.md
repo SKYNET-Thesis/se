@@ -67,3 +67,6 @@ No execution of a physical robot is fabricated. Local runs use the **fake follow
 | 8 | Rehearse with a throw-away student submission; create the Lab Session and the approval only right before the demo | Instructor | |
 
 Idempotency: step 4 refuses a duplicate package; steps 2, 5, 7 are idempotent by email/code. **Rollback/cleanup:** unpublish and archive the demo classrooms and offerings; deactivate the demo accounts through the account UI; the imported courses remain as drafts. Nothing is deleted from Production by this plan; a hard delete needs a separate Owner decision.
+
+## Idempotency run (2026-12-10, disposable PG17, branch feat/final-feedback-vla-model-management)
+Stack brought up with `scripts/defense_demo_local.sh up`, row counts taken, then `seed-defense-demo (identities)`, `seed-theory-demo`, `seed-practical-demo`, `seed-defense-demo (classes)` and the two classroom deliveries were run again. Counts before = after: organizations 1, users 6, courses 2, lessons 7, classrooms 3, classroom members 7, assignments 16, classroom assignments 8, questions 18. **LOCAL DEMO DATA READY and idempotent on the counted tables. PRODUCTION DEMO DATA NOT VERIFIED.** Stack torn down afterwards.

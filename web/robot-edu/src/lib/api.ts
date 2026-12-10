@@ -724,6 +724,17 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
+export interface ApiCatalogModel { key:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; description:string }
+export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean}; createdAt:string }
+/** School Administrator registry of catalogue VLA models. Registry only: nothing here runs a model or moves a robot. */
+export const schoolAiModelApi = {
+  catalog: (token:string) => apiGet<ApiCatalogModel[]>('/education-admin/ai-model-catalog',token),
+  list: (organizationId:string,token:string) => apiGet<ApiSchoolAiModel[]>(`/education-admin/organizations/${organizationId}/ai-models`,token),
+  register: (organizationId:string,token:string,body:{catalogKey:string;version:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models`,token,'POST',body),
+  validate: (organizationId:string,id:string,token:string,artifactSha256:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/validate`,token,'POST',{artifactSha256}),
+  activate: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/activate`,token,'POST',{}),
+  disable: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/disable`,token,'POST',{}),
+};
 export interface ApiCourseImportWarning { code:string; path:string; message:string }
 export interface ApiCourseImportSummary { title:string; description:string|null; modules:number; sections:number; activities:number; assignments:number; quizzes:number; questions:number; questionVersions:number; blocklyPracticals:number; pythonPracticals:number; rubricCriteria:number; resources:number; unresolvedReferences:number; warnings:number; skippedAssignments?:number; level?:string|null; tags?:string[] }
 export interface ApiCourseImportPreview { valid:boolean; problems:string[]; warnings:ApiCourseImportWarning[]; summary:ApiCourseImportSummary|null; duplicates:Array<{courseId:string;title:string;status:string;sameContent:boolean}>; contentSha256:string|null }

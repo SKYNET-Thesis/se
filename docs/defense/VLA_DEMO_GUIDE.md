@@ -19,3 +19,6 @@ Because the checkpoint's output units are not established as SO-101 degrees (the
 
 ## Presenter's one-liner
 "We have a real SO-101 VLA checkpoint running on our machine, and a safety adapter that refuses its actions until their units are verified; connecting it to the robot is the next step, not something we claim today."
+
+## Update 2026-12-10
+You may also show **School Admin → AI Models** (local demo stack): import Evo-1 from the catalogue, validate with the checksum from `scripts/vla_attest_artifact.py`, activate, then disable. Say clearly: this is a registry; inference is not connected to the Web and action units are still blocked.

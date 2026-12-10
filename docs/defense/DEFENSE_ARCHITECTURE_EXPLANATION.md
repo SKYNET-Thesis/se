@@ -67,3 +67,7 @@ Reading the picture left to right:
 - Edge ships separately from the Desktop package (the Desktop points to an installed Edge release).
 - Physical execution of this release on the SO-101 is **not verified** (fake-follower E2E only).
 - The simulation Edge agent must be running somewhere for "Run & Evaluate" to work; the Web shows when none is online.
+
+## Addendum (2026-12-10): AI model registry and VLA path
+- Web LMS gained **School Admin → AI Models**: a registry (`school_ai_models`) of catalogue models per school. It is metadata only; checkpoints are not stored in the database and nothing is executed by the Web.
+- The VLA path is: prompt (+ images) → external runtime running Evo-1 → action chunk → adapter → Edge plan validator → Instructor approval → Desktop Operator → execution. The server and Web never send a model output to a motor. Today the chain stops at the validator because the model's action units are not degrees (see `EVO1_VLA_INTEGRATION_REPORT.md`).

@@ -135,6 +135,8 @@ jobs:
         shell: bash
         run: |
           python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
+          # AB (school AI model registry) is staged, unreleased: applied to this disposable database only so its PostgreSQL integration spec runs; never to Production.
+          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261210_ab_school_ai_models.sql
       # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (now released by scope Y) (exact-signature allowlist in the verifier).
       - name: Staged migration M tests (isolated path; none skipped)
         env:
