@@ -10,7 +10,6 @@ vi.mock('../../lib/api', () => ({ assignmentApi: api }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BLOCKLY_TYPE = "This is a Blockly activity. Consider 'Blockly programming'.";
-const NO_EVALUATOR = 'No automatic evaluator is configured. Students would see automatic grading but no score would be produced.';
 const blockly = { constraints: { kind: 'symbolic_program' }, challengeId: 'ch-1' };
 const noChallenge = { constraints: { kind: 'symbolic_program' }, challengeId: null };
 
@@ -56,30 +55,24 @@ describe('AssignmentConfigPanel academic warnings (F10)', () => {
     expect(warnings()).toEqual([]);
   });
 
-  it('does not warn about automatic grading when a challenge is attached', async () => {
-    await mount(blockly, { gradingMethod: 'automatic' });
-    expect(warnings()).toEqual([]);
-  });
-
-  it('warns about automatic grading without a challenge and still allows saving', async () => {
-    await mount(noChallenge);
+  // The page's "Grading settings" section already warns about and blocks automatic grading without a challenge.
+  it.each([['with', blockly], ['without', noChallenge]])('adds no grading-method warning of its own %s a challenge', async (_name, assignment) => {
+    await mount(assignment);
     await choose('Grading method', 'automatic');
-    expect(warnings()).toEqual([NO_EVALUATOR]);
-    expect(saveButton().disabled).toBe(false);
-    await choose('Grading method', 'manual');
     expect(warnings()).toEqual([]);
+    expect(saveButton().disabled).toBe(false);
   });
 
-  it.each([['a quiz', 'knowledge_check'], ['a physical lab', 'physical_lab']])('does not judge the evaluator of %s', async (_name, kind) => {
+  it.each([['a quiz', 'knowledge_check'], ['a physical lab', 'physical_lab']])('does not call %s a Blockly activity', async (_name, kind) => {
     await mount({ constraints: { kind }, challengeId: null }, { assignmentType: 'knowledge', gradingMethod: 'automatic' });
     expect(warnings()).toEqual([]);
   });
 
-  it('shows the saved values unchanged on reload, with their warnings, without saving anything', async () => {
+  it('shows the saved values unchanged on reload, with the type warning, without saving anything', async () => {
     await mount(noChallenge, { assignmentType: 'knowledge', gradingMethod: 'automatic' });
     expect(select('Assignment type').value).toBe('knowledge');
     expect(select('Grading method').value).toBe('automatic');
-    expect(warnings()).toEqual([BLOCKLY_TYPE, NO_EVALUATOR]);
+    expect(warnings()).toEqual([BLOCKLY_TYPE]);
     expect(api.updateAcademic).not.toHaveBeenCalled();
   });
 });
