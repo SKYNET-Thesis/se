@@ -1,0 +1,2 @@
+EVIDENCE {"step":"3a login with a 150 s token","ok":true,"expiresInS":150}
+EVIDENCE {"step":"3 token refresh (valid)","refreshed":{"afterS":30,"expiresInS":3600,"authorized":true},"stillAuthorized":true,"guardedCall":"allowed"}

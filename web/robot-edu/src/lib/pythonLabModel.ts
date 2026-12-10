@@ -1,9 +1,13 @@
 /** Pure model for the Python Lab page (no React, no network) so it can be unit-tested. */
 export type PythonJobState = 'CREATED' | 'VALIDATING' | 'SIMULATING' | 'READY_FOR_APPROVAL' | 'APPROVED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'TIMED_OUT';
+export type EvaluationVerdict = 'PASS' | 'FAIL' | 'NOT_EVALUATED';
+export interface EvaluationCheck { id: string; status: 'pass' | 'fail' | 'unknown'; expected?: unknown; actual?: unknown; message: string }
+/** The server's judgement of a COMPLETED run (`result.evaluation`, decided from the MuJoCo report and the assignment's criteria). The browser never decides it. */
+export interface PythonEvaluation { verdict: EvaluationVerdict; reason: string | null; engine: string | null; criteriaVersion: number | null; checks: EvaluationCheck[]; detail?: string }
 export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
   plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string; jointOrder?: unknown; trajectory?: unknown } | null;
-  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null } | null;
+  result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null; evaluation?: PythonEvaluation | null } | null;
   submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
   assignmentContext?: { classroomAssignmentId?: string } | null;
@@ -11,6 +15,30 @@ export interface PythonJob {
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
 export const isTerminal = (s: PythonJobState) => TERMINAL.has(s);
 export const isActive = (s: PythonJobState) => !TERMINAL.has(s);
+
+/**
+ * The verdict of a COMPLETED run. A COMPLETED job only means "the plan was valid and the simulator ran it"; it is a PASS only when the server says so
+ * AND the run really came from the MuJoCo engine. A run without a verdict (made before evaluation existed) is NOT_EVALUATED, never a pass.
+ */
+export function evaluationOf(job: Pick<PythonJob, 'state' | 'result'> | null): PythonEvaluation | null {
+  if (!job || job.state !== 'COMPLETED') return null;
+  const engine = job.result?.simulation?.engine ?? null;
+  const reported = job.result?.evaluation;
+  if (reported && (reported.verdict === 'PASS' || reported.verdict === 'FAIL' || reported.verdict === 'NOT_EVALUATED')) {
+    if (reported.verdict === 'PASS' && engine !== 'mujoco') return { verdict: 'NOT_EVALUATED', reason: 'ENGINE_NOT_MUJOCO', engine, criteriaVersion: reported.criteriaVersion ?? null, checks: [] };
+    return { ...reported, checks: Array.isArray(reported.checks) ? reported.checks : [] };
+  }
+  return { verdict: 'NOT_EVALUATED', reason: 'NO_EVALUATION', engine, criteriaVersion: null, checks: [] };
+}
+
+/** Why a run could not be evaluated, in words a learner can act on. */
+export const NOT_EVALUATED_TEXT: Record<string, string> = {
+  ENGINE_NOT_MUJOCO: 'This run used a test engine, not the MuJoCo simulator, so it cannot be evaluated.',
+  NO_CRITERIA: 'This practice has no automatic check, so the run was simulated but not evaluated.',
+  CRITERIA_INVALID: 'The check for this assignment is not set up correctly. Tell your instructor.',
+  EVIDENCE_MISSING: 'The simulator did not report everything needed to check this run.',
+  NO_EVALUATION: 'This run was made before automatic evaluation existed, so it was not evaluated.',
+};
 
 export const STARTER_CODE = `# VISTA Python Lab — SIMULATION only (no robot is connected or moved)
 # Allowed commands:
@@ -30,6 +58,24 @@ robot.close_gripper()
 robot.home()
 print("done")
 `;
+
+/** The program a student starts from: the assignment's own `constraints.starterCode` when it is usable text, otherwise null (the generic STARTER_CODE applies). */
+export const MAX_STARTER_BYTES = 32 * 1024; // the server's MAX_SOURCE_BYTES: a starter the Lab could not run is not a starter
+export function starterCodeOf(constraints: unknown): string | null {
+  if (!constraints || typeof constraints !== 'object' || Array.isArray(constraints)) return null;
+  const code = (constraints as { starterCode?: unknown }).starterCode;
+  if (typeof code !== 'string' || !code.trim() || code.includes('\u0000') || new TextEncoder().encode(code).length > MAX_STARTER_BYTES) return null;
+  return code;
+}
+
+/** The blocks a Blockly assignment starts from (`constraints.starterWorkspace`) when it is a usable workspace, otherwise null (the blank start block applies). */
+export function starterWorkspaceOf(constraints: unknown): Record<string, unknown> | null {
+  if (!constraints || typeof constraints !== 'object' || Array.isArray(constraints)) return null;
+  const ws = (constraints as { starterWorkspace?: unknown }).starterWorkspace;
+  if (!ws || typeof ws !== 'object' || Array.isArray(ws)) return null;
+  const blocks = (ws as { blocks?: { blocks?: unknown } }).blocks?.blocks;
+  return Array.isArray(blocks) && blocks.length > 0 ? ws as Record<string, unknown> : null;
+}
 
 export const STATE_LABEL: Record<PythonJobState, string> = {
   CREATED: 'Queued — waiting for an Edge device', VALIDATING: 'Running in the sandbox', SIMULATING: 'Simulating the robot plan',
@@ -57,7 +103,7 @@ export function describeFailure(job: Pick<PythonJob, 'state' | 'diagnostic'>): s
   return `Runtime error${where}: ${d.message ?? d.type ?? 'the program stopped'}`;
 }
 
-export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null }
+export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null; /** 'python' | 'blockly' (the assignment's own constraints.language). Absent on older servers = python. */ language?: string }
 export const canSubmit = (job: Pick<PythonJob, 'state' | 'submission'> | null) => Boolean(job && job.state === 'COMPLETED' && !job.submission?.submissionId);
 export const newIdempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/-/g, '').slice(0, 40).padEnd(8, '0');
 export function pickOrganizationId(memberships: Array<{ organizationId: string; status: string; roleCode: string }>): string | null {
@@ -81,3 +127,12 @@ export const isPythonAssignment = (constraints: unknown): boolean =>
   Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'python';
 export const pythonLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
   `/python-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;
+
+/** A Blockly practical (Level 1) is a normal assignment whose `constraints.language` is 'blockly'; it generates Python and runs through the same simulation. */
+export const isBlocklyAssignment = (constraints: unknown): boolean =>
+  Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'blockly';
+export const blocklyLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
+  `/blockly-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;
+/** Where a practical opens: its own lab, chosen from the assignment's language. */
+export const practicalLabPath = (language: string | null | undefined, classroomAssignmentId: string, attemptId?: string | null) =>
+  language === 'blockly' ? blocklyLabAssignmentPath(classroomAssignmentId, attemptId) : pythonLabAssignmentPath(classroomAssignmentId, attemptId);

@@ -1,0 +1,47 @@
+name: E2E Smoke (isolated stack)
+# Real Chrome -> Vite web -> Education API -> disposable PostgreSQL 17, no Production, no AWS, no robot, no MuJoCo Edge.
+# NOT a required check and NOT run on pull requests: it starts Docker containers and a browser, so it runs on demand and weekly.
+# It has not been proven on a GitHub runner yet: until a green run exists, treat it as unverified (see docs/defense/TEST_AUTOMATION_COVERAGE_MATRIX.md).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 20 * * 0"
+permissions: { contents: read }
+concurrency: { group: e2e-smoke, cancel-in-progress: true }
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VISTA_E2E_API_BASE_URL: http://127.0.0.1:3001/api/v1
+      VISTA_E2E_JWKS_PORT: "54323"
+      VISTA_E2E_WEB_PORT: "4273"
+      VISTA_E2E_ADMIN_DATABASE_URL: postgresql://vista_test:intpw@127.0.0.1:55497/vista_test_int?sslmode=disable
+      VISTA_E2E_FIXTURE_FILE: /tmp/vista-phase243-fixture-int.json
+      VISTA_E2E_REUSE_LOCAL_AUTH: "1"
+      PGPASSWORD: intpw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Disposable stack (PostgreSQL 17 on tmpfs, S3, API)
+        run: |
+          (cd services/education-api && npm ci)
+          scripts/local_integration_stack.sh up
+      - name: Web dependencies and browser
+        working-directory: web/robot-edu
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Smoke specs (security matrix, grading, Lab Session)
+        working-directory: web/robot-edu
+        run: npx playwright test lms-security-matrix.spec.ts lms-assignment-grading.spec.ts lab-session-management.spec.ts
+      - name: Collect report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright-report, path: "web/robot-edu/test-results", retention-days: 7 }
+      - name: Tear down
+        if: always()
+        run: scripts/local_integration_stack.sh down

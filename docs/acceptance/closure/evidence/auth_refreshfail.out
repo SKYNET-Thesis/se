@@ -1,0 +1,2 @@
+EVIDENCE {"step":"4a login with a 150 s token, refresh will fail","ok":true,"expiresInS":150}
+EVIDENCE {"step":"4/2 refresh failed -> fail closed (no bypass with the old token)","revoked":{"afterS":30,"reason":"refresh_failed","signedIn":false},"guardedCall":"operator_required:refresh_failed","startsDenied":true,"stopsStillOk":true}

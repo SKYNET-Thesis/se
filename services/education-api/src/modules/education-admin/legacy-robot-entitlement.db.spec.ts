@@ -3,6 +3,7 @@ import { createDb, createStudent, createSystemAdmin, createWorld, describeDb, jo
 import { LabSessionService } from '../learning/lab-session.service';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { RobotExecutionService } from '../python-lab/robot-execution.service';
+import { createSubmissionWithSimulation } from '../python-lab/robot-execution-seed';
 import { EducationAdminService } from './education-admin.service';
 import { RobotResourceService } from './robot-resource.service';
 import { SchoolRobotService } from './school-robot.service';
@@ -48,7 +49,7 @@ describeDb('real PostgreSQL WF-01 pre-ownership robot shared by two schools', ()
     const assignment = await db.learning_assignments.create({ data: { lesson_id: x.lesson.id, title: 'Py', constraints: { language: 'python' } } });
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
-    const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', steps: [{ op: 'home' }] }, submitted_at: new Date() } });
+    const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', steps: [{ op: 'home' }] } });
     const [device] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${x.org.id}::uuid,${`edge-${randomUUID().slice(0, 8)}`},'edge_runtime','pending',${adminRow.id}::uuid) RETURNING id`;
     return {
       x, submission, teacher: user(teacher.id),
@@ -91,9 +92,11 @@ describeDb('real PostgreSQL WF-01 pre-ownership robot shared by two schools', ()
       expect(await admin.eligibleRobots(s.schoolAdmin, s.x.room.id)).toEqual([expect.objectContaining({ id: robot.id, allocated: true })]);
       const lab = await labs.start(s.teacher, s.x.room.id, { robotId: robot.id }) as { id: string };
       const approved = await executions.approve(s.teacher, s.submission.id, { robotId: robot.id });
-      await expect(executions.claim(s.device, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
-      expect(await executions.heartbeat(s.device, approved.id)).toEqual({ stop: false });
-      await executions.result(s.device, approved.id, { state: 'COMPLETED', stepsDone: 1, engine: 'fake-follower', physical: false });
+      const station = { ...s.device, robotId: robot.id };   // SEC-1: each school's Edge device is bound to the (legacy shared) robot it serves
+      await db.$executeRaw`UPDATE public.robot_devices SET robot_id=${robot.id}::uuid WHERE id=${s.device.id}::uuid`;
+      await expect(executions.claim(station, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+      expect(await executions.heartbeat(station, approved.id)).toEqual({ stop: false });
+      await executions.result(station, approved.id, { state: 'COMPLETED', stepsDone: 1, engine: 'fake-follower', physical: false });
       await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE id=${lab.id}::uuid`;
     }
     expect(await snapshot(robot.id)).toEqual(before);

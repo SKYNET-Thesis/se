@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import { IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { CurrentUser } from "../identity/auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
@@ -20,7 +20,10 @@ export class CreatePythonJobDto {
 export class SubmitPythonJobDto {
   @IsUUID() classroomAssignmentId!: string;
   @IsOptional() @IsString() @MaxLength(5000) reflection?: string;
+  /** Blockly assignments only: the serialized workspace (<= 256 KB, checked by the service). */
+  @IsOptional() @IsObject() blocklyWorkspace?: Record<string, unknown>;
 }
+export class SimulationStatusQuery { @IsUUID() organizationId!: string; }
 export class ProgressDto { @IsIn(["SIMULATING"]) state!: string; }
 
 /** Students and instructors. Authorization lives in the service (active membership inside its validity window). */
@@ -31,6 +34,8 @@ export class PythonLabController {
   @Post("me/python-jobs/:jobId/submit") @HttpCode(200) submit(@CurrentUser() user: AuthenticatedUser, @Param("jobId", ParseUUIDPipe) id: string, @Body() dto: SubmitPythonJobDto) { return this.submissions.submit(user, id, dto); }
   @Post("me/python-jobs") create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreatePythonJobDto) { return this.jobs.create(user, dto); }
   @Get("me/python-jobs") list(@CurrentUser() user: AuthenticatedUser) { return this.jobs.listMine(user); }
+  // Static route BEFORE the :jobId route, which would otherwise reject "simulation-status" as an invalid UUID.
+  @Get("me/python-jobs/simulation-status") simulationStatus(@CurrentUser() user: AuthenticatedUser, @Query() query: SimulationStatusQuery) { return this.jobs.simulationStatus(user, query.organizationId); }
   @Get("me/python-jobs/:jobId") get(@CurrentUser() user: AuthenticatedUser, @Param("jobId", ParseUUIDPipe) id: string) { return this.jobs.getMine(user, id); }
   @Post("me/python-jobs/:jobId/cancel") @HttpCode(200) cancel(@CurrentUser() user: AuthenticatedUser, @Param("jobId", ParseUUIDPipe) id: string) { return this.jobs.cancel(user, id); }
   @Get("education/organizations/:organizationId/python-jobs") forOrganization(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string) { return this.jobs.listForOrganization(user, org); }

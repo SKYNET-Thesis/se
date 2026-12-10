@@ -17,7 +17,7 @@ test('student signs in with GoTrue, keeps the session across reloads and a corru
   await page.reload();
   await expect(page.getByRole('heading', { name: /My Learning/ }).first()).toBeVisible();     // session survives a reload
   await page.goto('/admin/courses');
-  await expect(page.getByRole('heading', { name: /My Learning|Welcome|Not found|Courses/i }).first()).toBeVisible();
+  await expect(page.getByText(/You don't have access to this page/)).toBeVisible();      // the app states the refusal and keeps the session
   expect(page.url()).not.toMatch(/\/admin\/courses$/);                                           // student role cannot stay on an admin route
 
   await page.goto('/my-learning');

@@ -1,0 +1,12 @@
+Disposable PostgreSQL 17 + local Education API (default DEVICE_AUTH_LIMIT_PER_MINUTE = 10) + fault/count proxy + real vista_edge.robot_execution (fake follower, mock engine)
+
+BEFORE (d8bf44c)  6 x --list in a row:  list list list list list "HTTP 429"   -> 6 auth challenges (12 auth requests); then --run, --flush, --list = 2 challenges
+AFTER             6 x --list in a row:  list x6                               -> 1 auth challenge; then --run, --flush, --list = 0 challenges; run COMPLETED, DELIVERED
+Token cache: tokens/<hash>.json 0600 in 0700 dir (hash = API origin + device id + key fingerprint)
+
+cached token, device suspended : list_error 401, 1 re-auth attempt (refused by server), cache cleared, no token in stderr
+cached token, device revoked   : list_error 401, 1 re-auth attempt (refused by server), cache cleared, no token in stderr
+device active again (same key) : list ok
+real 429 (old code exhausts the real limit; new code afterwards): list_error 429 (server asked once), then 429 with retryAfter 30/30/29 from the local cool-down (server NOT asked again)
+REL-1 outbox + API outage + EXPIRED cached token: result stored PENDING; flush -> 1 re-authentication -> DELIVERED, DB COMPLETED
+device bound to another robot  : --run -> NOT_STARTED, execution stays APPROVED (not listed, not claimed)

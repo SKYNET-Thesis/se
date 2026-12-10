@@ -26,9 +26,9 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
     if (items.some((item) => next[item.id] !== panels[item.id])) setPanels(next);
   });
   const onKeyDown = (e: React.KeyboardEvent, index: number) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    const next = (index + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (index + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
     refs.current[next]?.focus();
     onChange(items[next].id);
   };

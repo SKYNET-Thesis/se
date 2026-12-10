@@ -39,6 +39,8 @@ export const PERMISSION_LABELS: Record<string, PermissionLabel[]> = {
   'learning.assessment.assess': [{ group: 'delivery', label: 'Grade with rubrics and release grades', scope: TEACHING_SCOPE }],
   'learning.work.write': [{ group: 'delivery', label: 'Complete and submit assigned work', scope: { student: 'in classrooms they are enrolled in' } }],
   'education.classroom.resource.allocate': [{ group: 'robots', label: "Assign the school's entitled robots to classrooms" }],
+  'education.ai_model.manage': [{ group: 'robots', label: "Register, validate, activate and disable the school's AI models" }],
+  'education.ai_model.view': [{ group: 'robots', label: "View the school's active AI models" }],
   'education.lab_session.manage': [{ group: 'robots', label: 'Start, extend and end lab sessions', scope: { instructor: 'in classrooms they teach' } }],
   'education.devices.manage': [{ group: 'robots', label: "Register and manage the school's lab devices" }],
   'learning.experiment.execute': [{ group: 'robots', label: 'Run robot experiments' }],

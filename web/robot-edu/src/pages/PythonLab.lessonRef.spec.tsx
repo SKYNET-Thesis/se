@@ -16,7 +16,7 @@ describe('PythonLab lesson reference', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); mocks.create.mockResolvedValue({ id: 'j1', state: 'QUEUED' }); });
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); });
   const open = async (url: string) => { await act(async () => { root.render(<MemoryRouter initialEntries={[url]}><PythonLab /></MemoryRouter>); }); await act(async () => { await Promise.resolve(); }); };
-  const runButton = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Run simul')) as HTMLButtonElement;
+  const runButton = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Run & Evaluate')) as HTMLButtonElement;
 
   it('sends the lesson reference from the link with the job and shows it', async () => {
     await open('/python-lab?lessonRef=' + encodeURIComponent('Advanced Robotics / Plan a pick'));

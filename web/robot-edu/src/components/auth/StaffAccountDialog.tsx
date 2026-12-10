@@ -1,3 +1,4 @@
+import { COPY_PASSWORD_DONE, COPY_PASSWORD_FAILED, COPY_PASSWORD_LABEL, copyTemporaryPassword } from '../../lib/temporaryPassword';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CopyIcon, KeyRoundIcon } from 'lucide-react';
@@ -26,8 +27,8 @@ const EMAIL_NOTE: Record<NonNullable<ApiStaffCredential['emailStatus']>, { text:
 /** Shows temporary credentials exactly once. The password lives only in this component's state and is discarded on close. */
 export function CredentialReveal({ credential, onDone }: { credential: ApiStaffCredential; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
-  const text = `Sign-in: ${credential.email}\nTemporary password: ${credential.temporaryPassword}`;
-  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); } };
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copy = async () => { const outcome = await copyTemporaryPassword(credential.temporaryPassword ?? ''); setCopied(outcome === 'copied'); setCopyFailed(outcome === 'failed'); };
   return (
     <div className="space-y-4" data-testid="staff-credentials">
       <p role="status" className="text-sm text-ink">Account created for <strong>{credential.fullName}</strong> ({ROLE_LABEL[credential.role]}). Give these credentials to the user through a secure channel.</p>
@@ -38,8 +39,10 @@ export function CredentialReveal({ credential, onDone }: { credential: ApiStaffC
         {credential.temporaryPasswordExpiresAt ? <div className="mt-1 flex gap-2"><dt className="w-40 text-ink-muted">Expires</dt><dd className="text-ink">{new Date(credential.temporaryPasswordExpiresAt).toLocaleString()}</dd></div> : null}
       </dl>
       <p className="text-xs text-danger">This password is shown only once and is not stored. The user must choose a new password at the first sign-in.</p>
+      {copied ? <p role="status" className="text-sm text-ok">{COPY_PASSWORD_DONE}</p> : null}
+      {copyFailed ? <p role="alert" className="text-sm text-danger">{COPY_PASSWORD_FAILED}</p> : null}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" icon={<CopyIcon className="h-4 w-4" />} onClick={() => void copy()}>{copied ? 'Copied' : 'Copy credentials'}</Button>
+        <Button variant="secondary" icon={<CopyIcon className="h-4 w-4" />} onClick={() => void copy()}>{COPY_PASSWORD_LABEL}</Button>
         <Button variant="primary" onClick={onDone}>I have saved them</Button>
       </div>
     </div>

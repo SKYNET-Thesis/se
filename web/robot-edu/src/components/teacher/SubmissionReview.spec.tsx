@@ -91,6 +91,18 @@ describe('SubmissionReviewDetail', () => {
     expect(container.textContent).toContain('frozen on the submission'); expect(container.textContent).toContain('Frozen at submission');
   });
 
+  it('shows a Blockly submission as the Python that ran plus the student\'s blocks, and the plan', async () => {
+    const workspace = { blocks: { languageVersion: 0, blocks: [{ type: 'so101_start' }] } };
+    mocks.submission.mockResolvedValue(detail({ program_version: { id: 'pv-b', versionNumber: 1, snapshotSource: 'submission', workspaceJson: { language: 'blockly', jobId: 'j1', sourceSha256: 'a'.repeat(64), source: 'robot.home()\n', blocklyWorkspace: workspace }, robotProgram: { steps: [{ op: 'home' }] }, validationResult: null } }));
+    await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);
+    const python = container.querySelector('[data-testid="python-submission"]')!;
+    expect(python.textContent).toContain('Blockly program');
+    expect(python.textContent).toContain('robot.home()');
+    expect(python.textContent).toContain('Simulated robot plan (1 commands)');
+    expect(container.querySelector('[data-testid="blockly-submission-blocks"]')).not.toBeNull();
+    expect(mocks.canvasState).toHaveBeenCalledWith(workspace, true);
+  });
+
   it('is honest when an older submission only has the saved version, and when nothing was recorded', async () => {
     mocks.submission.mockResolvedValue(detail());
     await mount(<SubmissionReviewDetail submissionId="sub-1" token="tok" classroomId="c1" allSubmissions={[]} onSelect={() => undefined} />);

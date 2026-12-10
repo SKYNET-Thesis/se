@@ -401,7 +401,8 @@ export interface ApiOffering {
 export interface ApiChallengeCondition { type: string; description: string | null; ruleKey: string; }
 export interface ApiDeliveryChallenge { id:string; title:string; description?:string|null; conditions?:ApiChallengeCondition[]; }
 export interface ApiDeliveryRubricCriterion { title: string; description: string | null; maxPoints: number | string; }
-export interface ApiDeliveryOption { course_id:string; course_title:string; lesson_id:string; lesson_title:string; title:string; instructions:string; challenge_id:string|null; challenges:ApiDeliveryChallenge[]; rubric?:ApiDeliveryRubricCriterion[]; language?:string|null; source_template_id?:string|null; practical_template?:{id:string;title:string;rubric:ApiDeliveryRubricCriterion[]}|null; }
+export interface ApiDeliveryOption { course_id:string; course_title:string; lesson_id:string; lesson_title:string; title:string; instructions:string; challenge_id:string|null; challenges:ApiDeliveryChallenge[]; rubric?:ApiDeliveryRubricCriterion[]; language?:string|null; source_template_id?:string|null; practical_template?:{id:string;title:string;rubric:ApiDeliveryRubricCriterion[]}|null; /** Every Python and Blockly practical template of the module (PR-W4B). Absent on an older API. */ practical_templates?:ApiPracticalTemplate[]; }
+export interface ApiPracticalTemplate { id:string; title:string; language:'python'|'blockly'; instructions:string; objectives:string[]|null; hints:string[]; hintsEnabled:boolean; starterCode:string|null; starterWorkspace:Record<string,unknown>|null; simulationCriteria:Record<string,unknown>|null; rubric:ApiDeliveryRubricCriterion[]; }
 export interface ApiEnrollment { id: string; course_id: string; classroom_id: string | null; status: string; enrolled_at?: string; completed_at?: string | null; }
 export interface ApiClassroomAssignment {
   difficulty?: string | null; assignment_type?: string | null; pass_score?: number | null; grading_method?: string | null; learning_objectives?: string[];
@@ -723,11 +724,57 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
+export interface ApiCatalogModel { key:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; description:string }
+export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean}; createdAt:string }
+/** School Administrator registry of catalogue VLA models. Registry only: nothing here runs a model or moves a robot. */
+export const schoolAiModelApi = {
+  catalog: (token:string) => apiGet<ApiCatalogModel[]>('/education-admin/ai-model-catalog',token),
+  list: (organizationId:string,token:string) => apiGet<ApiSchoolAiModel[]>(`/education-admin/organizations/${organizationId}/ai-models`,token),
+  register: (organizationId:string,token:string,body:{catalogKey:string;version:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models`,token,'POST',body),
+  validate: (organizationId:string,id:string,token:string,artifactSha256:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/validate`,token,'POST',{artifactSha256}),
+  propose: (organizationId:string,id:string,token:string,prompt:string) => apiRequest<{state:'UNAVAILABLE';code:string;actionDecoding:'BLOCKED';message:string;proposal:null}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/proposals`,token,'POST',{prompt}),
+  activate: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/activate`,token,'POST',{}),
+  disable: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/disable`,token,'POST',{}),
+};
+export interface ApiCourseImportWarning { code:string; path:string; message:string }
+export interface ApiCourseImportSummary { title:string; description:string|null; modules:number; sections:number; activities:number; assignments:number; quizzes:number; questions:number; questionVersions:number; blocklyPracticals:number; pythonPracticals:number; rubricCriteria:number; resources:number; unresolvedReferences:number; warnings:number; skippedAssignments?:number; level?:string|null; tags?:string[] }
+export interface ApiCourseImportPreview { valid:boolean; problems:string[]; warnings:ApiCourseImportWarning[]; summary:ApiCourseImportSummary|null; duplicates:Array<{courseId:string;title:string;status:string;sameContent:boolean}>; contentSha256:string|null }
+export interface ApiCourseImportResult { courseId:string; title:string; status:'draft'; summary:ApiCourseImportSummary; warnings:ApiCourseImportWarning[] }
+/** One problem of an uploaded Course Template, located as "Sheet!Cell" (or "Workbook"/"Package" when no cell applies). */
+export interface ApiCourseTemplateIssue { at:string; sheet:string; cell:string|null; message:string }
+export interface ApiCourseTemplateConversion { ok:boolean; issues:ApiCourseTemplateIssue[]; warnings:ApiCourseTemplateIssue[]; truncated:boolean; package:Record<string,unknown>|null; analysisWarnings:ApiCourseImportWarning[] }
 export const catalogApi = {
   createGlobalCourse: (token:string, body:{title:string;description?:string;organizationId?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
   publishGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/publish`,token,'POST'),
   createCourseVersion: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/versions`,token,'POST'),
+  /** Read-only. Returns the "vista-course-package" file exactly as the server built it, with the file name the server chose (Content-Disposition). */
+  exportCourse: async (courseId:string,token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/${encodeURIComponent(courseId)}/export`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course.json", blob: await response.blob() };
+  },
+  /** The Course Template workbook (static file, never contains course data). */
+  downloadCourseTemplate: async (token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/template`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course-template-v1.xlsx", blob: await response.blob() };
+  },
+  /** Reads a filled Course Template into a package, locating every problem as Sheet!Cell. Writes nothing; the package still goes through previewCourseImport and importCourse. */
+  convertCourseTemplate: async (token:string, file:File, organizationId?:string): Promise<ApiCourseTemplateConversion> => {
+    const form = new FormData();
+    form.append('file', file);
+    if (organizationId) form.append('organizationId', organizationId);
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/xlsx`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: form });
+    if (!response.ok) throw await errorFromResponse(response);
+    return response.json() as Promise<ApiCourseTemplateConversion>;
+  },
+  /** Read-only verdict on a "vista-course-package": validation, counts, warnings and duplicate hints. Nothing is written. */
+  previewCourseImport: (token:string, body:{package:unknown;organizationId?:string}) => apiRequest<ApiCourseImportPreview>('/admin/courses/import/preview',token,'POST',body),
+  /** Creates a NEW DRAFT course from the package in one transaction; the server re-validates everything. */
+  importCourse: (token:string, body:{package:unknown;expectedSha256:string;organizationId?:string;title?:string;allowDuplicate?:boolean}) => apiRequest<ApiCourseImportResult>('/admin/courses/import',token,'POST',body),
   /** Idempotent, all-or-nothing retry that enrolls the members of every active classroom of a published course. */
   syncCourseEnrollments: (courseId:string,token:string) => apiRequest<ApiEnrollmentSync>(`/admin/courses/${courseId}/enrollments/sync`,token,'POST'),
   archiveGlobalCourse: (courseId: string, token: string, prerequisites?: 'remove' | 'replace') =>

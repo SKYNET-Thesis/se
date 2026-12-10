@@ -1,0 +1,2 @@
+EVIDENCE {"step":"P2-4 30 sequential programList","seen":{"ok":10,"station_inconsistent:edge_identity_unverifiable":20},"firstFail":{"call":11,"afterMs":3366,"error":"station_inconsistent:edge_identity_unverifiable"},"seconds":3.531}
+EVIDENCE {"step":"P2-4 after 65 s pause","ok":true,"error":null}

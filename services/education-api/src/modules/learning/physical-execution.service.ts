@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
@@ -184,6 +184,7 @@ export class PhysicalExecutionService {
   }
 
   async prepare(user: AuthenticatedUser, attemptId: string) {
+    this.assertLegacyStudentPhysicalEnabled();
     this.requireStudentCapability(user);
     return this.prisma.$transaction(async (tx) => {
       let scope = await this.resolveScope(tx, user, attemptId);
@@ -269,6 +270,7 @@ export class PhysicalExecutionService {
   }
 
   async start(user: AuthenticatedUser, attemptId: string, dto?: { safetyConfirmed?: boolean }) {
+    this.assertLegacyStudentPhysicalEnabled();
     this.requireStudentCapability(user);
     if (!dto?.safetyConfirmed) {
       throw this.businessConflict("SAFETY_CONFIRMATION_REQUIRED", "Explicit safety confirmation is required before physical execution.");
@@ -580,6 +582,17 @@ export class PhysicalExecutionService {
         AND COALESCE((e.input_snapshot->>'runtimeStarted')::boolean,false)=true
       ORDER BY e.created_at DESC LIMIT 1`;
     return rows[0] ? this.status(user, rows[0].id) : null;
+  }
+
+  /**
+   * Student = Web only. A student never starts the real robot from the Web: real runs are Instructor approval -> Operator Desktop (python_robot_executions).
+   * `prepare` and `start` therefore fail closed with 403 BEFORE any read or write, for every role and whatever the browser sends (safetyConfirmed included).
+   * Only the exact value VISTA_LEGACY_STUDENT_PHYSICAL_ENABLED=true re-opens the old path (lab rehearsals); it must not be set in Production.
+   * stop / status / active / eligibility are deliberately NOT locked: a run that is already in flight must stay observable and stoppable.
+   */
+  private assertLegacyStudentPhysicalEnabled() {
+    if (process.env.VISTA_LEGACY_STUDENT_PHYSICAL_ENABLED === "true") return;
+    throw new ForbiddenException({ code: "STUDENT_PHYSICAL_EXECUTION_DISABLED", message: "Students cannot run the real robot from the Web. Submit your program: your instructor can approve it and demonstrate it on the robot." });
   }
 
   private requireStudentCapability(user: AuthenticatedUser) {

@@ -16,6 +16,7 @@ vi.mock('../../lib/api', async (importOriginal) => ({
     getRubric: vi.fn().mockResolvedValue({ criteria: [{ id: 'c1', title: 'Own criterion', maxPoints: 5, ordinal: 1 }], editable: true, lockedReason: null, totalPoints: 5 }),
   },
 }));
+vi.mock('../../components/learning/PythonEditor', () => ({ PythonEditor: ({ value }: { value: string }) => <pre data-testid="starter-code-editor">{value}</pre> }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,7 +76,7 @@ describe('TeacherAssignmentEditor evaluation readiness (F09)', () => {
     const readiness = container.querySelector('[data-testid="evaluation-readiness"]')?.textContent;
     expect(readiness).toContain('Python Lab assignments are graded by you');
     expect(readiness).not.toContain('Blockly');
-    expect(container.textContent).toContain('Python Lab assignments do not use a Blockly challenge.');
+    expect(container.textContent).toContain('Python Lab assignments do not use a classic Blockly challenge.');
     expect(container.textContent).not.toContain('Choose it now');
     await act(async () => { publishButton().click(); });
     expect(document.body.textContent).not.toContain('Publish to the classroom?');

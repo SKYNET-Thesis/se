@@ -5,6 +5,7 @@ import { ArrowRightIcon, ChevronDownIcon, ChevronLeftIcon, CircleDotIcon, Clock3
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { LoadingState } from '../components/ui/LoadingState';
 import { LinkButton } from '../components/ui/LinkButton';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { useOptionalRole } from '../contexts/RoleContext';
@@ -44,8 +45,8 @@ export function CourseDetail() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[1120px] px-4 py-10 text-sm text-ink-muted md:px-8">
-        Loading course path…
+      <div className="mx-auto w-full max-w-page px-4 py-10 md:px-8">
+        <LoadingState label="Loading course path…" className="justify-start" compact />
       </div>
     );
   }
@@ -77,7 +78,7 @@ export function CourseDetail() {
   const isComplete = !path.currentLessonId && completedLessons === totalLessons && totalLessons > 0;
 
   return (
-    <main className="mx-auto w-full max-w-[1180px] px-4 py-6 md:px-8 md:py-10">
+    <main className="mx-auto w-full max-w-page px-4 py-6 md:px-8 md:py-8">
       <Link
         to="/my-learning"
         className="inline-flex items-center gap-1 text-[13px] text-ink-muted hover:text-ink"
@@ -85,20 +86,20 @@ export function CourseDetail() {
         <ChevronLeftIcon className="h-4 w-4" /> My Learning
       </Link>
 
-      <header className="mt-5 grid gap-7 border-b border-line pb-9 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+      <header className="mt-4 grid gap-6 border-b border-line pb-7 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <div className="max-w-3xl">
-          <h1 className="mt-4 text-[clamp(1.75rem,4vw,2.5rem)] font-semibold leading-[1.1] tracking-[-0.025em] text-ink text-balance">
+          <h1 className="text-[clamp(1.5rem,3.5vw,2rem)] font-semibold leading-tight tracking-[-0.02em] text-ink">
             {course.title}
           </h1>
-          <LinkButton to={`/courses/${course.id}/info`} variant="secondary" className="mt-5">
+          <LinkButton to={`/courses/${course.id}/info`} variant="secondary" className="mt-4">
             Course Info
           </LinkButton>
         </div>
 
-        <aside className="rounded-xl border border-line bg-surface p-5 shadow-hairline" aria-label="Course progress">
+        <aside className="rounded-lg border border-line bg-surface p-5" aria-label="Course progress">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-subtle">Your progress</p>
+              <p className="text-label text-ink-muted">Your progress</p>
               <p className="mt-2 text-sm text-ink-muted">{completedLessons} of {countLabel(totalLessons, 'module')} completed</p>
             </div>
             <span className="font-mono text-3xl font-semibold tabular-nums text-ink">{path.progressPercent}%</span>
@@ -123,7 +124,7 @@ export function CourseDetail() {
       </header>
 
       {path.course.unmetPrerequisites?.length ? (
-        <div role="status" data-testid="course-prerequisite-lock" className="mt-8 flex items-start gap-3 rounded-lg border border-line bg-surface p-4 text-sm text-ink-muted">
+        <div role="status" data-testid="course-prerequisite-lock" className="mt-6 flex items-start gap-3 rounded-lg border border-line bg-surface p-4 text-sm text-ink-muted">
           <LockIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
             <p className="font-semibold text-ink">This course is locked until its prerequisites are complete.</p>
@@ -132,17 +133,16 @@ export function CourseDetail() {
         </div>
       ) : null}
 
-      <section className="mt-10" aria-labelledby="lessons-heading">
+      <section className="mt-8" aria-labelledby="lessons-heading">
         <div className="max-w-3xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent-ink">Course path</p>
-          <h2 id="lessons-heading" className="mt-2 text-2xl font-semibold tracking-[-0.025em] text-ink">Curriculum</h2>
-          <p className="mt-2 text-sm leading-6 text-ink-muted">This course has {countLabel(totalLessons, 'module')}. Locked modules can be previewed, but their activities stay unavailable until the modules they depend on are complete.</p>
+          <h2 id="lessons-heading" className="text-xl font-semibold text-ink">Curriculum</h2>
+          <p className="mt-1 text-sm text-ink-muted">This course has {countLabel(totalLessons, 'module')}. Locked modules can be previewed, but their activities stay unavailable until the modules they depend on are complete.</p>
         </div>
 
         {path.lessons.length === 0 ? (
           <p className="mt-3 text-sm text-ink-muted">No modules have been published yet.</p>
         ) : (
-          <ol className="mt-6 space-y-3">
+          <ol className="mt-5 space-y-2.5">
             {path.lessons.map((lesson: CoursePathLesson) => {
               return <LessonRow key={lesson.id} lesson={lesson} courseId={course.id} />;
             })}
@@ -162,7 +162,7 @@ function LessonRow({ lesson, courseId }: { lesson: CoursePathLesson; courseId: s
   const panelId = `lesson-preview-${lesson.id}`;
 
   return (
-    <li data-testid="lesson-row" className={`overflow-hidden rounded-xl border bg-surface transition-colors ${isCurrent || isInProgress ? 'border-accent' : 'border-line'}`}>
+    <li data-testid="lesson-row" className={`overflow-hidden rounded-lg border bg-surface transition-colors ${isCurrent || isInProgress ? 'border-accent' : 'border-line'}`}>
       <div className="flex items-center gap-3 p-3 sm:p-4">
         <h3 className="flex min-w-0 flex-1"><button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((value) => !value)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2">
           <span className="min-w-0 flex-1">

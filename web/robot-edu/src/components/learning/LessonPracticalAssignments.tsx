@@ -1,10 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { learnerApi, type ApiMyLearning } from '../../lib/api';
-import { requiresDesktopLab } from '../../lib/desktopLabLink';
 import { assignmentKind } from '../submission/submissionState';
 import { Badge } from '../ui/Badge';
-import { DesktopLabLauncher } from './DesktopLabLauncher';
 
 const STATUS = {
   assigned: { label: 'Not started', tone: 'neutral' },
@@ -16,8 +14,8 @@ const STATUS = {
 /** The practical assignments of this module that the signed-in student was actually given (`/me/learning` applies enrollment). */
 export function practicalAssignments(rows: ApiMyLearning[], lessonId: string, activityAssignmentId?: string | null): ApiMyLearning[] {
   return rows.filter((row) => row.lesson_id === lessonId && assignmentKind(row.constraints) !== 'quiz'
-    // the module's own activity already links its curriculum assignment; repeat it here only when it needs the Desktop button
-    && (row.classroom_assignment_id !== activityAssignmentId || requiresDesktopLab(row.constraints, row.assignment_type)));
+    // the module's own activity already links its curriculum assignment; do not repeat it here
+    && row.classroom_assignment_id !== activityAssignmentId);
 }
 
 export function LessonPracticalAssignments({ lessonId, activityAssignmentId, token, userId }: { lessonId: string; activityAssignmentId?: string | null; token: string; userId: string }) {
@@ -40,7 +38,6 @@ export function LessonPracticalAssignments({ lessonId, activityAssignmentId, tok
                 </div>
                 <Badge tone={status.tone}>{status.label}</Badge>
               </div>
-              {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={item.classroom_assignment_id} />}
             </li>
           );
         })}

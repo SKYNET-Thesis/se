@@ -1,0 +1,9 @@
+EVIDENCE {"step":"outage: start","ok":true,"error":null}
+EVIDENCE {"step":"outage: API stopped (explicit PID)","pid":344861,"health":"000"}
+EVIDENCE {"step":"outage: guarded call while API is down","failClosedAfterSeconds":0.007,"error":"operator_required:verification_unavailable","operator":{"signedIn":false,"authorized":false,"reason":"verification_unavailable","scope":null,"expiresAt":null}}
+EVIDENCE {"step":"outage: Stop (ungated) while API down","ok":true,"v":{"stopping":true}}
+EVIDENCE {"step":"outage: Desktop view of the run","last":{"state":"STOPPED","code":"STOP_REQUESTED","stepsDone":1,"detail":""}}
+EVIDENCE {"step":"outage: API restarted","pid":354113,"health":"200"}
+EVIDENCE {"step":"outage: operator login after recovery","ok":true,"error":null}
+EVIDENCE {"step":"outage: server state of the execution after recovery","db":"RUNNING|-|-"}
+EVIDENCE {"step":"outage: server state 3s later (expiry/lost-device sweep)","db":"RUNNING|-|-"}

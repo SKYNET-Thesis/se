@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { planSha256, RobotExecutionService } from './robot-execution.service';
+import { createSubmissionWithSimulation } from './robot-execution-seed';
 
 /** Real PostgreSQL: needs migration AA (python_robot_executions) on the disposable database; skipped without it. */
 describeDb('real PostgreSQL WF-03 robot execution', () => {
@@ -38,10 +39,11 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     const assignment = await db.learning_assignments.create({ data: { lesson_id: x.lesson.id, title: 'Py', constraints: { language: 'python' } } });
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
-    const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } } });
-    const device = async (organizationId: string) => {
-      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${teacher.id}::uuid) RETURNING id`;
-      return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId: null };
+    const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } });
+    // SEC-1: a device claims only the robot it is bound to (robot_devices.robot_id). By default the test device is bound to this world's robot; pass null for an unbound one.
+    const device = async (organizationId: string, robotId: string | null = robot.id) => {
+      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,robot_id,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${robotId}::uuid,${teacher.id}::uuid) RETURNING id`;
+      return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId };
     };
     const session = async () => db.$executeRaw`INSERT INTO public.classroom_lab_sessions(organization_id,classroom_id,robot_id,instructor_user_id,state,expires_at) VALUES(${x.org.id}::uuid,${x.room.id}::uuid,${robot.id}::uuid,${teacher.id}::uuid,'active',now()+interval '1 hour')`;
     return { x, robot, submission, teacher: user(teacher.id), student: user(student.user.id), stranger: user(randomUUID()), device, session };
@@ -65,7 +67,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await expect(service.claim(otherDevice, approved.id)).rejects.toBeDefined();
     const [waiting] = await service.pending(mine);
     expect(waiting!.planSha256).toBe(planSha256(waiting!.plan));
-    expect(waiting!.context).toMatchObject({ assignmentTitle: 'Py', classroomName: expect.any(String), courseTitle: expect.any(String), studentName: expect.any(String), robot: { name: 'R' }, approvedBy: 'T', simulation: null });
+    expect(waiting!.context).toMatchObject({ assignmentTitle: 'Py', classroomName: expect.any(String), courseTitle: expect.any(String), studentName: expect.any(String), robot: { name: 'R' }, approvedBy: 'T', simulation: { state: 'COMPLETED', ok: true, engine: 'mujoco' } });   // the Desktop sees the MuJoCo run the submission was frozen with
     await service.claim(mine, approved.id);
     await expect(service.claim(mine, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });                  // same device, lost response
     const second = await w.device(w.x.org.id);
@@ -92,6 +94,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await service.result(mine, second.id, { ...done, state: 'STOPPED' });
     const third = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
     await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE classroom_id=${w.x.room.id}::uuid`;
+    expect((await service.pending(mine)).map((e) => e.id)).not.toContain(third.id);   // P2-2: not offered once its Lab Session has ended
     await expect(service.claim(mine, third.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
     await db.$executeRaw`UPDATE public.python_robot_executions SET start_before=now()-interval '1 second' WHERE id=${third.id}::uuid`;
     await expect(service.claim(mine, third.id)).rejects.toMatchObject({ response: { code: 'NOT_CLAIMABLE' } });
@@ -108,6 +111,40 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     const rows = await service.forSubmission(w.teacher, w.submission.id);
     expect(rows.find((r) => r.id === first.id)).toMatchObject({ state: 'FAILED', resultCode: 'DEVICE_LOST' });
     expect(await service.heartbeat(mine, first.id)).toEqual({ stop: true });                                       // if it comes back it is told to stop
+  });
+
+  it('REL-1: a late or repeated result never rewrites a final state, and a report that does not belong is refused', async () => {
+    if (!present) return;
+    const w = await world(); await w.session();
+    const mine = await w.device(w.x.org.id);
+    const other = await w.device(w.x.org.id);                                                                      // same school, bound to the same robot, but not the claimant
+    const run = async () => { const e = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id }); await service.claim(mine, e.id); await service.heartbeat(mine, e.id); return e; };
+    // COMPLETED then a duplicate (also a different) report: 200, unchanged
+    const a = await run();
+    await expect(service.result(mine, a.id, done)).resolves.toMatchObject({ id: a.id, state: 'COMPLETED' });
+    await expect(service.result(mine, a.id, done)).resolves.toMatchObject({ state: 'COMPLETED' });
+    await expect(service.result(mine, a.id, { ...done, state: 'FAILED', code: 'X' })).resolves.toMatchObject({ state: 'COMPLETED', resultCode: null });
+    // wrong device / wrong execution / invalid result
+    await expect(service.result(other, a.id, done)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    await expect(service.result(mine, randomUUID(), done)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    const b = await run();
+    await expect(service.result(mine, b.id, { ...done, state: 'RUNNING' })).rejects.toMatchObject({ response: { code: 'RESULT_INVALID' } });
+    await expect(service.result(mine, b.id, { ...done, physical: true, engine: 'so101-follower' })).rejects.toMatchObject({ response: { code: 'PHYSICAL_EXECUTION_BLOCKED' } });
+    await expect(service.result(mine, b.id, { ...done, engine: 'mock' })).rejects.toMatchObject({ response: { code: 'PHYSICAL_EXECUTION_BLOCKED' } });
+    // the Instructor's STOP is a request (the device decides what happened); once the device has reported STOPPED, a stale COMPLETED can not replace it
+    await service.stop(w.teacher, b.id);
+    expect(await service.heartbeat(mine, b.id)).toEqual({ stop: true });
+    await expect(service.result(mine, b.id, { ...done, state: 'STOPPED' })).resolves.toMatchObject({ id: b.id, state: 'STOPPED' });
+    await expect(service.result(mine, b.id, done)).resolves.toMatchObject({ id: b.id, state: 'STOPPED' });
+    // silent for longer than the DEVICE_LOST window, then a late COMPLETED: the server keeps FAILED/DEVICE_LOST, the Edge keeps its own report in its outbox
+    const c = await run();
+    await db.$executeRaw`UPDATE public.python_robot_executions SET updated_at=now()-interval '10 minutes' WHERE id=${c.id}::uuid`;
+    await expect(service.result(mine, c.id, done)).resolves.toMatchObject({ id: c.id, state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    await expect(service.result(mine, c.id, done)).resolves.toMatchObject({ state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    // a late FAILED/TIMED_OUT after DEVICE_LOST cannot turn it into anything else either
+    await expect(service.result(mine, c.id, { ...done, state: 'TIMED_OUT' })).resolves.toMatchObject({ state: 'FAILED', resultCode: 'DEVICE_LOST' });
+    const [row] = await db.$queryRaw<Array<{ state: string; result_code: string | null }>>`SELECT state, result_code FROM public.python_robot_executions WHERE id=${c.id}::uuid`;
+    expect(row).toEqual({ state: 'FAILED', result_code: 'DEVICE_LOST' });
   });
 
   it('a real-robot approval needs its own switch, and the report must match what was approved', async () => {
@@ -147,5 +184,30 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     delete process.env.ROBOT_EXECUTION_ENABLED;
     await expect(service.mine(w.student)).rejects.toMatchObject({ response: { code: 'ROBOT_EXECUTION_NOT_AVAILABLE' } });
     process.env.ROBOT_EXECUTION_ENABLED = 'true';
+  });
+
+  it('SEC-1 (F-B): a device claims only the robot it is bound to; an unbound or differently bound device sees and claims nothing, and a re-bound device is told to stop', async () => {
+    const w = await world(); await w.session();
+    const approved = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    const other = await db.robots.create({ data: { name: 'Other', serial_no: `O-${randomUUID().slice(0, 6)}`, model_name: 'SO-101', status: 'available', owner_organization_id: w.x.org.id } });
+    const unbound = await w.device(w.x.org.id, null); const wrongRobot = await w.device(w.x.org.id, other.id); const bound = await w.device(w.x.org.id);
+    // same school, wrong or no binding: the approval is neither listed nor claimable (404-style, no hint that it exists)
+    for (const d of [unbound, wrongRobot]) {
+      expect(await service.pending(d)).toEqual([]);
+      await expect(service.claim(d, approved.id)).rejects.toMatchObject({ response: { code: 'EXECUTION_NOT_FOUND' } });
+    }
+    expect((await db.$queryRaw<Array<{ state: string }>>`SELECT state FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.state).toBe('APPROVED');   // nothing changed
+    expect((await service.pending(bound)).map((e) => e.id)).toEqual([approved.id]);
+    await expect(service.claim(bound, approved.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+    expect(await service.heartbeat(bound, approved.id)).toEqual({ stop: false });
+    // the live binding changed while the program runs: the claimant is told to stop and the execution is no longer renewed
+    const before = (await db.$queryRaw<Array<{ updated_at: Date }>>`SELECT updated_at FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.updated_at;
+    expect(await service.heartbeat({ ...bound, robotId: other.id }, approved.id)).toEqual({ stop: true });
+    expect((await db.$queryRaw<Array<{ updated_at: Date }>>`SELECT updated_at FROM public.python_robot_executions WHERE id=${approved.id}::uuid`)[0]!.updated_at).toEqual(before);
+    // a device of another school never sees it, even when bound to the same robot id
+    const foreign = await createWorld(db);
+    const alien = await w.device(foreign.org.id, w.robot.id);
+    expect(await service.pending(alien)).toEqual([]);
+    await expect(service.claim(alien, approved.id)).rejects.toBeDefined();
   });
 });

@@ -1,0 +1,22 @@
+import { launch, ev, A, D } from './desk_lib.mjs';
+const { app, win } = await launch();
+await win.getByRole('button', { name: /Đăng nhập người vận hành/ }).first().click(); await win.waitForTimeout(800);
+await win.screenshot({ path: D+'/shots/ui-1-operator-form.png' });
+const inputs = await win.evaluate(() => [...document.querySelectorAll('input')].filter(i=>i.offsetParent).map(i=>({type:i.type,name:i.name,id:i.id,ph:i.placeholder,label:i.getAttribute('aria-label')})));
+ev({ step:'ui inputs', inputs });
+const email = win.locator('input[type=email], input[type=text]').filter({ visible:true }).first(); const pw = win.locator('input[type=password]').filter({ visible:true }).first();
+await email.fill(A.operator.email); await pw.fill(A.PW);
+await win.getByRole('button', { name: /Đăng nhập Operator/ }).filter({ visible:true }).first().click(); await win.waitForTimeout(3000);
+await win.screenshot({ path: D+'/shots/ui-2-after-login.png' });
+ev({ step:'ui after login', buttons: await win.evaluate(()=>[...document.querySelectorAll('button,a,[role=tab]')].filter(b=>b.offsetParent).map(b=>b.textContent.trim().slice(0,40)).filter(Boolean).slice(0,30)), text: (await win.innerText('body')).slice(0,500) });
+await win.getByRole('button', { name: 'Approved Programs' }).first().click(); await win.waitForTimeout(2500);
+await win.screenshot({ path: D+'/shots/ui-3-approved-programs.png' });
+ev({ step:'ui approved programs', buttons: await win.evaluate(()=>[...document.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.textContent.trim().slice(0,50)).filter(Boolean)), text:(await win.innerText('body')).slice(0,1800) });
+const dialogs=[]; win.on('dialog', async (d) => { dialogs.push({ type:d.type(), message:d.message().slice(0,400) }); await d.accept(); });
+await win.getByRole('button', { name: 'Start Execution' }).first().click(); await win.waitForTimeout(2500);
+await win.screenshot({ path: D+'/shots/ui-4-running.png' });
+ev({ step:'ui start (native confirmation dialogs seen)', dialogs, text:(await win.innerText('body')).slice(0,900) });
+const t0=Date.now(); let body=''; while (Date.now()-t0<90000) { body = await win.innerText('body'); if (/COMPLETED|HOÀN THÀNH|Hoàn thành|STOPPED|FAILED|THẤT BẠI/.test(body)) break; await win.waitForTimeout(1000); }
+await win.waitForTimeout(1500); await win.screenshot({ path: D+'/shots/ui-5-finished.png' });
+ev({ step:'ui finished', seconds:(Date.now()-t0)/1000, text:(await win.innerText('body')).slice(0,1400) });
+await app.close();

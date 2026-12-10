@@ -8,13 +8,13 @@ import { validateActivityContent } from './activity-content.schema';
 import { LearningMediaService } from './learning-media.service';
 import { assertAssignmentMatchesActivityType, assignmentKind, PROGRAMMING_KIND, validProgrammingAssignment, type ProgrammingAssignmentInput } from './assignment-compat';
 
-const activityTypes = new Set([
+export const activityTypes = new Set([
   'reading', 'video', 'demonstration', 'guided_practice', 'knowledge_check',
   'simulation', 'challenge', 'physical_lab', 'result', 'reflection',
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-type ContentRef = { kind: 'lesson_content'; key: string } | { kind: 'assignment'; id: string } | { kind: 'none' };
+export type ContentRef = { kind: 'lesson_content'; key: string } | { kind: 'assignment'; id: string } | { kind: 'none' };
 type SectionInput = { title: string; ordinal: number };
 type ActivityInput = { title: string; type: string; ordinal: number; required?: boolean; contentRef: unknown; content?: unknown; objectiveIds?: string[] };
 type ActivityPatch = Partial<ActivityInput>;
@@ -364,16 +364,16 @@ export class CurriculumService {
   }
 }
 
-function validTitle(value: string) {
+export function validTitle(value: string) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 200) throw new BadRequestException('Title is invalid.');
 }
-function validOrdinal(value: number) {
+export function validOrdinal(value: number) {
   if (!Number.isInteger(value) || value < 1) throw new BadRequestException('Ordinal must be a positive integer.');
 }
-function validType(value: string) {
+export function validType(value: string) {
   if (!activityTypes.has(value)) throw new BadRequestException('Activity type is invalid.');
 }
-function validContentRef(value: unknown): ContentRef {
+export function validContentRef(value: unknown): ContentRef {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Content reference is invalid.');
   const ref = value as Record<string, unknown>;
   const keys = Object.keys(ref).sort().join(',');
@@ -382,7 +382,7 @@ function validContentRef(value: unknown): ContentRef {
   if (ref.kind === 'assignment' && keys === 'id,kind' && typeof ref.id === 'string' && uuid.test(ref.id)) return { kind: 'assignment', id: ref.id };
   throw new BadRequestException('Content reference is invalid.');
 }
-function validTypeRef(type: string, ref: ContentRef) {
+export function validTypeRef(type: string, ref: ContentRef) {
   if (ref.kind === 'none') return;
   const evaluated = ['guided_practice', 'knowledge_check', 'simulation', 'challenge', 'physical_lab'].includes(type);
   if ((evaluated && ref.kind !== 'assignment') || (!evaluated && ref.kind !== 'lesson_content')) {

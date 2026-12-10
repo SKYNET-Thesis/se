@@ -350,7 +350,7 @@ describe('Student Assignments Workspace (/assignments)', () => {
     expect(tablist?.className).toContain('overflow-x-auto');
 
     const card = container.querySelector('article');
-    expect(card?.className).toContain('rounded-xl');
+    expect(card?.className).toContain('rounded-lg');
   });
 
   // 20. keyboard-accessible tabs

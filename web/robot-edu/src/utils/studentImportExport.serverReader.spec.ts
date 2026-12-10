@@ -14,7 +14,7 @@ describe('xlsx files are readable by the server importer', () => {
   });
   it('formula-looking values and a password starting with "-" read back verbatim, never rejected as formulas', () => {
     const out = parseXlsx(Buffer.from(buildResultsXlsx({ schoolCode: 'S', results: [{ row: 2, name: '=1+1', studentCode: '-x', temporaryPassword: '-pw+', status: 'created' }] } as any)), { rejectFormulas: true });
-    expect(out[1]).toEqual(['=1+1', 'S', '-x', '-pw+', 'Created', '']);
+    expect(out[1]).toEqual(['1', '=1+1', 'S', '-x', '', '-pw+', 'Created', '']);
     expect(readImportTable('x.xlsx', Buffer.from(buildTemplateXlsx('students')), { rejectFormulas: true })).toBeTruthy();
   });
 });

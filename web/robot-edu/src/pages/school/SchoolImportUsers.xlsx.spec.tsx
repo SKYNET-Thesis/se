@@ -54,18 +54,18 @@ describe('student import .xlsx template and results (UI)', () => {
 
   it('exports the current result only while it is open, then holds no password after the dialog closes', async () => {
     await render(); await upload();
-    expect(button('Download results')).toBeUndefined();            // nothing to export before an import ran
+    expect(button('Export Account List')).toBeUndefined();            // nothing to export before an import ran
     await click('Confirm import');
-    await waitFor(() => expect(button('Download results (.xlsx)')).toBeTruthy());
-    await click('Download results (.xlsx)');
+    await waitFor(() => expect(button('Export Account List')).toBeTruthy());
+    await click('Export Account List');
     const xml = await sheet(blobs[0]);
-    for (const h of ['Full Name', 'School Code', 'Student Code', 'Temporary Password', 'Creation Status', 'Error Reason']) expect(xml).toContain(h);
+    for (const h of ['No.', 'Full Name', 'School Code', 'Student Code (Username)', 'Email', 'Temporary Password', 'Import Status', 'Note']) expect(xml).toContain(h);
     expect(xml).toContain(SYNTHETIC_PASSWORD); expect(xml).toContain('Student code already exists.'); expect(xml).toContain('Failed'); expect(xml).toContain('Created');
     expect(xml).not.toContain('<f>'); expect(revoked).toEqual(['blob:test-1']);
     expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD);
     await click('Done');                                            // dialog closes -> wipe
     await waitFor(() => expect(document.body.textContent).not.toContain(SYNTHETIC_PASSWORD));
-    expect(button('Download results (.xlsx)')).toBeUndefined();     // cannot be exported again
+    expect(button('Export Account List')).toBeUndefined();     // cannot be exported again
     expect(blobs).toHaveLength(1);
   });
 });

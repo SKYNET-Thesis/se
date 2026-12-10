@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_CODE, isAdvancedLevel, lessonRefFromSearch, pythonLabLessonPath, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone } from './pythonLabModel';
+import { STARTER_CODE, isAdvancedLevel, lessonRefFromSearch, pythonLabLessonPath, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone, starterCodeOf } from './pythonLabModel';
 
 describe('pythonLabModel', () => {
   it('classifies states', () => {
@@ -47,5 +47,14 @@ describe('pythonLabModel', () => {
     expect(isAdvancedLevel('advanced')).toBe(true);
     expect(isAdvancedLevel('BEGINNER')).toBe(false);
     expect(isAdvancedLevel(null)).toBe(false);
+  });
+});
+
+describe('starterCodeOf (the assignment decides the starting program)', () => {
+  it('reads constraints.starterCode when it is usable text', () => {
+    expect(starterCodeOf({ language: 'python', starterCode: 'robot.home()\n' })).toBe('robot.home()\n');
+  });
+  it.each([[undefined], [null], ['robot.home()'], [[]], [{}], [{ starterCode: '' }], [{ starterCode: '   \n ' }], [{ starterCode: 42 }], [{ starterCode: 'a\u0000b' }], [{ starterCode: 'x'.repeat(40_000) }]])('ignores %j, so the generic starter is used', (constraints) => {
+    expect(starterCodeOf(constraints)).toBeNull();
   });
 });

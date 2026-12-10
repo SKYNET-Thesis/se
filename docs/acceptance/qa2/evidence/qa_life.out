@@ -1,0 +1,8 @@
+EVIDENCE {"step": "L1 Lab Session ended before claim -> claim", "status": 409, "resp": "HTTP 409", "db": "APPROVED|-|-"}
+EVIDENCE {"step": "L2 claim", "status": 200}
+EVIDENCE {"step": "L2 heartbeat after Lab Session ended", "status": 200, "resp": {"stop": true}, "db": "RUNNING|-|-"}
+EVIDENCE {"step": "L2 result STOPPED", "status": 200, "resp": "{'id': 'f95d7e12-d9bf-4502-a2ea-e5209e2e2dc9', 'submissionId': 'f6d8d0c5-f7dd-44", "db": "STOPPED|STOP_REQUESTED|1"}
+EVIDENCE {"step": "L3 fake execution error", "status": 200, "db": "FAILED|FAKE_FOLLOWER_FAULT|2"}
+EVIDENCE {"step": "L3 late COMPLETED after FAILED (first result wins)", "status": 200, "db": "FAILED|FAKE_FOLLOWER_FAULT|2"}
+EVIDENCE {"step": "L4 wrong device result", "status": 404, "db": "CLAIMED|-|-"}
+EVIDENCE {"step": "L5 physical=true result on a fake-follower approval", "status": 403, "resp": "HTTP 403", "db": "CLAIMED|-|-"}

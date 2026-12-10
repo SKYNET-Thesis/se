@@ -18,5 +18,5 @@ jobs:
       - run: python -m pip install -r edge/ubuntu-agent/requirements.txt
       # The sandbox and agent-status suites need unprivileged user namespaces, which hosted runners restrict; they run on a real Edge host.
       # The SO-101 driver suite skips here (no lerobot); it runs with the LeRobot 0.6.0 environment.
-      - run: python -m unittest tests.test_executor tests.test_robot_execution tests.test_physical_gates tests.test_plan_guard tests.test_mujoco_engine tests.test_so101_adapter -v
+      - run: python -m unittest tests.test_executor tests.test_robot_execution tests.test_physical_gates tests.test_plan_guard tests.test_mujoco_engine tests.test_so101_adapter tests.test_edge_auth tests.test_result_outbox tests.test_robot_api_reference -v
         working-directory: edge/ubuntu-agent

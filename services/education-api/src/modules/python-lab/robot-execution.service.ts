@@ -20,9 +20,45 @@ export interface ExecutionRow {
   result_code: string | null; steps_done: number | null; created_at: Date; finished_at: Date | null;
 }
 
+/** What the server knows about a submission before an Instructor may send it to a robot. Grading is NOT part of it: approving never depends on a grade. */
+export interface ApprovalEvidence { planKind: string | null; studentActive: boolean; jobFound: boolean; jobState: string | null; engine: string | null; verdict: string | null }
+export type IneligibleCode = "NOT_A_PYTHON_PLAN" | "STUDENT_NOT_IN_CLASS" | "SIMULATION_MISSING" | "SIMULATION_NOT_COMPLETED" | "SIMULATION_NOT_MUJOCO";
+const INELIGIBLE_TEXT: Record<IneligibleCode, string> = {
+  NOT_A_PYTHON_PLAN: "Only a submitted Python or Blockly robot plan can be executed.",
+  STUDENT_NOT_IN_CLASS: "The student is no longer an active member of this classroom.",
+  SIMULATION_MISSING: "The simulation run behind this submission could not be found.",
+  SIMULATION_NOT_COMPLETED: "The simulation run behind this submission did not complete.",
+  SIMULATION_NOT_MUJOCO: "Only a program that was simulated with MuJoCo can be sent to a robot (this run used a different engine).",
+};
+export function approvalProblems(e: ApprovalEvidence): Array<{ code: IneligibleCode; message: string }> {
+  const codes: IneligibleCode[] = [];
+  if (e.planKind !== "so101_plan") codes.push("NOT_A_PYTHON_PLAN");
+  if (!e.studentActive) codes.push("STUDENT_NOT_IN_CLASS");
+  if (!e.jobFound) codes.push("SIMULATION_MISSING");
+  else if (e.jobState !== "COMPLETED") codes.push("SIMULATION_NOT_COMPLETED");
+  else if (e.engine !== "mujoco") codes.push("SIMULATION_NOT_MUJOCO");
+  return codes.map((code) => ({ code, message: INELIGIBLE_TEXT[code] }));
+}
+
 const project = (r: ExecutionRow) => ({
   id: r.id, submissionId: r.submission_id, classroomId: r.classroom_id, robotId: r.robot_id, state: r.state, planSha256: r.plan_sha256, startBefore: r.start_before,
   stopRequested: r.stop_requested_at !== null, engine: r.engine, physical: r.physical, resultCode: r.result_code, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
+});
+
+/** Result codes a Student may be told about, in words. Anything else (the Edge reports a free-form code) becomes a generic sentence: raw device codes never reach a Student. */
+const STUDENT_NOTE: Record<string, string> = {
+  NOT_STARTED_IN_TIME: "No operator started this demonstration before the approval expired.",
+  DEVICE_LOST: "The robot station stopped reporting, so the demonstration was closed.",
+  PLAN_REJECTED: "The robot station could not accept this program.",
+};
+const STUDENT_FAILED_NOTE = "The demonstration did not complete.";
+/**
+ * What a Student may see of an execution of their OWN submission: the state and its time, not which robot, device, classroom or plan hash was involved.
+ * `physical:false` is a run on the fake follower (a rehearsal): the page must never present it as a real robot demonstration.
+ */
+export const projectForStudent = (r: ExecutionRow) => ({
+  id: r.id, submissionId: r.submission_id, state: r.state, engine: r.engine, physical: r.physical, startBefore: r.start_before, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
+  note: r.result_code ? (STUDENT_NOTE[r.result_code] ?? (r.state === "FAILED" || r.state === "TIMED_OUT" || r.state === "STOPPED" ? STUDENT_FAILED_NOTE : null)) : null,
 });
 
 /** Stable form of a validated plan, hashed the same way by the Edge executor. */
@@ -82,15 +118,39 @@ export class RobotExecutionService {
 
   async capabilities() { await this.ready(); return { physicalEnabled: this.physicalEnabled() }; }
 
+  private async evidence(submissionId: string, context: { classroom_id: string; student_user_id: string; robot_program: { kind?: string } | null }): Promise<ApprovalEvidence> {
+    const [row] = await this.prisma.$queryRaw<Array<{ student_active: boolean; job_id: string | null; job_state: string | null; engine: string | null; verdict: string | null }>>`
+      SELECT EXISTS (
+               SELECT 1 FROM public.learning_classroom_members cm JOIN public.memberships m ON m.id=cm.membership_id
+               WHERE cm.classroom_id=${context.classroom_id}::uuid AND cm.user_id=${context.student_user_id}::uuid AND cm.classroom_role='student' AND cm.status='active'
+                 AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())) AS student_active,
+             j.id::text AS job_id, j.state AS job_state, j.result->'simulation'->>'engine' AS engine, j.result->'evaluation'->>'verdict' AS verdict
+      FROM public.learning_submissions s
+      LEFT JOIN public.python_lab_jobs j ON j.id::text = s.submitted_workspace->>'jobId' AND j.learner_user_id = s.learner_user_id
+      WHERE s.id=${submissionId}::uuid`;
+    return { planKind: context.robot_program?.kind ?? null, studentActive: row?.student_active === true, jobFound: Boolean(row?.job_id), jobState: row?.job_state ?? null, engine: row?.engine ?? null, verdict: row?.verdict ?? null };
+  }
+
+  /** Instructor view: may this submission be approved for a robot, and if not, why. Read only; the same rules approve() enforces. */
+  async eligibility(user: AuthenticatedUser, submissionId: string) {
+    await this.ready();
+    const context = await this.submissionContext(submissionId);
+    await this.instructorOf(user, context.classroom_id);
+    const evidence = await this.evidence(submissionId, context);
+    const problems = approvalProblems(evidence);
+    return { eligible: problems.length === 0, problems, simulation: { engine: evidence.engine, state: evidence.jobState, verdict: evidence.verdict } };
+  }
+
   async approve(user: AuthenticatedUser, submissionId: string, dto: { robotId: string; physical?: boolean }) {
     await this.ready();
     const physical = dto.physical === true;
     if (physical && !this.physicalEnabled()) this.blockPhysical();
     const context = await this.submissionContext(submissionId);
     await this.instructorOf(user, context.classroom_id);
-    if (context.robot_program?.kind !== "so101_plan") throw new ConflictException({ code: "NOT_A_PYTHON_PLAN", message: "Only a submitted Python robot plan can be executed." });
+    const problems = approvalProblems(await this.evidence(submissionId, context));
+    if (problems.length) throw new ConflictException({ code: problems[0]!.code, message: problems[0]!.message, problems });
     let plan: unknown;
-    try { plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program.steps }); }
+    try { plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps }); }
     catch (error) { if (error instanceof PlanError) throw new ConflictException({ code: "PLAN_REJECTED", message: error.message }); throw error; }
     const sessionId = await this.openSession(context.classroom_id, dto.robotId);
     if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
@@ -118,17 +178,18 @@ export class RobotExecutionService {
   async forSubmission(user: AuthenticatedUser, submissionId: string) {
     await this.ready();
     const context = await this.submissionContext(submissionId);
-    if (context.student_user_id !== user.vistaUserId) await this.instructorOf(user, context.classroom_id);
+    const owner = context.student_user_id === user.vistaUserId;
+    if (!owner) await this.instructorOf(user, context.classroom_id);
     await this.expire();
     const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE submission_id=${submissionId}::uuid ORDER BY created_at DESC LIMIT 20`;
-    return rows.map(project);
+    return owner ? rows.map(projectForStudent) : rows.map(project);
   }
 
   async mine(user: AuthenticatedUser) {
     await this.ready();
     await this.expire();
     const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE student_user_id=${user.vistaUserId}::uuid ORDER BY created_at DESC LIMIT 50`;
-    return rows.map(project);
+    return rows.map(projectForStudent);
   }
 
   /** Stop is never gated on the Lab Session or on state transitions of anyone else. */
@@ -148,7 +209,11 @@ export class RobotExecutionService {
   async pending(device: AuthenticatedDevice) {
     await this.ready();
     await this.expire();
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND state='APPROVED' ORDER BY created_at LIMIT 20`;
+    // SEC-1 (F-B): a device only sees executions of the ONE robot it is bound to. An unbound device sees nothing: it is never a default for every robot of the school.
+    if (!device.robotId) return [];
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND robot_id=${device.robotId}::uuid AND state='APPROVED'
+      AND EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=lab_session_id AND s.state='active' AND s.expires_at>now())   -- P2-2: an approval whose Lab Session has ended is not offered to the Operator (claim re-checks everything anyway)
+      ORDER BY created_at LIMIT 20`;
     const context = await this.describe(rows.map((r) => r.id));
     return rows.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null }));
   }
@@ -200,14 +265,17 @@ export class RobotExecutionService {
   /** The Edge asks while running; `stop` is true as soon as the Instructor asked or the reservation is gone. */
   async heartbeat(device: AuthenticatedDevice, executionId: string) {
     await this.ready();
-    const row = await this.deviceRow(device, executionId, true);
-    await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='RUNNING', updated_at=now() WHERE id=${executionId}::uuid AND state IN ('CLAIMED','RUNNING')`;
+    const row = await this.deviceRow(device, executionId, true, false);
+    // The binding is re-read from the live device on every request: a device that was re-bound or unbound mid-run is told to stop, and no longer renews the execution.
+    const bound = device.robotId === row.robot_id;
+    if (bound) await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='RUNNING', updated_at=now() WHERE id=${executionId}::uuid AND state IN ('CLAIMED','RUNNING')`;
     const reserved = (await this.openSession(row.classroom_id, row.robot_id)) === row.lab_session_id;
-    return { stop: row.stop_requested_at !== null || !reserved || FINAL.has(row.state) };
+    return { stop: row.stop_requested_at !== null || !reserved || !bound || FINAL.has(row.state) };
   }
 
   async result(device: AuthenticatedDevice, executionId: string, body: { state?: string; code?: string | null; stepsDone?: number; engine?: string; physical?: boolean }) {
     await this.ready();
+    await this.expire();   // REL-1: the DEVICE_LOST window is applied BEFORE the report is read, so the outcome never depends on which request arrives first
     const row = await this.deviceRow(device, executionId, true);
     // The report must describe what was approved: a fake-follower approval can never be answered with a real run, or the other way round.
     const engine = row.physical ? "so101-follower" : "fake-follower";
@@ -217,13 +285,15 @@ export class RobotExecutionService {
     const steps = Number.isInteger(body.stepsDone) && (body.stepsDone as number) >= 0 ? body.stepsDone as number : null;
     const [updated] = await this.prisma.$queryRaw<ExecutionRow[]>`
       UPDATE public.python_robot_executions SET state=${body.state}, result_code=${body.code ? String(body.code).slice(0, 80) : null}, steps_done=${steps}::int, engine=${engine}, finished_at=now(), updated_at=now()
-      WHERE id=${executionId}::uuid RETURNING *`;
-    return project(updated!);
+      WHERE id=${executionId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') RETURNING *`;   // REL-1: only an OPEN row is ever written; a terminal state is never overwritten
+    if (!updated) return project(await this.deviceRow(device, executionId, true));                  // lost the race to a stop/sweep: the first final state stands
+    return project(updated);
   }
 
-  private async deviceRow(device: AuthenticatedDevice, executionId: string, claimedByMe = false): Promise<ExecutionRow> {
+  /** `requireBinding`: the device must be bound to the robot of this execution (claim). The claimant may still REPORT (result) and be told to stop (heartbeat) after a re-binding. */
+  private async deviceRow(device: AuthenticatedDevice, executionId: string, claimedByMe = false, requireBinding = true): Promise<ExecutionRow> {
     const [row] = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE id=${executionId}::uuid AND organization_id=${device.organizationId}::uuid`;
-    if (!row || (claimedByMe && row.device_id !== device.id)) throw new NotFoundException({ code: "EXECUTION_NOT_FOUND", message: "Execution was not found." });
+    if (!row || (claimedByMe && row.device_id !== device.id) || (requireBinding && !claimedByMe && device.robotId !== row.robot_id)) throw new NotFoundException({ code: "EXECUTION_NOT_FOUND", message: "Execution was not found." });
     return row;
   }
 }
