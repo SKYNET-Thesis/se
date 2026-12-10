@@ -30,7 +30,7 @@ describe('LearnerProgressTable', () => {
     expect(document.body.textContent).not.toContain('Best score');
     expect(cells(0).join('|')).toContain('1 / 2 passed');
     expect(cells(0).join('|')).toContain('1 / 2 graded');
-    expect(cells(0).join('|')).toContain('79%');
+    expect(cells(0).join('|')).toContain('79.5%');
     expect(cells(0).join('|')).toContain('Gripper');
     expect(cells(1).join('|')).toContain('No quizzes');
     expect(cells(1).join('|')).toContain('0 / 1 graded');

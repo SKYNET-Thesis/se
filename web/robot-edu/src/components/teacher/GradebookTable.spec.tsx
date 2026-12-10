@@ -22,7 +22,7 @@ it('shows quiz (auto) and rubric results side by side: weighted rubric text, par
   await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><GradebookTable classroomId="c" token="t" /></QueryClientProvider>));
   await vi.waitFor(() => expect(host.textContent).toContain('Safety quiz'));
   const cell = (id: string) => host.querySelector(`[data-testid="gradebook-result-${id}"]`)?.textContent;
-  expect(cell('q')).toBe('49%');                                       // latest 49.5, shown rounded down to a whole percentage
+  expect(cell('q')).toBe('49.5%');                                       // latest 49.5, shown exactly, never floored
   const best = (id: string) => host.querySelector(`[data-testid="gradebook-best-${id}"]`)?.textContent;
   const official = (id: string) => host.querySelector(`[data-testid="gradebook-official-${id}"]`)?.textContent;
   expect(host.querySelectorAll('[aria-label*="Gradebook"]')).toHaveLength(1);   // the section alone carries the name
@@ -56,6 +56,6 @@ it('shows a score just under the pass mark as the lower whole percent, next to t
   await vi.waitFor(() => expect(host.textContent).toContain('Just short'));
   const text = (id: string) => host.querySelector(`[data-testid="${id}"]`)?.textContent;
   const rows = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
-  expect(text('gradebook-best-fail')).toBe('79%'); expect(text('gradebook-result-fail')).toBe('79%'); expect(rows[0]).toContain('Not passed');
+  expect(text('gradebook-best-fail')).toBe('79.5%'); expect(text('gradebook-result-fail')).toBe('79.5%'); expect(rows[0]).toContain('Not passed');
   expect(text('gradebook-best-pass')).toBe('80%'); expect(text('gradebook-result-pass')).toBe('80%'); expect(rows[1]).toContain('Passed');
 });
