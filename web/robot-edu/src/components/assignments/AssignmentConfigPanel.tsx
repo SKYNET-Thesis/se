@@ -6,7 +6,7 @@ import { Button } from '../ui/Button';
 import { failed, saved, SaveNotice, type Notice } from '../ui/SaveNotice';
 import { LEVEL_LABEL, type AcademicLevel } from '../academic/LevelBadge';
 import { RUBRIC_TEMPLATES, templateRows } from '../../queries/rubricTemplates';
-import { isBlocklyActivity } from '../../queries/assignmentEvaluation';
+import { assignmentWarnings, rubricWarning } from '../../queries/assignmentEvaluation';
 
 type Row = { title: string; description: string; maxPoints: string; descriptors?: string[] };
 const DESCRIPTOR_LABELS = ['Level 4 — Excellent', 'Level 3 — Good', 'Level 2 — Developing', 'Level 1 — Beginning'];
@@ -77,7 +77,7 @@ export function AssignmentConfigPanel({ classroomId, assignmentId, token, schedu
         <SaveNotice notice={rubricMsg} />
       </div>}
     </section>
-    <AssignmentAcademicSection classroomId={classroomId} assignmentId={assignmentId} token={token} assignment={assignment} />
+    <AssignmentAcademicSection classroomId={classroomId} assignmentId={assignmentId} token={token} assignment={assignment} rubricCount={rubric.data ? rubric.data.criteria.length : null} />
     <section aria-label="Delivery schedule">
       <h3 className="text-[13px] font-semibold text-ink">Schedule and attempts</h3>
       <div className="mt-2 grid gap-3 sm:grid-cols-4">
@@ -96,7 +96,7 @@ const TYPE_LABEL: Record<string, string> = { knowledge: 'Knowledge-based', quiz:
 const METHOD_LABEL: Record<string, string> = { automatic: 'Automatic', manual: 'Manual (instructor)', mixed: 'Automatic + manual' };
 
 /** Assignment difficulty is independent of the course level; type, pass score, grading method and objectives are shown to students. */
-function AssignmentAcademicSection({ classroomId, assignmentId, token, assignment }: { classroomId: string; assignmentId: string; token: string; assignment?: AssignmentFacts }) {
+function AssignmentAcademicSection({ classroomId, assignmentId, token, assignment, rubricCount }: { classroomId: string; assignmentId: string; token: string; assignment?: AssignmentFacts; rubricCount?: number | null }) {
   const client = useQueryClient();
   const academic = useQuery({ queryKey: ['assignment-academic', assignmentId], queryFn: () => assignmentApi.getAcademic(classroomId, assignmentId, token), enabled: Boolean(token) });
   const [difficulty, setDifficulty] = useState(''); const [type, setType] = useState(''); const [method, setMethod] = useState(''); const [pass, setPass] = useState(''); const [objectives, setObjectives] = useState('');
@@ -109,7 +109,8 @@ function AssignmentAcademicSection({ classroomId, assignmentId, token, assignmen
   });
   const hint = type === 'manual_final' || type === 'robot_lab' ? 'This type needs manual or mixed grading.' : difficulty === 'BEGINNER' ? 'Beginner assignments can be Blockly-only and need no robot or Digital Twin.' : difficulty === 'ADVANCED' ? 'Advanced assignments may use simulation or a Robot Lab and support manual grading.' : null;
   // Advice only: nothing is selected for the instructor and saving is never blocked.
-  const typeWarning = assignment && (type === 'knowledge' || type === 'quiz') && isBlocklyActivity(assignment.constraints, assignment.challengeId) ? "This is a Blockly activity. Consider 'Blockly programming'." : null;
+  const warnings = assignment ? assignmentWarnings({ constraints: assignment.constraints, challengeId: assignment.challengeId, assignmentType: type, gradingMethod: method, rubricCount }) : [];
+  const missingRubric = assignment ? rubricWarning({ constraints: assignment.constraints, challengeId: assignment.challengeId, rubricCount }) : null;
   return <section aria-label="Academic settings">
     <h3 className="text-[13px] font-semibold text-ink">Academic settings</h3>
     <div className="mt-2 grid gap-3 sm:grid-cols-4">
@@ -118,8 +119,9 @@ function AssignmentAcademicSection({ classroomId, assignmentId, token, assignmen
       <label className="text-sm">Grading method<select aria-label="Grading method" className={field} value={method} onChange={(e) => setMethod(e.target.value)}><option value="">Not set</option>{Object.entries(METHOD_LABEL).filter(([value]) => value !== 'mixed' || academic.data?.gradingMethod === 'mixed').map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label className="text-sm">Pass score{academic.data?.maxScore ? ` (max ${academic.data.maxScore})` : ''}<input aria-label="Pass score" className={field} type="number" min={0} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
     </div>
-    <div role="status">{typeWarning && <p data-testid="academic-warning" className="mt-2 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[13px] text-warn"><InfoIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{typeWarning}</span></p>}</div>
+    <div role="status">{warnings.map((warning) => <p key={warning} data-testid="academic-warning" className="mt-2 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[13px] text-warn"><InfoIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{warning}</span></p>)}</div>
     <label className="mt-3 block text-sm">Learning objectives (one per line)<textarea aria-label="Learning objectives" className={field} rows={3} value={objectives} onChange={(e) => setObjectives(e.target.value)} /></label>
+    {missingRubric && <p data-testid="rubric-warning" role="status" className="mt-2 flex gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[13px] text-warn"><InfoIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{missingRubric}</span></p>}
     <div className="mt-2 flex items-center gap-3"><Button size="sm" loading={save.isPending} onClick={() => { setMessage(null); save.mutate(); }}>Save academic settings</Button><SaveNotice notice={message} /></div>
     {hint && <p className="mt-2 text-xs text-ink-muted">{hint}</p>}
   </section>;
