@@ -16,7 +16,7 @@ import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { STUDENT_ROBOT_DEMO_NOTE, isRobotDemoOnly } from '../lib/studentPhysical';
 import { practicalLabPath } from '../lib/pythonLabModel';
-import { hasAutomaticEvaluator } from '../queries/assignmentEvaluation';
+import { studentGradingText } from '../queries/assignmentEvaluation';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -52,10 +52,7 @@ export function StudentAssignmentDetail() {
   const kind = assignmentKind(item.constraints);
   const win = windowState(item);
   // Never promise automatic grading that nothing can perform; the stored method is left as it is.
-  const automatic = hasAutomaticEvaluator(item.constraints, item.challenge_id);
-  const gradingText = item.grading_method === 'manual' || (item.grading_method === 'mixed' && !automatic) ? 'by your instructor'
-    : item.grading_method && automatic ? (item.grading_method === 'automatic' ? 'automatic' : 'automatic + instructor')
-    : null;
+  const gradingText = studentGradingText(item.constraints, item.challenge_id, item.grading_method);
   const max = item.max_attempts ?? null;
   // The server refuses runs and attempts for a locked module; the page says why instead of offering them.
   const locked = item.lock_reason ?? null;
