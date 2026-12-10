@@ -395,6 +395,15 @@ describe("EducationAdminService school user provisioning", () => {
     expect(provision).toHaveBeenCalledWith("school-a", row); expect(result).toMatchObject({ created: 1, failed: 0 }); expect(invite).not.toHaveBeenCalled();
   });
 
+  it("never returns a temporary password for a student that was not created in this operation", async () => {
+    provision.mockResolvedValueOnce({ status: "unchanged", temporaryPassword: "Stale-Pw1", temporaryPasswordExpiresAt: "2030-01-01T00:00:00Z" });
+    provision.mockResolvedValueOnce({ status: "created", temporaryPassword: "Fresh-Pw2", temporaryPasswordExpiresAt: "2030-01-01T00:00:00Z" });
+    const rows = [{ firstName: "Old", lastName: "Student", studentCode: "S-OLD", gradeLevel: "7" }, { firstName: "New", lastName: "Student", studentCode: "S-NEW", gradeLevel: "7" }];
+    const result = await service.importUsers(actor, "school-a", { kind: "students", rows });
+    expect(result.results[0]).toMatchObject({ status: "unchanged", temporaryPassword: undefined, temporaryPasswordExpiresAt: undefined });
+    expect(result.results[1]).toMatchObject({ status: "created", temporaryPassword: "Fresh-Pw2" });
+  });
+
   it("returns a safe classified account setup failure", async () => {
     const { ImportProvisioningError } = await import("./import-errors"); provision.mockRejectedValue(new ImportProvisioningError("ACCOUNT_PROVISIONING_FAILED", "raw Supabase provider failure"));
     const result = await service.importUsers(actor, "school-a", { kind: "students", rows: [{ firstName: "Minh", lastName: "Khoa", studentCode: "S3", gradeLevel: "7", email: "minh@example.com" }] });

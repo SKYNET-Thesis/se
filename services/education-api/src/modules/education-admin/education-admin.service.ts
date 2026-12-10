@@ -569,7 +569,7 @@ export class EducationAdminService {
   private async provisionImportRow(organizationId: string, kind: "teachers" | "students", row: ImportSchoolUserRowDto) {
     if (kind === "students") {
       const student = await this.studentProvisioning.provision(organizationId, row);
-      return { status: student.status, setupCode: student.setupCode, temporaryPassword: student.temporaryPassword, temporaryPasswordExpiresAt: student.temporaryPasswordExpiresAt, credentialProvisioningPending: student.credentialProvisioningPending, name: `${row.firstName.trim()} ${row.lastName.trim()}`, studentCode: row.studentCode?.trim() };
+      return { status: student.status, setupCode: student.setupCode, temporaryPassword: student.status === "created" ? student.temporaryPassword : undefined, temporaryPasswordExpiresAt: student.status === "created" ? student.temporaryPasswordExpiresAt : undefined, credentialProvisioningPending: student.credentialProvisioningPending, name: `${row.firstName.trim()} ${row.lastName.trim()}`, studentCode: row.studentCode?.trim() };
     }
     const email = row.email?.trim().toLowerCase() || null; const code = (kind === "teachers" ? row.employeeCode : row.studentCode)!.trim(); const fullName = `${row.firstName.trim()} ${row.lastName.trim()}`;
     let authUserId: string | null = null;
