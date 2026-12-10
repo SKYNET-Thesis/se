@@ -304,7 +304,7 @@ export function TeacherAssignmentEditor() {
                   onSaved={() => void queryClient.invalidateQueries({ queryKey: teacherLearningKeys.assignments(classroomId) })} />
               )}
               {existingMode && existing && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check'
-                ? <div className="mt-4"><AssignmentConfigPanel classroomId={classroomId} assignmentId={assignmentId!} token={token} schedule={{ availableFrom: existing.available_from, dueAt: existing.due_at, closeAt: existing.close_at, maxAttempts: existing.max_attempts }} /></div>
+                ? <div className="mt-4"><AssignmentConfigPanel classroomId={classroomId} assignmentId={assignmentId!} token={token} schedule={{ availableFrom: existing.available_from, dueAt: existing.due_at, closeAt: existing.close_at, maxAttempts: existing.max_attempts }} assignment={{ constraints: existing.constraints, challengeId: existing.challenge_id }} /></div>
                 : <div className="mt-3"><Note>Save the draft first; then the opening/due/closing dates, attempt limit and rubric can be configured here.</Note></div>}
             </Section>
 

@@ -90,4 +90,14 @@ describe('TeacherAssignmentEditor evaluation readiness (F09)', () => {
     expect(select?.selectedOptions[0].textContent).toBe('Archived patrol');
     expect(container.textContent).not.toContain('Without a challenge');
   });
+
+  it.each(['draft', 'published'])('warns in the config panel from the saved %s assignment (F10)', async (status) => {
+    mocks.list.mockResolvedValue([draft({ status, constraints: { kind: 'symbolic_program' } })]);
+    mocks.getAcademic.mockResolvedValue({ assignmentType: 'knowledge', gradingMethod: 'automatic', learningObjectives: [], passScore: null, maxScore: null });
+    await render();
+    const warnings = Array.from(container.querySelectorAll('[data-testid="academic-warning"]')).map((el) => el.textContent);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('This is a Blockly activity.');
+    expect(warnings[1]).toContain('No automatic evaluator is configured.');
+  });
 });
