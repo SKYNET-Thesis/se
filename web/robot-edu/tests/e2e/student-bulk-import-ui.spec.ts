@@ -89,6 +89,11 @@ test('System Admin imports an XLSX: preview validates every row (invalid, duplic
   expect(schoolCode).toBeTruthy();
   expect(await page.locator('body').innerText()).not.toMatch(ALIAS);
   await review.getByRole('button', { name: 'Done' }).click();
+  // ACC1: credentials that were never downloaded are guarded; the explicit choice below is what discards them.
+  const guard = page.getByRole('dialog', { name: 'Login details not downloaded' });
+  await expect(guard).toBeVisible();
+  await expect(guard.getByRole('button', { name: 'Download file' })).toBeVisible();
+  await guard.getByRole('button', { name: 'Close anyway' }).click();
   await expect(page.getByText(temp[codes[0]])).toHaveCount(0);                      // credentials are not kept on the page
 });
 

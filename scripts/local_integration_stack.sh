@@ -8,15 +8,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PG=vista-int-pg; S3=vista-int-s3; PGPORT=55497; DB=vista_test_int
 ENV_FILE=/tmp/vista-int-api.env
+API_PID_FILE=/tmp/vista-int-api.pid   # only the API this script started is ever stopped (by PID), never by process name
+stop_api() { [ -f "$API_PID_FILE" ] && kill "$(cat "$API_PID_FILE")" 2>/dev/null || true; rm -f "$API_PID_FILE"; }
 case "${1:-}" in
 down)
-  for p in $(pgrep -f '^node dist/main' || true); do kill "$p" 2>/dev/null || true; done
+  stop_api
   rm -f /tmp/vista-*-fixture-int.json
   docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true; exit 0;;
 up) ;;
 *) echo "usage: $0 up|down" >&2; exit 2;;
 esac
-for p in $(pgrep -f '^node dist/main' || true); do kill "$p" 2>/dev/null || true; done
+stop_api
 rm -f /tmp/vista-phase243-fixture-int.json /tmp/vista-wf03-e2e-fixture-int.json
 docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true
 docker run -d --name "$PG" --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=vista_test -e POSTGRES_PASSWORD=intpw -e POSTGRES_DB=$DB -p 127.0.0.1:$PGPORT:5432 postgres:17 >/dev/null
@@ -26,7 +28,7 @@ sleep 8
 export VISTA_DATABASE_PROJECT_REF=local-int VISTA_DEV_DATABASE_URL="postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
 # Apply the same staged hardening and course versioning as CI to this disposable database.
-for staged in 20261116_m_revoke_public_temp_privilege; do
+for staged in 20261116_m_revoke_public_temp_privilege 20261206_prerequisite_replacement_assessment 20261207_retire_course_prerequisites 20261210_ab_school_ai_models; do
   [ -f "database/staged-migrations/$staged.sql" ] && python3 scripts/apply_staged_migration_to_test_database.py --database-url "postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB" "database/staged-migrations/$staged.sql" >/dev/null
 done
 docker exec "$PG" psql -U vista_test -d $DB -c "ALTER ROLE vista_app_runtime WITH LOGIN PASSWORD 'rtpw_local'" >/dev/null
@@ -68,6 +70,6 @@ EOT
   VISTA_E2E_FIXTURE_FILE=/tmp/vista-phase243-fixture-int.json node dist/scripts/phase243-e2e-fixtures.js seed >/dev/null && \
   VISTA_E2E_FIXTURE_FILE=/tmp/vista-wf03-e2e-fixture-int.json node dist/scripts/wf03-local-e2e-fixtures.js seed >/dev/null && \
   VISTA_SEED_ADMIN_USER_ID=f2430000-0000-4000-8000-000000000001 node dist/scripts/seed-so101-curriculum.js >/dev/null && \
-  (set -a; . "$ENV_FILE"; set +a; nohup node dist/main.js >/tmp/vista-int-api.log 2>&1 &) )
+  { (set -a; . "$ENV_FILE"; set +a; exec node dist/main.js >/tmp/vista-int-api.log 2>&1 </dev/null) & echo $! > "$API_PID_FILE"; } )
 # fresh stack per full acceptance run: several specs enroll fixture students, and the WF-03 fixture is single-use
 sleep 7; curl -fsS http://127.0.0.1:3001/api/v1/health >/dev/null && echo "stack up: API http://127.0.0.1:3001/api/v1, fixtures /tmp/vista-{phase243,wf03-e2e}-fixture-int.json, env $ENV_FILE"
