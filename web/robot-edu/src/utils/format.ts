@@ -46,10 +46,11 @@ export function formatClock(ms: number): string {
 }
 
 /**
- * D1 v2: every score percentage is shown as a whole number, rounded DOWN, so the figure on screen never reaches a pass mark
- * that the attempt did not reach (79.5% of an 80% mark reads 79%, not 80%). Only the display changes: stored scores and the
- * recorded Passed outcome are untouched. The epsilon absorbs binary noise such as (29 / 100) * 100 = 28.999999999999996.
+ * Score percentage for display: the exact value with at most two decimals (66.666 -> "66.67%", 80 -> "80%"). It is display only: PASS/FAIL is decided
+ * from the stored score against the pass mark, never from this string, and nothing here rounds a stored value.
  */
 export function formatPercent(value: number | string | null | undefined, empty = '—'): string {
-  return value === null || value === undefined ? empty : `${Math.floor(Number(value) + 1e-9)}%`;
+  if (value === null || value === undefined) return empty;
+  const number = Number(value);
+  return Number.isFinite(number) ? `${Number(number.toFixed(2))}%` : empty;
 }
