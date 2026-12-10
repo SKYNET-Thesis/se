@@ -9,6 +9,7 @@ import { LearningScopeService } from './learning-scope.service';
 import { LearningService } from './learning.service';
 
 describeDb('Course version delivery', () => {
+  jest.setTimeout(60_000);   // like the other DB specs: each test builds a school world, which a shared CI runner can push past the 5 s default
   const db = createDb();
   const scope = new LearningScopeService(db as never);
   const enrollments = new EnrollmentDeliveryService(db as never);
