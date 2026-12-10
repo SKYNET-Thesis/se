@@ -13,6 +13,7 @@ import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
 import { requiresDesktopLab } from '../lib/desktopLabLink';
+import { hasAutomaticEvaluator } from '../queries/assignmentEvaluation';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -47,6 +48,11 @@ export function StudentAssignmentDetail() {
   const attempts = history.data ?? [];
   const kind = assignmentKind(item.constraints);
   const win = windowState(item);
+  // Never promise automatic grading that nothing can perform; the stored method is left as it is.
+  const automatic = hasAutomaticEvaluator(item.constraints, item.challenge_id);
+  const gradingText = item.grading_method === 'manual' || (item.grading_method === 'mixed' && !automatic) ? 'by your instructor'
+    : item.grading_method && automatic ? (item.grading_method === 'automatic' ? 'automatic' : 'automatic + instructor')
+    : null;
   const max = item.max_attempts ?? null;
   const action = nextAction(attempts, win, max);
   const proceed = () => {
@@ -65,10 +71,10 @@ export function StudentAssignmentDetail() {
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
     <p className="mt-4 max-w-2xl whitespace-pre-wrap text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
     {requiresDesktopLab(item.constraints, item.assignment_type) && <DesktopLabLauncher classroomAssignmentId={classroomAssignmentId} />}
-    {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
+    {(item.difficulty || item.assignment_type || gradingText || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-2xl rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
-        {item.grading_method && <span className="text-ink-muted">Grading: {item.grading_method === 'automatic' ? 'automatic' : item.grading_method === 'manual' ? 'by your instructor' : 'automatic + instructor'}</span>}
+        {gradingText && <span className="text-ink-muted">Grading: {gradingText}</span>}
         {item.pass_score != null && <span className="text-ink-muted">Pass score: {item.pass_score}</span>}</div>
       {(item.learning_objectives?.length ?? 0) > 0 && <div className="mt-3"><p className="font-medium text-ink">Learning objectives</p><ul className="mt-1 list-disc pl-5 text-ink-muted">{item.learning_objectives!.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>}
     </section>}
