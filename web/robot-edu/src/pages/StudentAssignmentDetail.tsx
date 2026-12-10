@@ -16,6 +16,7 @@ import { assignmentApi, learnerApi } from '../lib/api';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { STUDENT_ROBOT_DEMO_NOTE, isRobotDemoOnly } from '../lib/studentPhysical';
 import { practicalLabPath } from '../lib/pythonLabModel';
+import { studentGradingText } from '../queries/assignmentEvaluation';
 
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
@@ -50,6 +51,8 @@ export function StudentAssignmentDetail() {
   const attempts = history.data ?? [];
   const kind = assignmentKind(item.constraints);
   const win = windowState(item);
+  // Never promise automatic grading that nothing can perform; the stored method is left as it is.
+  const gradingText = studentGradingText(item.constraints, item.challenge_id, item.grading_method);
   const max = item.max_attempts ?? null;
   // The server refuses runs and attempts for a locked module; the page says why instead of offering them.
   const locked = item.lock_reason ?? null;
@@ -76,10 +79,10 @@ export function StudentAssignmentDetail() {
     <p className="mt-4 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
     {locked && <Alert tone="warn" className="mt-4 max-w-prose">{locked}</Alert>}
     {!locked && isRobotDemoOnly(item.constraints, item.assignment_type) && <p role="status" className="mt-4 rounded-lg border border-line bg-sunken p-4 text-sm text-ink-muted" data-testid="robot-demo-note">{STUDENT_ROBOT_DEMO_NOTE}</p>}
-    {(item.difficulty || item.assignment_type || item.grading_method || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-prose rounded-lg border border-line bg-surface p-4 text-sm">
+    {(item.difficulty || item.assignment_type || gradingText || item.pass_score != null || (item.learning_objectives?.length ?? 0) > 0) && <section aria-label="Assignment details" className="mt-4 max-w-prose rounded-lg border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2"><LevelBadge level={item.difficulty} prefix="Assignment" />
         {item.assignment_type && <span data-testid="assignment-type" className="text-ink-muted">Type: {ASSIGNMENT_TYPE_LABEL[item.assignment_type] ?? item.assignment_type}</span>}
-        {item.grading_method && <span className="text-ink-muted">Grading: {item.grading_method === 'automatic' ? 'automatic' : item.grading_method === 'manual' ? 'by your instructor' : 'automatic + instructor'}</span>}
+        {gradingText && <span className="text-ink-muted">Grading: {gradingText}</span>}
         {item.pass_score != null && <span className="text-ink-muted">Pass score: {item.pass_score}</span>}</div>
       {(item.learning_objectives?.length ?? 0) > 0 && <div className="mt-3"><p className="font-medium text-ink">Learning objectives</p><ul className="mt-1 list-disc pl-5 text-ink-muted">{item.learning_objectives!.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>}
     </section>}

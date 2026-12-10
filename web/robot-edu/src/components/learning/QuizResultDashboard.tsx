@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { progressionApi, type QuizPerformanceRating, type QuizResultAnalytics, type QuizResultBucket } from '../../lib/api';
 import { Badge, type BadgeTone } from '../ui/Badge';
+import { formatPercent } from '../../utils/format';
 
 const RATING_TONE: Record<QuizPerformanceRating, BadgeTone> = { Excellent: 'ok', Good: 'ok', Satisfactory: 'accent', 'Needs Improvement': 'warn', 'Needs Review': 'danger' };
 const SEGMENT_CLASS = ['text-accent', 'text-warn', 'text-ink-muted'];
-const pct = (value: number | null) => (value === null ? 'N/A' : `${value}%`);
+const pct = (value: number | null) => formatPercent(value, 'N/A');
 const pts = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 /** Circular weighted-score ring. The number shown is the server's weighted score (earned / possible points). */

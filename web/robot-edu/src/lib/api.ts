@@ -357,6 +357,12 @@ export interface ApiMyLearning {
   score?: number | null;
   /** Denominator of `score` (100 for an automatic percentage, otherwise the persisted rubric maximum). Absent on older APIs. */
   score_max?: number | null;
+  /** D1 v2 quiz results from evaluated attempts only; all null for non-quiz work. Absent on older APIs. */
+  best_score?: number | null;
+  latest_score?: number | null;
+  passed?: boolean | null;
+  /** The newest submission has no released grade yet. */
+  awaiting_grade?: boolean;
   teacher_feedback?: string | null;
   status?: 'assigned' | 'in_progress' | 'submitted' | 'evaluated';
   learning_status: 'assigned' | 'started' | 'completed' | 'in_progress' | 'submitted' | 'evaluated';
@@ -369,7 +375,7 @@ export interface ApiSchoolPerson { membershipStatus?:'active'|'suspended'; id:st
 export interface ApiMemberCandidate { userId:string; displayName:string; organizationRole:'student'|'instructor'; schoolCode:string|null; accountState:'active'|'invited'|'account_setup_pending'; alreadyMember:boolean; }
 export interface ApiPage<T> { items:T[]; page:number; pageSize:number; total:number; }
 export type ApiImportErrorCode='VALIDATION_ERROR'|'DUPLICATE_USER'|'ACCOUNT_INVITE_FAILED'|'ACCOUNT_INVITE_INVALID_EMAIL'|'ACCOUNT_INVITE_RATE_LIMITED'|'ACCOUNT_PROVISIONING_FAILED'|'DATABASE_WRITE_FAILED'|'NOT_AUTHORIZED'|'UNKNOWN_IMPORT_ERROR';
-export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';invitationSent?:boolean;code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean}>; }
+export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';invitationSent?:boolean;code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean;email?:string;employeeCode?:string;emailStatus?:'sent'|'skipped'|'failed'|'not_configured'}>; }
 export interface ApiClassroomStudentPreviewRow { row:number;firstName:string;lastName:string;studentCode:string;gradeLevel:string;email:string|null;status:'new_student'|'existing_student'|'already_in_class'|'needs_review';errors:string[];warnings:string[]; }
 export interface ApiClassroomStudentPreview { processed:number;newStudents:number;existingStudents:number;alreadyInClass:number;needsReview:number;rows:ApiClassroomStudentPreviewRow[]; }
 export interface ApiClassroomStudentImportResult { processed:number;createdAndAdded:number;existingAdded:number;unchanged:number;failed:number;results:Array<{row:number;status:'created_and_added'|'existing_added'|'unchanged'|'failed';code?:ApiImportErrorCode;message?:string;name:string;studentCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;setupCode?:string}>;schoolCode?:string; }
@@ -420,7 +426,8 @@ export interface ApiSubmissionFile { id: string; attempt_id: string; original_fi
 export interface ApiPresignedPost { url: string; fields: Record<string, string>; }
 export interface ApiGradingScore { criterionId: string; title: string; maxPoints: number | string; awardedPoints: number | string; comment: string | null; level?: number | null; descriptors?: string[] | null; }
 /** Until an instructor releases an attempt the server returns ONLY { attemptId, released: false }. */
-export interface ApiGradebookRow { attemptId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null; status: string; resultKind: 'quiz' | 'rubric' | 'other'; released: boolean; percentage: number | null; passed: boolean | null; graded: boolean | 'none' | 'partial' | 'complete' | 'no_rubric'; rubric: ApiRubricSummary | null; submittedAt: string | null }
+export interface ApiGradebookRow { attemptId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null; status: string; resultKind: 'quiz' | 'rubric' | 'other'; released: boolean; percentage: number | null; passed: boolean | null; graded: boolean | 'none' | 'partial' | 'complete' | 'no_rubric'; rubric: ApiRubricSummary | null; bestScore: number | null; latestScore: number | null; official: ApiOfficialGrade | null; submittedAt: string | null }
+export interface ApiOfficialGrade { attemptId: string; attemptNumber: number; releasedAt: string; percentage: number; awarded: number; max: number }
 export interface ApiRubricSummary { awarded: number; max: number; percentage: number; scoreOutOf10: number; rating: 'Excellent' | 'Good' | 'Satisfactory' | 'Needs Improvement' | 'Needs Review'; gradedCriteria: number; totalCriteria: number; complete: boolean }
 export type ApiAttemptGrading = { attemptId: string; released: false } | { attemptId: string; released: true; releasedAt: string; score: number | null; assessment: { overallFeedback: string | null; reviewedAt: string | null; scores: ApiGradingScore[] } | null; summary?: ApiRubricSummary | null; feedback: Array<{ id: string; feedbackType: string; content: string; createdAt: string }> };
 export interface ApiDraftAnswer { questionId: string; optionId?: string; optionIds?: string[]; }
@@ -510,9 +517,12 @@ export interface ApiStudentQuiz {
   classroom_assignment_id: string | null;
   attempt_id: string | null;
   attempt_status: string | null;
+  /** Latest evaluated score; `best_score` is the highest. `passed` is true once any attempt passed. */
   score: number | null;
+  best_score?: number | null;
   passed: boolean | null;
   pass_percent: number | null;
+  retake_in_progress?: boolean;
   status: 'not_started' | 'in_progress' | 'passed' | 'failed';
 }
 
@@ -941,9 +951,10 @@ export const organizationApi = {
   detail: (id: string, token: string) => apiGet<ApiRecord>(`/organizations/${id}`, token),
   classrooms: (id: string, token: string) => apiGet<ApiClassroom[]>(`/organizations/${id}/classrooms`, token),
 };
-export interface ApiLearnerLessons { learnerUserId: string; fullName: string | null; lessons: Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: string | null; bestQuizScore: number | null; attempts: number }> }
+export interface ApiLearnerLessons { learnerUserId: string; fullName: string | null; lessons: Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: string | null; /** Deprecated, unchanged meaning: highest evaluated score of the lesson in this class. */ bestQuizScore?: number | null; attempts: number; assignments: ApiLessonResult[] }> }
+export interface ApiLessonResult { assignmentId: string; title: string; type: 'quiz' | 'rubric'; quiz: { bestScore: number | null; latestScore: number | null; passed: boolean | null; evaluatedAttempts: number } | null; rubric: { official: ApiOfficialGrade | null; latestSubmission: 'none' | 'awaiting_grade' | 'graded' } | null }
 export interface ApiQuizResult { attemptId: string; learnerUserId: string; fullName: string | null; quizTitle: string; attemptNumber: number; score: number | null; passed: boolean | null; passPercent: number | null; earnedPoints: number | null; possiblePoints: number | null; submittedAt: string | null }
-export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; attemptsSubmitted: number; bestScore: number | null; lastActivityAt: string | null }
+export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; attemptsSubmitted: number; /** Deprecated, unchanged meaning: highest evaluated score of this class. */ bestScore?: number | null; quizzesPassed: number; quizzesApplicable: number; rubricsGraded: number; rubricsApplicable: number; latestOfficialGrade: (ApiOfficialGrade & { assignmentId: string; title: string }) | null; lastActivityAt: string | null }
 export interface ApiRubricConfig { assignmentId: string; criteria: Array<{ id: string; title: string; description: string | null; maxPoints: number; ordinal: number; descriptors?: string[] | null }>; editable: boolean; lockedReason: string | null; totalPoints: number }
 export const assignmentApi = {
   unpublish: (classroomId:string,assignmentId:string,token:string) => apiRequest<{id:string;status:string}>(`/classrooms/${classroomId}/assignments/${assignmentId}/unpublish`,token,'POST'),

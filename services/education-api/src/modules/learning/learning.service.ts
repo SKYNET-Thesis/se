@@ -667,12 +667,15 @@ export class LearningService {
         c.id AS classroom_id,c.name AS classroom_name,co.title AS course_title,
         COALESCE(ca.due_at, a.due_at) AS due_at,
         latest.id AS attempt_id,latest.status AS attempt_status,latest.started_at,latest.submitted_at,
-        COALESCE(latest.score::float, sub.assessment_score) AS score,
+        -- D1 v2: results come from evaluated quiz attempts and released rubric grades, never from the open retake.
+        COALESCE(quiz.latest_score, official.assessment_score) AS score,
         -- Denominator of score: an automatic attempt score is a percentage; a released rubric total is out of the persisted rubric maximum.
-        CASE WHEN latest.score IS NOT NULL THEN 100::float ELSE sub.assessment_max END AS score_max,
+        CASE WHEN quiz.latest_score IS NOT NULL THEN 100::float ELSE official.assessment_max END AS score_max,
+        quiz.best_score,quiz.latest_score,quiz.passed,
+        COALESCE(latest.status IN ('submitted','evaluated') AND latest.grading_released_at IS NULL, false) AS awaiting_grade,
         COALESCE(sub.overall_feedback, tf.feedback_content) AS teacher_feedback,
         CASE
-          WHEN latest.status = 'evaluated' OR sub.overall_feedback IS NOT NULL OR sub.assessment_score IS NOT NULL THEN 'evaluated'
+          WHEN latest.status = 'evaluated' OR sub.overall_feedback IS NOT NULL OR sub.released_score_count > 0 THEN 'evaluated'
           WHEN latest.status = 'submitted' OR latest.submitted_at IS NOT NULL OR sub.submission_id IS NOT NULL THEN 'submitted'
           WHEN latest.id IS NOT NULL THEN 'in_progress'
           ELSE 'assigned'
@@ -695,7 +698,7 @@ export class LearningService {
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.classroom_role='student' AND cm.status='active'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
       LEFT JOIN LATERAL (
-        SELECT id,status,program_id,score,started_at,submitted_at,grading_released_at
+        SELECT id,status,program_id,started_at,submitted_at,grading_released_at
         FROM public.learning_assignment_attempts
         WHERE classroom_assignment_id=ca.id AND learner_user_id=${user.vistaUserId}::uuid
         ORDER BY started_at DESC LIMIT 1
@@ -705,15 +708,32 @@ export class LearningService {
           -- Instructor grading is visible only after the attempt's grading was released.
           CASE WHEN latest.grading_released_at IS NOT NULL THEN ass.overall_feedback END AS overall_feedback,
           CASE WHEN latest.grading_released_at IS NOT NULL
-            THEN (SELECT SUM(sc.awarded_points)::float FROM public.learning_assessment_scores sc WHERE sc.assessment_id=ass.id) END AS assessment_score,
-          CASE WHEN latest.grading_released_at IS NOT NULL
-            THEN (SELECT SUM(rc.max_points)::float FROM public.learning_rubric_criteria rc WHERE ass.id IS NOT NULL AND rc.assignment_id=ca.assignment_id) END AS assessment_max   -- canonical denominator: EVERY criterion (D-15), same rule as rubric-score.ts
+            THEN (SELECT COUNT(*)::int FROM public.learning_assessment_scores sc WHERE sc.assessment_id=ass.id) END AS released_score_count
         FROM public.learning_submissions s
         LEFT JOIN public.learning_assessments ass ON ass.submission_id=s.id
         WHERE s.assignment_id=ca.assignment_id AND s.learner_user_id=${user.vistaUserId}::uuid AND s.status<>'draft'
           AND (s.attempt_id=latest.id OR (s.attempt_id IS NULL AND (latest.program_id IS NULL OR s.program_id=latest.program_id)))
         ORDER BY s.submitted_at DESC NULLS LAST LIMIT 1
       ) sub ON true
+      LEFT JOIN LATERAL (
+        SELECT MAX(att.score)::float AS best_score,
+          ((array_agg(att.score ORDER BY att.attempt_number DESC))[1])::float AS latest_score,
+          bool_or(COALESCE(att.result_snapshot->>'passed'='true', false)) AS passed
+        FROM public.learning_assignment_attempts att
+        WHERE att.classroom_assignment_id=ca.id AND att.learner_user_id=${user.vistaUserId}::uuid AND att.status='evaluated'
+          AND a.constraints->>'kind'='knowledge_check'
+      ) quiz ON true
+      LEFT JOIN LATERAL (
+        SELECT (SELECT SUM(sc.awarded_points)::float FROM public.learning_assessment_scores sc WHERE sc.assessment_id=ass.id) AS assessment_score,
+          (SELECT SUM(rc.max_points)::float FROM public.learning_rubric_criteria rc WHERE rc.assignment_id=ca.assignment_id) AS assessment_max   -- canonical denominator: EVERY criterion (D-15), same rule as rubric-score.ts
+        FROM public.learning_assignment_attempts att
+        JOIN public.learning_submissions s ON s.assignment_id=ca.assignment_id AND s.learner_user_id=att.learner_user_id AND s.status<>'draft'
+          AND (s.attempt_id=att.id OR (s.attempt_id IS NULL AND (att.program_id IS NULL OR s.program_id=att.program_id)))
+        JOIN public.learning_assessments ass ON ass.submission_id=s.id
+        WHERE att.classroom_assignment_id=ca.id AND att.learner_user_id=${user.vistaUserId}::uuid AND att.grading_released_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM public.learning_assessment_scores sc WHERE sc.assessment_id=ass.id)
+        ORDER BY att.attempt_number DESC LIMIT 1
+      ) official ON true
       LEFT JOIN LATERAL (
         SELECT fb.content AS feedback_content
         FROM public.learning_feedback fb
@@ -1084,7 +1104,7 @@ export class LearningService {
     if (!assignment[0]) throw new NotFoundException("Assignment was not found.");
     await this.scope.assertStudentClassroomAccess(user, assignment[0].classroom_id);
     if (this.progression && assignment[0].lesson_id) {
-      await this.progression.assertPrerequisites(this.prisma, user.vistaUserId, assignment[0].lesson_id);
+      await this.progression.assertPrerequisites(this.prisma, user.vistaUserId, assignment[0].lesson_id, { classroomId: assignment[0].classroom_id });
     }
     return this.prisma.$transaction(async (tx) => {
       // Serializes attempt-number allocation per learner/assignment and avoids a
