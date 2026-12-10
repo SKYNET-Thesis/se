@@ -292,11 +292,11 @@ describe('Student Assignments Workspace (/assignments)', () => {
     await renderRoute('/assignments');
 
     expect(container.textContent).toContain('Best score: 90%');
-    expect(container.textContent).toContain('Latest score: 49%');
+    expect(container.textContent).toContain('Latest score: 49.5%');
     expect(container.textContent).toContain('Passed');
   });
 
-  it('shows 79.5 as 79% with Not passed and exactly 80 as 80% with Passed', async () => {
+  it('shows 79.5 exactly as 79.5% with Not passed and exactly 80 as 80% with Passed', async () => {
     mocks.myLearning.mockResolvedValue([
       { ...mockAssignments[1], title: 'Short quiz', score: 79.5, best_score: 79.5, latest_score: 79.5, passed: false },
       { ...mockAssignments[0], title: 'Exact quiz', score: 80, best_score: 80, latest_score: 80, passed: true },
@@ -304,7 +304,7 @@ describe('Student Assignments Workspace (/assignments)', () => {
     await renderRoute('/assignments');
     const cards = [...container.querySelectorAll('article')].map((a) => a.textContent ?? '');
     const short = cards.find((t) => t.includes('Short quiz'))!; const exact = cards.find((t) => t.includes('Exact quiz'))!;
-    expect(short).toContain('Latest score: 79%'); expect(short).toContain('Not passed');
+    expect(short).toContain('Latest score: 79.5%'); expect(short).toContain('Not passed');
     expect(exact).toContain('Latest score: 80%'); expect(exact).toContain('Passed');
   });
 
