@@ -54,7 +54,7 @@ const server = createServer((req, res) => {
       const email = String(b.email ?? '').toLowerCase();
       if (!email) { res.writeHead(422); res.end(JSON.stringify({ error: 'email required' })); return; }
       if (passwordUsers.has(email) || invited.has(email)) { res.writeHead(422); res.end(JSON.stringify({ error: 'exists' })); return; }
-      const user = { id: randomUUID(), email, password: String(b.password ?? '') };
+      const user = { id: /^[0-9a-f-]{36}$/i.test(String(b.id ?? '')) ? String(b.id) : randomUUID(), email, password: String(b.password ?? '') };   // optional fixed id so a password login maps to a seeded user
       passwordUsers.set(email, user); emailsBySub.set(user.id, email); res.end(JSON.stringify({ id: user.id, email }));
     }); return;
   }
