@@ -48,7 +48,7 @@ class StaticTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/production-database-release.yml").read_text()
         self.assertIn('"R-W"', workflow); self.assertNotIn('"R-V"', workflow)
         self.assertIn("verify_production_release_rw", (ROOT / "scripts/production_db_release.py").read_text())
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-7:-4], s["versions"])   # X, Y, Z and AA follow W
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-8:-5], s["versions"])   # X, Y, Z, AA and AB follow W
         for name in ("20261120_r_device_provisioning.sql", "20261203_v_python_lab_jobs.sql", "20261203_r_device_provisioning.sql", "20261204_w_support_and_learning_questions.sql"):
             self.assertFalse((ROOT / "database/staged-migrations" / name).exists())                              # promoted, not duplicated
 
