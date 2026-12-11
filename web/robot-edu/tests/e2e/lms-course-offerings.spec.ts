@@ -36,6 +36,10 @@ test('a School Administrator views and creates several offerings of one course f
   // A school-owned, published course of the fixture school (a school administrator manages their own school's courses; global courses are offered from School offerings)
   const courseTitle = `Offer Course ${run}`;
   const courseId = psql(`INSERT INTO learning_courses(title,status,organization_id) VALUES ('${courseTitle}','published','${fixture.schoolId}') RETURNING id`);
+  // the server only offers a deliverable course: a lesson with a published section and a published activity
+  const lessonId = psql(`INSERT INTO learning_lessons(course_id,title,ordinal) VALUES ('${courseId}','Offer Lesson ${run}',1) RETURNING id`);
+  const sectionId = psql(`INSERT INTO learning_sections(lesson_id,title,ordinal,status) VALUES ('${lessonId}','Section',1,'published') RETURNING id`);
+  psql(`INSERT INTO learning_activities(section_id,title,type,ordinal,status) VALUES ('${sectionId}','Reading','reading',1,'published')`);
   const course = { id: courseId };
   const admin = await signIn(page, 'schoolAdmin');
   const lessonsBefore = (await call(page, admin, 'GET', `/courses/${course.id}/lessons`)).body.length;

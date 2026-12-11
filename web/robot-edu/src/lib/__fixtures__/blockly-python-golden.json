@@ -581,6 +581,77 @@
    "problems": [
     "TOO_MANY_STEPS"
    ]
+  },
+  {
+   "name": "a block switched off in Blockly 13 (disabledReasons) is skipped, the blocks after it still run",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_move_joint",
+         "fields": {
+          "JOINT": "shoulder_pan",
+          "ANGLE": 30,
+          "SECONDS": 2
+         },
+         "disabledReasons": [
+          "MANUALLY_DISABLED"
+         ],
+         "next": {
+          "block": {
+           "type": "so101_home"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.home()\n",
+   "durationS": 3
+  },
+  {
+   "name": "a switched-off repeat skips its whole body",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_repeat",
+         "fields": {
+          "TIMES": 3
+         },
+         "disabledReasons": [
+          "MANUALLY_DISABLED"
+         ],
+         "inputs": {
+          "DO": {
+           "block": {
+            "type": "so101_gripper_open"
+           }
+          }
+         },
+         "next": {
+          "block": {
+           "type": "so101_gripper_close"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.close_gripper()\n",
+   "durationS": 1
   }
  ]
 }

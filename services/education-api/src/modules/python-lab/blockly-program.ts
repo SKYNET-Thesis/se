@@ -10,9 +10,11 @@ const REPEAT_MAX = 50;
 const GRIPPER_S = 1; // robot.open_gripper()/close_gripper() default duration_s on the Edge
 const HEADER = "# Generated from your blocks. This is the same Python you can write in the Python Lab.\n";
 
-interface RawBlock { type?: unknown; fields?: Record<string, unknown>; inputs?: Record<string, { block?: RawBlock } | undefined>; next?: { block?: RawBlock }; disabled?: unknown }
+interface RawBlock { type?: unknown; fields?: Record<string, unknown>; inputs?: Record<string, { block?: RawBlock } | undefined>; next?: { block?: RawBlock }; disabled?: unknown; enabled?: unknown; disabledReasons?: unknown }
 export type BlocklyProgram = { ok: true; python: string; steps: number; durationS: number } | { ok: false; problems: string[] };
 
+/** Blockly 13 saves a switched-off block as `disabledReasons`; older saves used `disabled` / `enabled`. A switched-off block never runs. */
+const isOff = (b: RawBlock) => b.disabled === true || b.disabled === "true" || b.enabled === false || (Array.isArray(b.disabledReasons) && b.disabledReasons.length > 0);
 const fmt = (n: number) => String(Number(n.toFixed(3)));
 
 export function generatePythonFromBlockly(state: unknown): BlocklyProgram {
@@ -62,11 +64,11 @@ export function generatePythonFromBlockly(state: unknown): BlocklyProgram {
   };
   const run = (first: RawBlock | undefined): void => {
     for (let b = first; b && out.length <= MAX_STEPS; b = b.next?.block) {
-      if (b.disabled === true || b.disabled === "true") continue;
+      if (isOff(b)) continue;
       emit(b);
     }
   };
-  for (const s of starts) run(s.next?.block);
+  for (const s of starts) if (!isOff(s)) run(s.next?.block);
 
   if (out.length > MAX_STEPS) problems.add("TOO_MANY_STEPS");
   else if (!out.length && !problems.size) problems.add("EMPTY_PROGRAM");

@@ -52,8 +52,8 @@ test('Robotics Fundamentals: import, learn, practise with hints, submit and revi
   await page.getByRole('combobox', { name: 'Module' }).selectOption({ label: 'Practical Application' });
   await expect(page.getByLabel('Assignment title')).toHaveValue(ROBOTICS_PRACTICAL.title);
   await expect(page.getByLabel('Description / instructions')).toHaveValue(ROBOTICS_PRACTICAL.instructions);
-  await expect(page.getByLabel('Python Lab assignment')).toBeChecked();
-  await expect(page.getByLabel('Use course practical template')).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Python Lab assignment' })).toBeChecked();      // the module's Python practical is preselected
+  await expect(page.getByRole('combobox', { name: 'Course practical template' }).locator('option:checked')).toContainText(ROBOTICS_PRACTICAL.title);
   const renamed = `Week 3 joint practice ${Date.now().toString(36)}`;
   await page.getByLabel('Assignment title').fill(renamed);            // the name no longer decides anything
   for (const c of ROBOTICS_PRACTICAL.rubric) await expect(page.getByRole('cell', { name: new RegExp(c.title.replace(/[()]/g, '\\$&')) })).toBeVisible();
@@ -123,8 +123,9 @@ test('Robotics Fundamentals: import, learn, practise with hints, submit and revi
   const editor = page.locator('.cm-content');
   await editor.click(); await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete');
   await page.keyboard.insertText("robot.home()\nrobot.move_joint('wrist_flex', 20, 2)\nrobot.open_gripper(1)\nrobot.close_gripper(1)\nrobot.home()\nprint('done')\n");
-  await page.getByRole('button', { name: 'Run simulation' }).click();
-  await expect(page.getByTestId('sim-status')).toHaveText('PASS', { timeout: 90_000 });
+  await page.getByRole('button', { name: 'Run & Evaluate' }).click();
+  await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 90_000 });
+  await expect(page.getByTestId('sim-status')).toHaveText('NOT EVALUATED');   // this practical has no simulation criteria: never an invented PASS
   await page.getByRole('button', { name: 'Submit to assignment' }).click();
   await expect(page.getByTestId('submitted-note')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('tab', { name: 'Submissions' }).click();
@@ -158,8 +159,10 @@ test('Robotics Fundamentals: import, learn, practise with hints, submit and revi
   await page.goto('/teacher/assignments/new');
   await page.getByRole('combobox', { name: 'Classroom' }).selectOption(classroomId);
   await page.getByRole('combobox', { name: 'Module' }).selectOption({ label: 'Practical Application' });
-  await page.getByLabel('Use course practical template').uncheck();
-  await page.getByLabel('Python Lab assignment').check();
+  await page.getByRole('combobox', { name: 'Course practical template' }).selectOption('');
+  // unlinking never wipes the form: the instructor clears the starter the template had put there
+  await page.getByTestId('starter-code-editor').locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete');
   const own = `My own practical ${Date.now().toString(36)}`;
   await page.getByLabel('Assignment title').fill(own);
   await page.getByLabel('Description / instructions').fill('Move the wrist once.');

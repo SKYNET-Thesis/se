@@ -94,51 +94,106 @@ export function robotApiRanges(state: EditorState, from: number, to: number): Ar
 }
 
 const robotMark = Decoration.mark({ class: 'cm-robot-api' });
-const robotApiPlugin = ViewPlugin.fromClass(class {
+const selfMark = Decoration.mark({ class: 'cm-py-self' });
+const constantMark = Decoration.mark({ class: 'cm-py-constant' });
+const parameterMark = Decoration.mark({ class: 'cm-py-parameter' });
+
+/** Names the grammar does not tag by itself: `self`/`cls`, UPPER_CASE constants and function parameters. Read from the parse tree. */
+export function pythonNameRanges(state: EditorState, from: number, to: number): Array<{ from: number; to: number; kind: 'self' | 'constant' | 'parameter' }> {
+  const found: Array<{ from: number; to: number; kind: 'self' | 'constant' | 'parameter' }> = [];
+  syntaxTree(state).iterate({
+    from, to,
+    enter(node) {
+      if (node.name !== 'VariableName') return;
+      const name = state.sliceDoc(node.from, node.to);
+      const parent = node.node.parent?.name;
+      if (name === 'self' || name === 'cls') found.push({ from: node.from, to: node.to, kind: 'self' });
+      else if (parent === 'ParamList') found.push({ from: node.from, to: node.to, kind: 'parameter' });
+      else if (name.length > 1 && name === name.toUpperCase() && name !== name.toLowerCase()) found.push({ from: node.from, to: node.to, kind: 'constant' });
+    },
+  });
+  return found;
+}
+
+const semanticPlugin = ViewPlugin.fromClass(class {
   decorations: DecorationSet;
   constructor(view: EditorView) { this.decorations = this.build(view); }
   update(update: ViewUpdate) { if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view); }
   build(view: EditorView) {
     const marks: Array<Range<Decoration>> = [];
-    for (const { from, to } of view.visibleRanges) for (const range of robotApiRanges(view.state, from, to)) marks.push(robotMark.range(range.from, range.to));
+    const mark = { self: selfMark, constant: constantMark, parameter: parameterMark };
+    for (const { from, to } of view.visibleRanges) {
+      for (const range of robotApiRanges(view.state, from, to)) marks.push(robotMark.range(range.from, range.to));
+      for (const range of pythonNameRanges(view.state, from, to)) marks.push(mark[range.kind].range(range.from, range.to));
+    }
     return Decoration.set(marks, true);
   }
 }, { decorations: (plugin) => plugin.decorations });
 
-/** Light, restrained palette for a white code area (each colour is at least 4.5:1 on white; studentEditor spec checks it). */
+/**
+ * Bluloco Light by uloco (Owner's design decision, 2026-12-11). The values are those of the theme's own source,
+ * themes/bluloco-light-color-theme.json in github.com/uloco/theme-bluloco-light (LGPL-3.0); the Python parse tree decides which applies.
+ * Several of them (comments, strings, keywords) are lighter than WCAG 4.5:1 on this background: that is the published theme, kept as chosen.
+ */
+export const EDITOR_COLOURS = {
+  background: '#F9F9F9', foreground: '#383A42', cursor: '#F31459', selection: '#D2ECFF', activeLine: '#F1F1F1',
+  lineNumber: '#A0A1A7', activeLineNumber: '#F31459', bracketMatch: '#7A82DA', gutterBorder: '#E4E4E6',
+  panelBorder: '#D8DDE3', panelSelected: '#E3F0FF', accent: '#0F6AB4',
+} as const;
+
 export const SYNTAX_COLOURS = {
-  text: '#1f2933', keyword: '#6d28d9', constant: '#7e22ce', string: '#15803d', number: '#c2410c', comment: '#6b7280', function: '#1e5fae', robot: '#1d4ed8', meta: '#6b7280',
+  text: '#383A42', comment: '#A0A1A7', keyword: '#0098DD', function: '#23974A', property: '#A05A48', string: '#C5A332', number: '#CE33C0',
+  constant: '#823FF1', type: '#D52753', operator: '#7A82DA', parameter: '#40B8C5', decorator: '#047485', escape: '#DF631C',
 } as const;
 
 export const vistaHighlightStyle = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.operatorKeyword], color: SYNTAX_COLOURS.keyword, fontWeight: '600' },
-  { tag: [tags.bool, tags.null, tags.self], color: SYNTAX_COLOURS.constant, fontWeight: '600' },
+  { tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.modifier, tags.operatorKeyword], color: SYNTAX_COLOURS.keyword },
+  { tag: [tags.bool, tags.null, tags.self], color: SYNTAX_COLOURS.keyword },
+  { tag: [tags.operator, tags.arithmeticOperator, tags.logicOperator, tags.bitwiseOperator, tags.compareOperator, tags.updateOperator, tags.definitionOperator], color: SYNTAX_COLOURS.operator },
+  { tag: [tags.punctuation, tags.paren, tags.squareBracket, tags.brace, tags.separator, tags.derefOperator], color: SYNTAX_COLOURS.operator },
   { tag: [tags.string, tags.special(tags.string)], color: SYNTAX_COLOURS.string },
+  { tag: tags.escape, color: SYNTAX_COLOURS.escape },
   { tag: [tags.number, tags.integer, tags.float], color: SYNTAX_COLOURS.number },
-  { tag: [tags.comment, tags.lineComment], color: SYNTAX_COLOURS.comment, fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.definition(tags.function(tags.variableName)), tags.className], color: SYNTAX_COLOURS.function },
-  { tag: [tags.operator, tags.punctuation, tags.bracket], color: SYNTAX_COLOURS.text },
-  { tag: [tags.variableName, tags.propertyName, tags.definition(tags.variableName)], color: SYNTAX_COLOURS.text },
-  { tag: [tags.meta, tags.annotation], color: SYNTAX_COLOURS.meta },
+  { tag: [tags.comment, tags.lineComment], color: SYNTAX_COLOURS.comment },
+  { tag: [tags.variableName, tags.definition(tags.variableName)], color: SYNTAX_COLOURS.text },
+  { tag: tags.propertyName, color: SYNTAX_COLOURS.property },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.function(tags.definition(tags.variableName))], color: SYNTAX_COLOURS.function },
+  { tag: [tags.className, tags.definition(tags.className), tags.typeName], color: SYNTAX_COLOURS.type },
+  { tag: [tags.meta, tags.annotation], color: SYNTAX_COLOURS.decorator },
 ]);
 
 export const pythonSyntaxTheme = EditorView.theme({
-  '.cm-robot-api': { color: SYNTAX_COLOURS.robot, fontWeight: '600' },
-  '.cm-tooltip.cm-tooltip-autocomplete': { backgroundColor: '#ffffff', border: '1px solid #d8dde3', borderRadius: '8px', boxShadow: '0 8px 24px rgba(15,23,42,0.12)', overflow: 'hidden', maxWidth: 'min(22rem, calc(100vw - 1.5rem))' },
+  '&, &.cm-focused': { backgroundColor: EDITOR_COLOURS.background, color: EDITOR_COLOURS.foreground },
+  '.cm-content': { caretColor: EDITOR_COLOURS.cursor },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: EDITOR_COLOURS.cursor, borderLeftWidth: '2px' },
+  '.cm-gutters': { backgroundColor: EDITOR_COLOURS.background, color: EDITOR_COLOURS.lineNumber, borderRight: `1px solid ${EDITOR_COLOURS.gutterBorder}` },
+  '.cm-activeLine': { backgroundColor: 'rgba(56,58,66,0.045)' },
+  '.cm-activeLineGutter': { backgroundColor: EDITOR_COLOURS.activeLine, color: EDITOR_COLOURS.activeLineNumber },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: `${EDITOR_COLOURS.selection} !important` },
+  '.cm-selectionMatch': { backgroundColor: 'rgba(122,130,218,0.16)' },
+  '&.cm-focused .cm-matchingBracket, .cm-matchingBracket': { backgroundColor: 'transparent', outline: `1px solid ${EDITOR_COLOURS.bracketMatch}` },
+  '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: '#FFD9D6', outline: `1px solid ${SYNTAX_COLOURS.type}` },
+  '.cm-placeholder': { color: SYNTAX_COLOURS.comment },
+  '.cm-py-self, .cm-py-self span': { color: SYNTAX_COLOURS.keyword },
+  '.cm-py-constant, .cm-py-constant span': { color: SYNTAX_COLOURS.constant },
+  '.cm-py-parameter, .cm-py-parameter span': { color: SYNTAX_COLOURS.parameter },
+  // `robot.<command>` keeps its token colours; only the weight makes the robot API easy to find.
+  '.cm-robot-api': { fontWeight: '600' },
+  '.cm-tooltip.cm-tooltip-autocomplete': { backgroundColor: '#ffffff', border: `1px solid ${EDITOR_COLOURS.panelBorder}`, borderRadius: '8px', boxShadow: '0 8px 24px rgba(15,23,42,0.12)', overflow: 'hidden', maxWidth: 'min(22rem, calc(100vw - 1.5rem))' },
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'inherit', maxHeight: '13rem', maxWidth: '100%' },
-  '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px', color: SYNTAX_COLOURS.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'rgba(38,70,160,0.18)', color: '#111827' },
+  '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px', color: EDITOR_COLOURS.foreground, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: EDITOR_COLOURS.panelSelected, color: '#111827' },
   '.cm-completionLabel': { fontWeight: '600' },
-  '.cm-completionMatchedText': { textDecoration: 'none', color: SYNTAX_COLOURS.robot },
+  '.cm-completionMatchedText': { textDecoration: 'none', color: EDITOR_COLOURS.accent },
   '.cm-completionDetail': { color: '#4b5563', fontStyle: 'normal', marginLeft: '0.4em' },
-  '.cm-tooltip.cm-completionInfo': { backgroundColor: '#ffffff', border: '1px solid #d8dde3', borderRadius: '8px', color: SYNTAX_COLOURS.text, padding: '8px 10px', maxWidth: '18rem', fontSize: '12px', lineHeight: '1.45' },
+  '.cm-tooltip.cm-completionInfo': { backgroundColor: '#ffffff', border: `1px solid ${EDITOR_COLOURS.panelBorder}`, borderRadius: '8px', color: EDITOR_COLOURS.foreground, padding: '8px 10px', maxWidth: '18rem', fontSize: '12px', lineHeight: '1.45' },
   // On a narrow screen the description would sit on top of the list itself; the signature in the list already shows the parameters.
   '@media (max-width: 640px)': { '.cm-tooltip.cm-completionInfo': { display: 'none' } },
   '.cm-vista-info p': { margin: '0' },
   '.cm-vista-info ul': { margin: '6px 0 0', paddingLeft: '16px' },
   '.cm-vista-info li': { margin: '2px 0' },
-  '.cm-vista-info code': { fontFamily: 'inherit', fontWeight: '600', color: SYNTAX_COLOURS.robot },
+  '.cm-vista-info code': { fontFamily: 'inherit', fontWeight: '600', color: EDITOR_COLOURS.accent },
 }, { dark: false });
 
 /** Highlighting for every use of the editor (read-only viewers included). */
-export const pythonHighlighting: Extension[] = [syntaxHighlighting(vistaHighlightStyle), robotApiPlugin, pythonSyntaxTheme];
+export const pythonHighlighting: Extension[] = [syntaxHighlighting(vistaHighlightStyle), semanticPlugin, pythonSyntaxTheme];

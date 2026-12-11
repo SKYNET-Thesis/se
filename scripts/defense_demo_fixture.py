@@ -6,4 +6,5 @@ import json, sys
 data = json.load(open(sys.argv[1]))
 users = {key: {'authUserId': a['authUserId'], 'userId': a['userId'], 'email': a['email']} for key, a in data['identities']['accounts'].items()}
 users['student'] = users['student2']
-json.dump({'schoolId': data['identities']['school'], 'users': users}, open(sys.argv[2], 'w'))
+# The approval and Desktop specs act in the Level 2 classroom with the demo school's robot.
+json.dump({'schoolId': data['identities']['school'], 'users': users, 'classroomId': data['classes']['level2']['classroomId'], 'allocatedRobotId': data['identities']['robotId']}, open(sys.argv[2], 'w'))
