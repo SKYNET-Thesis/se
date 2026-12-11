@@ -26,7 +26,10 @@ export type BlocklyResult =
   | { ok: true; python: string; steps: number; /** Running time by the Edge's rule (seconds). */ durationS: number; warnings: BlocklyProblem[] }
   | { ok: false; problems: BlocklyProblem[]; warnings: BlocklyProblem[] };
 
-interface RawBlock { type?: unknown; fields?: Record<string, unknown>; inputs?: Record<string, { block?: RawBlock } | undefined>; next?: { block?: RawBlock }; disabled?: unknown }
+interface RawBlock { type?: unknown; fields?: Record<string, unknown>; inputs?: Record<string, { block?: RawBlock } | undefined>; next?: { block?: RawBlock }; disabled?: unknown; enabled?: unknown; disabledReasons?: unknown }
+
+/** Blockly 13 saves a switched-off block as `disabledReasons`; older saves used `disabled` / `enabled`. A switched-off block never runs. */
+const isOff = (b: RawBlock) => b.disabled === true || b.disabled === 'true' || b.enabled === false || (Array.isArray(b.disabledReasons) && b.disabledReasons.length > 0);
 
 /** 30 -> "30", 1.5 -> "1.5", 0.1+0.2 -> "0.3": short, stable text for the code. */
 const fmt = (n: number) => String(Number(n.toFixed(3)));
@@ -87,11 +90,11 @@ export function blocklyToPython(state: BlocklyState | null | undefined): Blockly
   }
   function run(first: RawBlock | undefined): void {
     for (let b = first; b && out.length <= BLOCKLY_MAX_STEPS; b = b.next?.block) {
-      if (b.disabled === true || b.disabled === 'true') continue;
+      if (isOff(b)) continue;
       emit(b);
     }
   }
-  for (const s of starts) run(s.next?.block);
+  for (const s of starts) if (!isOff(s)) run(s.next?.block);
 
   if (out.length > BLOCKLY_MAX_STEPS) bad('TOO_MANY_STEPS', `The program has more than ${BLOCKLY_MAX_STEPS} commands once repeats are counted. Shorten it.`);
   else if (!out.length && !problems.length) bad('EMPTY_PROGRAM', 'Add blocks under "when program starts".');

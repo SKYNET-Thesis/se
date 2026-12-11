@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 
 const PythonEditor = lazy(() => import('./PythonEditor').then((module) => ({ default: module.PythonEditor })));
 
-/** Read-only submitted Python source for staff. The fallback is plain text on the same white surface. */
+/** Read-only submitted Python source for staff. The plain-text fallback shows while the editor loads. */
 export function PythonSourceViewer({ source }: { source: string }) {
   return (
     <Suspense fallback={<pre className="max-h-80 overflow-auto rounded-md border border-line bg-white p-3 text-xs text-ink" data-testid="python-source">{source}</pre>}>

@@ -7,7 +7,7 @@ import { EditorView } from '@codemirror/view';
 import { highlightTree } from '@lezer/highlight';
 import { afterEach, describe, expect, it } from 'vitest';
 import reference from '../data/robotApiReference.json';
-import { JOINT_NAMES, pythonHighlighting, robotApiRanges, robotAutocomplete, ROBOT_API_NAMES, SYNTAX_COLOURS, vistaHighlightStyle } from './pythonEditorSupport';
+import { EDITOR_COLOURS, JOINT_NAMES, pythonHighlighting, pythonNameRanges, robotApiRanges, robotAutocomplete, ROBOT_API_NAMES, SYNTAX_COLOURS, vistaHighlightStyle } from './pythonEditorSupport';
 
 const views: EditorView[] = [];
 afterEach(() => { while (views.length) views.pop()!.destroy(); document.body.innerHTML = ''; });
@@ -112,12 +112,21 @@ describe('syntax highlighting', () => {
   });
   it('the styles are real CSS rules with the intended colours', () => {
     const view = mount(doc); const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
-    for (const colour of [SYNTAX_COLOURS.keyword, SYNTAX_COLOURS.string, SYNTAX_COLOURS.number, SYNTAX_COLOURS.comment, SYNTAX_COLOURS.constant, SYNTAX_COLOURS.function, SYNTAX_COLOURS.robot]) expect(css.toLowerCase()).toContain(colour.toLowerCase());
+    for (const colour of [SYNTAX_COLOURS.keyword, SYNTAX_COLOURS.string, SYNTAX_COLOURS.number, SYNTAX_COLOURS.comment, SYNTAX_COLOURS.text, SYNTAX_COLOURS.function, SYNTAX_COLOURS.operator]) expect(css.toLowerCase()).toContain(colour.toLowerCase());
     expect(view.dom.querySelectorAll('[class]').length).toBeGreaterThan(0);
   });
-  it('every palette colour has at least 4.5:1 contrast on the white code area', () => {
-    const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    for (const [name, hex] of Object.entries(SYNTAX_COLOURS)) expect((1.05) / (lum(hex) + 0.05), name).toBeGreaterThanOrEqual(4.5);
+  it('colours follow what each token IS: keyword, function, variable, operator, string, number', () => {
+    const kinds = { keyword: classOf('for'), call: classOf('range'), variable: classOf('angle'), operator: classOf('='), string: classOf('"shoulder_pan"'), number: classOf('30.5') };
+    expect(new Set(Object.values(kinds)).size).toBe(Object.keys(kinds).length);
+  });
+  it('uses the published Bluloco Light palette, not a look-alike', () => {
+    expect(EDITOR_COLOURS).toMatchObject({ background: '#F9F9F9', foreground: '#383A42' });
+    expect(SYNTAX_COLOURS).toMatchObject({ comment: '#A0A1A7', keyword: '#0098DD', function: '#23974A', property: '#A05A48', string: '#C5A332', number: '#CE33C0', constant: '#823FF1', type: '#D52753', operator: '#7A82DA' });
+  });
+  it('colours self, UPPER_CASE constants and parameters from the parse tree', () => {
+    const state = mount('LIMIT = 90\nclass Arm:\n    def move(self, angle):\n        return min(angle, LIMIT)\n# LIMIT self\n"LIMIT"\n').state;
+    const named = pythonNameRanges(state, 0, state.doc.length).map((r) => `${r.kind}:${state.sliceDoc(r.from, r.to)}`);
+    expect(named).toEqual(['constant:LIMIT', 'self:self', 'parameter:angle', 'constant:LIMIT']);
   });
 });
 

@@ -96,9 +96,9 @@ test('Student Python Level 2: highlighting, robot.* autocomplete, starter, Run &
   await expect(verdict(page)).toHaveAttribute('data-verdict', 'PASS', { timeout: 120_000 });
   await expect(page.getByTestId('simulation-playback')).toBeVisible();
   await page.getByRole('tab', { name: 'Console' }).click(); await expect(page.getByTestId('console')).toBeVisible();
-  await page.getByRole('tab', { name: 'Simulation Result' }).click(); await expect(page.getByTestId('sim-result')).toBeVisible();
+  await page.getByRole('tab', { name: 'Evaluation' }).click(); await expect(page.getByTestId('sim-result')).toBeVisible();
   await page.getByRole('tab', { name: 'Run History' }).click(); await expect(page.getByRole('tabpanel').getByRole('button').first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Digital Twin' }).click();
+  await expect(page.getByTestId('twin-panel')).toBeVisible();
   await shot(page, 'python-pass-1440');
   const jobs = (await call(page, a.token, 'GET', '/me/python-jobs')).body as Array<{ id: string; state: string }>;
   expect(jobs.length).toBeGreaterThanOrEqual(2);                                    // history keeps earlier runs (the Blockly one is the older)
@@ -125,7 +125,8 @@ test('Honest verdicts: a wrong program is FAIL, a syntax error and an endless lo
   await setCode(page, 'x = (');
   await page.getByRole('button', { name: /Run & Evaluate/ }).click();
   await expect(page.getByTestId('run-phase')).toContainText(/fail|error|Failed/i, { timeout: 90_000 });
-  await expect(page.getByTestId('simulation-run-panel')).not.toContainText('PASS');
+  await expect(page.getByTestId('sim-status')).toHaveText('ERROR');   // the status of this run, never a pass left over from the one before
+  await expect(verdict(page)).toHaveCount(0);
   await setCode(page, 'while True:\n    pass\n');
   await page.getByRole('button', { name: /Run & Evaluate/ }).click();
   await expect(page.getByTestId('run-phase')).toContainText(/fail|time|Failed|Timed/i, { timeout: 120_000 });
