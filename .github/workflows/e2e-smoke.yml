@@ -32,6 +32,7 @@ jobs:
       PGPASSWORD: intpw
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # the database bootstrap validates migration sources against Git history
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-python@v5
@@ -87,6 +88,7 @@ jobs:
       PGPASSWORD: defensepw
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # the database bootstrap validates migration sources against Git history
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-python@v5
