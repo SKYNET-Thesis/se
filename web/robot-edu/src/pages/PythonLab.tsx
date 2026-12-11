@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { BookOpenIcon, BoxIcon, Redo2Icon, TerminalIcon, Undo2Icon } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Tabs } from '../components/ui/Tabs';
@@ -7,6 +8,7 @@ import { SplitPane, useMediaQuery } from '../components/ui/SplitPane';
 import { AssignmentPanel, PracticePanel } from '../components/learning/PythonLabDescription';
 import { EvaluationCard } from '../components/learning/SimulationRunPanel';
 import { SimulationPlayback } from '../components/learning/SimulationPlayback';
+import { EditorStatusBar } from '../components/learning/EditorStatusBar';
 import type { PythonEditorHandle } from '../components/learning/PythonEditor';
 import type { FormatResult } from '../lib/pythonFormat';
 import { useRole } from '../contexts/RoleContext';
@@ -28,7 +30,8 @@ type DrawerTab = 'console' | 'result' | 'history';
 type NarrowView = 'code' | 'sim' | 'results';
 
 /**
- * Student Python Lab: description | editor | Digital Twin, with a results drawer (console, evaluation, run history) underneath. Before a run the editor has the
+ * Student Python Lab, laid out as a small IDE: toolbar, activity rail, assignment sidebar | editor | Digital Twin, a results panel (console, evaluation, run
+ * history) under the sidebar and editor, and a status bar. Before a run the editor has the
  * whole width; "Run & Evaluate" is one click: the program is simulated by an Edge device in MuJoCo and, when a trajectory comes back, the Digital Twin opens
  * beside the editor and replays it. Every run is a SIMULATION; nothing here can move a robot, and running never submits. `?assignment=` makes it that
  * assignment's practical (runs are bound to it and can be handed in); without it the Lab is practice only. `?attempt=` shows the run that attempt submitted.
@@ -58,13 +61,17 @@ export function PythonLab() {
   const wide = useMediaQuery('(min-width: 1100px)');
   const [view, setView] = useState<NarrowView>('code');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
-  const sidebarOpen = sidebarChoice ?? wide;
+  // Remembered per layout: a sidebar open beside the editor on a desktop must not bury the editor when the window becomes narrow.
+  const [sidebarChoice, setSidebarChoices] = useState({ wide: true, narrow: false });
+  const sidebarOpen = wide ? sidebarChoice.wide : sidebarChoice.narrow;
+  const setSidebarChoice = (open: boolean) => setSidebarChoices((previous) => ({ ...previous, [wide ? 'wide' : 'narrow']: open }));
   const [twinOpen, setTwinOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [formatNote, setFormatNote] = useState<FormatResult | null>(null);
   const [formatting, setFormatting] = useState(false);
   const editorRef = useRef<PythonEditorHandle>(null);
+  const cursorReport = useRef<((line: number, column: number) => void) | null>(null);
+  const [saved, setSaved] = useState<'none' | 'saved' | 'failed'>(() => (readDraft(draftKey) ? 'saved' : 'none'));
   /** Runs started on this page: only they open panels by themselves. */
   const startedHere = useRef(new Set<string>());
   const announced = useRef({ replay: '', done: '' });
@@ -115,7 +122,7 @@ export function PythonLab() {
     Promise.resolve(assignmentApi.detail(linkedAssignmentId, token)).then((d) => setDetail(d ?? null)).catch(() => setDetail(null));
   }, [token, linkedAssignmentId]);
   // Only what the student typed is kept as a draft; a loaded starter or restored program must not look like one.
-  const edit = (value: string) => { sourceTouched.current = true; setFormatNote(null); setSource(value); try { localStorage.setItem(draftKey, value); } catch { /* optional convenience */ } };
+  const edit = (value: string) => { sourceTouched.current = true; setFormatNote(null); setSource(value); try { localStorage.setItem(draftKey, value); setSaved('saved'); } catch { setSaved('failed'); } };
   // The assignment decides the starting program (constraints.starterCode); otherwise the generic starter applies.
   const assignmentStarter = starterCodeOf(detail?.constraints);
   const starter = assignmentStarter ?? STARTER_CODE;
@@ -194,29 +201,29 @@ export function PythonLab() {
   );
 
   const description = (
-    <section aria-label="Description" className={`flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface ${wide ? 'min-h-0 flex-1' : 'h-64 shrink-0'}`}>
-      {linked ? <AssignmentPanel summary={linked} detail={detail} attempts={attempts} />
-        : linkedAssignmentId ? <p className="p-4 text-sm text-ink-muted">{assignments ? 'This assignment’s description is not available.' : 'Loading the assignment…'}</p>
-          : <PracticePanel assignments={assignments ?? []} />}
+    <section aria-label="Description" className={`flex min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface ${wide ? 'min-h-0 flex-1' : 'h-64 shrink-0'}`}>
+      <p className="shrink-0 border-b border-line px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{linkedAssignmentId ? 'Assignment' : 'Practice guide'}</p>
+      <div className="min-h-0 flex-1">
+        {linked ? <AssignmentPanel summary={linked} detail={detail} attempts={attempts} />
+          : linkedAssignmentId ? <p className="p-4 text-sm text-ink-muted">{assignments ? 'This assignment’s description is not available.' : 'Loading the assignment…'}</p>
+            : <PracticePanel assignments={assignments ?? []} />}
+      </div>
     </section>
   );
 
   const editor = (
-    <section aria-label="Program editor" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2" role="toolbar" aria-label="Program toolbar">
-        <h2 className="mr-auto text-sm font-semibold text-ink">Python program</h2>
-        <Button size="sm" variant="secondary" onClick={format} loading={formatting} disabled={formatting || !source.trim()} title="Tidy the indentation and spacing (Shift+Alt+F)" aria-keyshortcuts="Shift+Alt+F">Format Code</Button>
-        <Button size="sm" variant="ghost" onClick={() => edit(starter)} aria-label="Reset to starter code" title="Reset to starter code">Reset</Button>
-        {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
-        <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
+    <section aria-label="Program editor" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-[#F9F9F9]">
+      <div className="flex items-center gap-2 border-b border-line bg-sunken">
+        <h2 className="border-r border-t-2 border-line border-t-accent bg-[#F9F9F9] px-3 py-1 text-xs font-medium text-ink">Python program</h2>
+        {saved !== 'none' && <span data-testid="save-state" className={`min-w-0 truncate text-xs ${saved === 'saved' ? 'text-ink-muted' : 'text-danger'}`}>{saved === 'saved' ? 'Draft saved in this browser' : 'This browser could not save the draft'}</span>}
       </div>
       {formatNote && (
-        <p role={formatNote.ok ? 'status' : 'alert'} data-testid="format-note" className={`border-b border-line px-3 py-1 text-xs ${formatNote.ok ? 'text-ok' : 'text-danger'}`}>
+        <p role={formatNote.ok ? 'status' : 'alert'} data-testid="format-note" className={`border-b border-line bg-surface px-3 py-1 text-xs ${formatNote.ok ? 'text-ok' : 'text-danger'}`}>
           {formatNote.ok ? (formatNote.changed ? 'Code formatted. Ctrl+Z undoes it.' : 'Your code is already formatted.') : formatNote.message}
         </p>)}
       <div className="min-h-0 flex-1">
         <Suspense fallback={<div className="h-full animate-pulse bg-sunken" aria-busy="true" />}>
-          <PythonEditor ref={editorRef} value={source} onChange={edit} onFormatted={setFormatNote} height="100%" fill />
+          <PythonEditor ref={editorRef} value={source} onChange={edit} onFormatted={setFormatNote} onCursor={(line, column) => cursorReport.current?.(line, column)} height="100%" fill />
         </Suspense>
       </div>
     </section>
@@ -224,7 +231,7 @@ export function PythonLab() {
 
   const twin = (
     <section aria-label="Digital Twin" data-testid="twin-panel" data-fullscreen={fullscreen} {...(fullscreen ? { role: 'dialog', 'aria-modal': true } : {})}
-      className={fullscreen ? 'fixed inset-0 z-[70] flex flex-col bg-surface p-2' : `flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface ${wide ? '' : 'min-h-[22rem]'}`}>
+      className={fullscreen ? 'fixed inset-0 z-[70] flex flex-col bg-surface p-2' : `flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface ${wide ? '' : 'min-h-[22rem]'}`}>
       <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
         <h2 className="mr-auto min-w-0 truncate text-sm font-semibold text-ink">Digital Twin</h2>
         {stale && <span data-testid="stale-badge"><Badge tone="warn">STALE</Badge></span>}
@@ -239,7 +246,7 @@ export function PythonLab() {
         </p>)}
       <div className="min-h-0 flex-1 p-2">
         {trajectory && (twinOpen || viewerMounted.current)
-          ? <SimulationPlayback fill runId={replayJob!.id} trajectory={trajectory} emptyText="" />
+          ? <SimulationPlayback fill workspace runId={replayJob!.id} trajectory={trajectory} emptyText="" />
           : trajectory ? <div className="grid h-full place-items-center"><Button size="sm" variant="secondary" onClick={() => setTwinOpen(true)}>Show the last replay</Button></div>
             : <p className="p-4 text-sm text-ink-muted">There is no replay yet. Run &amp; Evaluate your program to see the simulated arm move.</p>}
       </div>
@@ -277,17 +284,28 @@ export function PythonLab() {
     </section>
   );
 
+  const railButton = (label: string, icon: ReactNode, pressed: boolean, onClick: () => void, disabled = false) => (
+    <button type="button" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}
+      className={`grid h-9 w-9 place-items-center rounded-md border-l-2 disabled:opacity-40 ${pressed ? 'border-accent bg-accent-soft text-accent-ink' : 'border-transparent text-ink-muted hover:bg-surface hover:text-ink'}`}>{icon}</button>
+  );
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex h-full min-h-0 flex-col gap-1.5 p-2">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         {linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={`/my-learning/${linkedAssignmentId}`}>← Back to the assignment</Link>}
-        <h1 className="min-w-0 break-words text-lg font-semibold text-ink">{linked ? linked.title : 'Python Lab'}</h1>
-        <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge><Badge tone="accent">SIMULATION</Badge><Badge tone="outline">No robot connected</Badge>
+        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Python Lab'}</h1>
+        <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge>
+        {current?.submission?.submissionId && ownRun && <Badge tone="ok">Submitted</Badge>}
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} onClick={() => setSidebarChoice(!sidebarOpen)}>{sidebarOpen ? 'Hide description' : 'Description & Robot API'}</Button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          {!wide && <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} onClick={() => setSidebarChoice(!sidebarOpen)}>{sidebarOpen ? 'Hide description' : 'Description & Robot API'}</Button>}
           {wide && !twinOpen && trajectory && <Button size="sm" variant="secondary" onClick={() => setTwinOpen(true)}>Show Digital Twin</Button>}
-          <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled title="Not from this page: a real run needs a submitted program, your instructor's approval and an Operator at the robot.">Run on real robot (unavailable)</Button>
+          <Button size="sm" variant="ghost" aria-label="Undo" title="Undo (Ctrl+Z)" onClick={() => editorRef.current?.undo()} icon={<Undo2Icon className="h-3.5 w-3.5" />} />
+          <Button size="sm" variant="ghost" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={() => editorRef.current?.redo()} icon={<Redo2Icon className="h-3.5 w-3.5" />} />
+          <Button size="sm" variant="secondary" onClick={format} loading={formatting} disabled={formatting || !source.trim()} title="Tidy the indentation and spacing (Shift+Alt+F)" aria-keyshortcuts="Shift+Alt+F">Format Code</Button>
+          <Button size="sm" variant="ghost" onClick={() => edit(starter)} aria-label="Reset to starter code" title="Reset to starter code">Reset</Button>
+          {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
+          <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
         </div>
       </header>
       {fromBlocks && <div role="status" data-testid="from-blocks-note" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This program was generated from your blocks. Edit it, then Run &amp; Evaluate. Nothing has been run or submitted.</div>}
@@ -295,27 +313,33 @@ export function PythonLab() {
       {blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink" data-testid="blockly-assignment-redirect">“{blocklyAssignment.title}” is a Blockly assignment. Build it with blocks in the <Link className="font-semibold text-accent-ink underline" to={blocklyLabAssignmentPath(blocklyAssignment.classroomAssignmentId)}>Blockly Lab</Link>; it cannot be answered with Python.</div>}
       {unavailable && !blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
       {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
-      <div className="flex flex-wrap items-center gap-1.5" aria-label="Run status" aria-live="polite" role="group">
-        <span data-testid="sim-status"><Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge></span>
-        {current && !simRun.starting && <Badge tone={stateTone(current.state)}>{current.state}</Badge>}
-        <span className="text-xs text-ink-muted" data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? STATE_LABEL[current.state] : 'Not run yet'}</span>
-        {current && current.attempts > 1 && <Badge tone="warn">attempt {current.attempts}</Badge>}
-        {edited && <span className="text-xs text-warn">The code was changed after this run. Run &amp; Evaluate again to update the result.</span>}
-        {failure && <span className="min-w-0 max-w-full truncate text-xs text-danger" title={failure}>{failure}</span>}
-      </div>
       {simRun.notice && (
         <div role="status" data-testid="run-notice" data-kind={simRun.notice.kind} className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-warn-soft px-3 py-2 text-sm text-warn">
           <span className="min-w-0 flex-1">{simRun.notice.message}</span>
           {simRun.active && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
         </div>)}
+      {(edited || failure) && (
+        <div className="flex flex-wrap items-center gap-x-3 text-xs">
+          {edited && <span className="text-warn">The code was changed after this run. Run &amp; Evaluate again to update the result.</span>}
+          {failure && <span className="min-w-0 max-w-full truncate text-danger" title={failure}>{failure}</span>}
+        </div>)}
       {!wide && <Tabs<NarrowView> label="Lab view" value={view} onChange={setView} items={[{ id: 'code', label: 'Code' }, { id: 'sim', label: 'Simulation' }, { id: 'results', label: 'Results' }]} />}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <div className={wide ? 'h-full min-h-[30rem]' : 'h-full min-h-[28rem]'}>
-          <SplitPane direction="horizontal" split={wide} hideFirst={!sidebarOpen} label="Resize description and code" storageKey="vista.pythonLab.v2.sidebar" initial={28} min={20} max={45} first={description}
-            second={<SplitPane direction="vertical" split={wide} label="Resize editor and results" storageKey="vista.pythonLab.v2.drawer" initial={66} min={35} max={80}
-              hideFirst={!wide && view === 'results'} hideSecond={!wide && view !== 'results'} autoSecond={wide && !drawerOpen} second={drawer}
-              first={<SplitPane direction="horizontal" split={wide} label="Resize editor and Digital Twin" storageKey="vista.pythonLab.v2.twin" initial={55} min={32} max={72}
-                hideFirst={!wide && view !== 'code'} hideSecond={wide ? !twinOpen : view !== 'sim'} first={editor} second={twin} />} />} />
+      <div className="flex min-h-0 flex-1 gap-1.5">
+        {wide && (
+          <nav aria-label="Workspace panels" className="flex w-10 shrink-0 flex-col items-center gap-1 rounded-md border border-line bg-sunken py-1">
+            {railButton(sidebarOpen ? 'Hide description' : 'Description & Robot API', <BookOpenIcon className="h-4 w-4" />, sidebarOpen, () => setSidebarChoice(!sidebarOpen))}
+            {railButton(drawerOpen ? 'Collapse results panel' : 'Expand results panel', <TerminalIcon className="h-4 w-4" />, drawerOpen, () => setDrawerOpen(!drawerOpen))}
+            {railButton(twinOpen ? 'Hide the Digital Twin' : 'Open the Digital Twin', <BoxIcon className="h-4 w-4" />, twinOpen, () => setTwinOpen(!twinOpen), !trajectory)}
+          </nav>)}
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <div className="h-full min-h-[28rem]">
+            <SplitPane direction="horizontal" split={wide} label="Resize editor and Digital Twin" storageKey="vista.pythonLab.v3.twin" initial={64} min={45} max={76}
+              hideFirst={!wide && view === 'sim'} hideSecond={wide ? !twinOpen : view !== 'sim'} second={twin}
+              first={<SplitPane direction="vertical" split={wide} label="Resize editor and results" storageKey="vista.pythonLab.v3.drawer" initial={68} min={35} max={82}
+                hideFirst={!wide && view === 'results'} hideSecond={!wide && view !== 'results'} autoSecond={wide && !drawerOpen} second={drawer}
+                first={<SplitPane direction="horizontal" split={wide} label="Resize description and code" storageKey="vista.pythonLab.v3.sidebar" initial={28} min={20} max={45}
+                  hideFirst={!sidebarOpen} first={description} second={editor} />} />} />
+          </div>
         </div>
       </div>
       {linkedAssignmentId && (
@@ -332,5 +356,10 @@ export function PythonLab() {
           )}
         </div>
       )}
+      <EditorStatusBar report={cursorReport}>
+        <span data-testid="sim-status"><Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge></span>
+        <span data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? STATE_LABEL[current.state] : 'Not run yet'}</span>
+        {current && current.attempts > 1 && <span>attempt {current.attempts}</span>}
+      </EditorStatusBar>
     </div>);
 }

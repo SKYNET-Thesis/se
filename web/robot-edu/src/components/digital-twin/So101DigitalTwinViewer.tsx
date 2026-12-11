@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { JointState } from './twinTelemetry';
 import { SO101_JOINTS, SO101_NAMES, SO101_URDF, resolveSo101Mesh, toUrdfRadians } from './so101Model';
 
-export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass = 'h-[380px] md:h-[480px]', poseReset = true }:
-  { frame: JointState | null; fresh: boolean; calibrated: boolean; heightClass?: string; poseReset?: boolean }) {
+export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass = 'h-[380px] md:h-[480px]', poseReset = true, light = false }:
+  { frame: JointState | null; fresh: boolean; calibrated: boolean; heightClass?: string; poseReset?: boolean; /** Light backdrop for the Python Lab workspace. */ light?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const drive = useRef<((frame: JointState | null, fresh: boolean) => void) | null>(null);
   const resetCamera = useRef<(() => void) | null>(null);
@@ -23,7 +23,7 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass =
     ]).then(([THREE, { default: URDFLoader }, { STLLoader }, { OrbitControls }]) => {
       if (disposed) return;
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x242a2d);
+      scene.background = new THREE.Color(light ? 0xdfe4ea : 0x242a2d);
       const camera = new THREE.PerspectiveCamera(42, 1, 0.005, 100);
       camera.up.set(0, 0, 1);
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
@@ -37,7 +37,7 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass =
       scene.add(new THREE.HemisphereLight(0xffffff, 0x667078, 2.1));
       const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
       keyLight.position.set(0.4, -0.5, 1); scene.add(keyLight);
-      const grid = new THREE.GridHelper(1.2, 24, 0x788286, 0x465053);
+      const grid = new THREE.GridHelper(1.2, 24, light ? 0x8d98a5 : 0x788286, light ? 0xbcc4ce : 0x465053);
       grid.rotation.x = Math.PI / 2; grid.position.z = -0.006; scene.add(grid);
       const manager = new THREE.LoadingManager();
       const loader = new URDFLoader(manager);
@@ -143,7 +143,7 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass =
 
   useEffect(() => { latestInput.current = { frame, fresh, calibrated }; drive.current?.(frame, fresh && calibrated); }, [frame, fresh, calibrated]);
 
-  return <div className={`relative w-full overflow-hidden rounded-lg bg-[#242a2d] ${heightClass}`}>
+  return <div className={`relative w-full overflow-hidden rounded-lg ${light ? 'bg-[#dfe4ea]' : 'bg-[#242a2d]'} ${heightClass}`}>
     <div ref={host} className="h-full w-full" aria-label="SO-101 so101_new_calib 3D digital twin" />
     {!ready && <p className="absolute left-4 top-4 rounded bg-black/60 px-3 py-2 text-xs text-white">{error ?? 'Loading SO-101 URDF and meshes…'}</p>}
     <div className="absolute bottom-4 right-4 flex gap-2">

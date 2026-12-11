@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import CodeMirror, { EditorView, keymap, type ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { python } from '@codemirror/lang-python';
 import { indentUnit } from '@codemirror/language';
+import { redo, undo } from '@codemirror/commands';
 import { EditorState, Prec } from '@codemirror/state';
 import { EDITOR_COLOURS, pythonHighlighting, robotAutocomplete } from '../../lib/pythonEditorSupport';
 import { formatPython, type FormatResult } from '../../lib/pythonFormat';
@@ -18,6 +19,8 @@ const indentation = [indentUnit.of('    '), EditorState.tabSize.of(4)];
 export interface PythonEditorHandle {
   /** Tidy the program as ONE undoable edit. Never runs it and never submits it. */
   format: () => Promise<FormatResult>;
+  undo: () => void;
+  redo: () => void;
 }
 
 export interface PythonEditorProps {
@@ -25,6 +28,8 @@ export interface PythonEditorProps {
   /** Take the whole height of the parent panel. */ fill?: boolean; testId?: string; label?: string;
   /** Told the outcome of every Format Code, whether it came from the button or from Shift+Alt+F. */
   onFormatted?: (result: FormatResult) => void;
+  /** Where the cursor is (1-based), for a status bar. */
+  onCursor?: (line: number, column: number) => void;
 }
 
 /** Replace only the part that differs, so the cursor stays where the student left it. */
@@ -38,9 +43,11 @@ function applyText(view: EditorView, next: string) {
 
 /** Python editor and viewer with syntax highlighting and `robot.*` autocomplete (CodeMirror 6; the completions only help typing). Loaded lazily so it never weighs on pages that do not use it. */
 export const PythonEditor = forwardRef<PythonEditorHandle, PythonEditorProps>(function PythonEditor(
-  { value, onChange, readOnly = false, height = '22rem', fill = false, testId = 'python-editor', label = 'Python code editor', onFormatted }, ref) {
+  { value, onChange, readOnly = false, height = '22rem', fill = false, testId = 'python-editor', label = 'Python code editor', onFormatted, onCursor }, ref) {
   const mirror = useRef<ReactCodeMirrorRef>(null);
   const notify = useRef(onFormatted); notify.current = onFormatted;
+  const cursor = useRef(onCursor); cursor.current = onCursor;
+  const history = (command: typeof undo) => { const view = mirror.current?.view; if (view) { command(view); view.focus(); } };
 
   const format = useMemo(() => async (): Promise<FormatResult> => {
     const view = mirror.current?.view;
@@ -57,15 +64,20 @@ export const PythonEditor = forwardRef<PythonEditorHandle, PythonEditorProps>(fu
     notify.current?.(result);
     return result;
   }, [readOnly]);
-  useImperativeHandle(ref, () => ({ format }), [format]);
+  useImperativeHandle(ref, () => ({ format, undo: () => history(undo), redo: () => history(redo) }), [format]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const extensions = useMemo(() => [
     python(), ...indentation, surface, pythonHighlighting, EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (!update.selectionSet && !update.docChanged) return;
+      const head = update.state.selection.main.head; const line = update.state.doc.lineAt(head);
+      cursor.current?.(line.number, head - line.from + 1);
+    }),
     ...(readOnly ? [] : [robotAutocomplete, Prec.high(keymap.of([{ key: 'Shift-Alt-f', preventDefault: true, run: () => { void format(); return true; } }]))]),
   ], [readOnly, format]);
 
   return (
-    <div className={`min-w-0 max-w-full overflow-hidden ${fill ? 'h-full' : 'rounded-md border border-line'}`} style={{ backgroundColor: EDITOR_COLOURS.background }} data-testid={testId} data-theme="vista-light" aria-label={label}>
+    <div className={`min-w-0 max-w-full overflow-hidden ${fill ? 'h-full' : 'rounded-md border border-line'}`} style={{ backgroundColor: EDITOR_COLOURS.background }} data-testid={testId} data-theme="bluloco-light" aria-label={label}>
       <CodeMirror ref={mirror} className={fill ? 'h-full' : undefined} value={value} height={height} theme="none" readOnly={readOnly} placeholder="# Write your Python program here, for example: robot.home()"
         extensions={extensions} onChange={onChange} basicSetup={{ lineNumbers: true, foldGutter: false, autocompletion: false, highlightActiveLine: !readOnly, highlightActiveLineGutter: !readOnly }} />
     </div>);

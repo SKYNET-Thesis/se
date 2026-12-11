@@ -22,10 +22,8 @@ test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/
   await signIn(page, fixture, 'student');
   await page.goto('/python-lab');
   await expect(page.getByRole('heading', { name: 'Python Lab' })).toBeVisible();
-  await expect(page.getByText('SIMULATION', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('No robot connected')).toBeVisible();
-  const physical = page.getByRole('button', { name: /Run on real robot/ });
-  await expect(physical).toBeDisabled();
+  await expect(page.getByTestId('status-bar')).toContainText('Simulation only · no robot connected');
+  await expect(page.getByRole('button', { name: /real robot/i })).toHaveCount(0); // the Web never offers a physical run
   await expect(page.locator('.cm-content')).toContainText('robot.home()'); // starter code with syntax-highlighted editor
   await expect(page.locator('.cm-line span').first()).toBeVisible();      // highlighting spans exist
 

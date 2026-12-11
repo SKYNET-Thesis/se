@@ -63,7 +63,7 @@ test('Instructor approval -> Operator run on the fake follower -> result reaches
   await signIn(page, f, 'instructor');
   await page.goto(`/teacher/classes/${classroom}/submissions/${submission}`);
   await expect(page.locator('.cm-editor').first()).toContainText('robot.', { timeout: 30_000 });
-  expect(await page.locator('.cm-editor').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  expect(await page.locator('.cm-editor').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(249, 249, 249)');
   await page.locator('.cm-editor').first().scrollIntoViewIfNeeded();
   await shot(page, 'chain-instructor-submission');
 

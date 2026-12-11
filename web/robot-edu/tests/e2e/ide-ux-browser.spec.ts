@@ -38,20 +38,27 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await expect(page.getByTestId('twin-panel')).toBeHidden();
   await expect(page.locator('canvas')).toHaveCount(0);
   await expect(page.getByTestId('results-drawer')).toHaveAttribute('data-open', 'false');
-  expect((await editor.boundingBox())!.width).toBeGreaterThan(650);
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(600);
   await noSideScroll(page);
+  await expect(page.getByTestId('status-bar')).toContainText('Ln 1, Col 1');
+  await expect(page.getByRole('button', { name: 'Open the Digital Twin' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /real robot/i })).toHaveCount(0);
+  // The sidebar collapses and comes back without touching the code.
+  const typed = await editorText(page); const narrowEditor = (await editor.boundingBox())!.width;
+  await page.getByRole('button', { name: 'Hide description' }).click();
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(narrowEditor + 150);
+  await page.getByRole('button', { name: 'Description & Robot API' }).click();
+  expect(await editorText(page)).toBe(typed);
   await shot(page, '01-python-before-run');
 
-  // White editor, token colours as rendered.
-  await setCode(page, '# Wave twice\ndef wave(times=2):\n    for i in range(times):\n        robot.move_joint("shoulder_pan", 20, 1)\n        robot.wait(0.5)\n    return True\n\n\nwave()\n');
-  expect(await editor.locator('.cm-editor').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  // Bluloco Light, token colours as rendered.
+  await setCode(page, '# Wave twice\ndef wave(times=2):\n    for i in range(times):\n        robot.move_joint("shoulder_pan", 20, 1)\n        robot.wait(0.5)\n    return LIMIT\n\n\nwave()\n');
+  expect(await editor.locator('.cm-editor').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(249, 249, 249)');
   const colour = (text: string) => editor.locator('.cm-line span', { hasText: text }).last().evaluate((e) => getComputedStyle(e).color);
-  expect(await colour('def')).toBe('rgb(11, 99, 165)');
-  expect(await colour('"shoulder_pan"')).toBe('rgb(201, 37, 30)');
-  expect(await colour('20')).toBe('rgb(194, 65, 12)');
-  expect(await colour('# Wave twice')).toBe('rgb(115, 115, 115)');
-  expect(await colour('range')).toBe('rgb(29, 99, 216)');
-  expect(await colour('times')).toBe('rgb(0, 117, 138)');
+  for (const [text, rgb] of [['def', 'rgb(0, 152, 221)'], ['for', 'rgb(0, 152, 221)'], ['return', 'rgb(0, 152, 221)'], ['"shoulder_pan"', 'rgb(197, 163, 50)'], ['20', 'rgb(206, 51, 192)'],
+    ['# Wave twice', 'rgb(160, 161, 167)'], ['range', 'rgb(35, 151, 74)'], ['move_joint', 'rgb(35, 151, 74)'], ['times', 'rgb(56, 58, 66)'], ['LIMIT', 'rgb(130, 63, 241)']] as const) {
+    expect(await colour(text), text).toBe(rgb);
+  }
   // No dark surface is left anywhere in the editor.
   expect(await editor.evaluate((root) => [root, ...root.querySelectorAll('*')].filter((e) => {
     const m = getComputedStyle(e).backgroundColor.match(/[\d.]+/g)?.map(Number);
