@@ -1,8 +1,8 @@
 name: E2E Smoke (isolated stack)
 # Real Chrome -> Vite web -> Education API -> disposable PostgreSQL 17 + S3 on the runner. No Production, no AWS, no hosted Supabase, no secrets,
-# no MuJoCo Edge, no packaged Desktop and no robot. Sign-in is the repository's local JWKS stub with synthetic identities.
+# no packaged Desktop and no robot (job e2e-robot-sim runs a MuJoCo Edge and the fake follower). Sign-in is the repository's local JWKS stub with synthetic identities.
 # Runs on pull requests that touch the web, the API or the schema. It is NOT in scripts/ci_required_checks.py, so it does not gate Auto Deploy.
-# Not covered here (local acceptance only): real GoTrue specs, MuJoCo Edge specs, the packaged-Desktop chain.
+# Not covered here (local acceptance only): real GoTrue specs, the packaged-Desktop chain, anything physical.
 on:
   pull_request:
     paths:
@@ -12,6 +12,7 @@ on:
       - "scripts/local_integration_stack.sh"
       - "scripts/defense_demo_*"
       - "scripts/bootstrap_dev_database.py"
+      - "edge/ubuntu-agent/**"
       - ".github/workflows/e2e-smoke.yml"
   workflow_dispatch:
   schedule:
@@ -115,6 +116,70 @@ jobs:
           path: |
             web/robot-edu/test-results
             /tmp/vista-defense-api.log
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: scripts/defense_demo_local.sh down
+
+  e2e-robot-sim:
+    # Blockly / Python -> real MuJoCo Edge (bubblewrap sandbox) -> Submit -> Instructor approval -> the Edge command the Desktop starts, on the FAKE follower
+    # -> Student result. No robot, no serial port, no commissioning file. The packaged Desktop window is not run here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VISTA_E2E_API_BASE_URL: http://127.0.0.1:3101/api/v1
+      VISTA_E2E_JWKS_PORT: "54323"
+      VISTA_E2E_WEB_PORT: "4273"
+      VISTA_E2E_ADMIN_DATABASE_URL: postgresql://vista_test:defensepw@127.0.0.1:55641/vista_test_defense?sslmode=disable
+      VISTA_E2E_FIXTURE_FILE: /tmp/vista-defense-fixture.json
+      VISTA_E2E_REUSE_LOCAL_AUTH: "1"
+      VISTA_E2E_EDGE_IDENTITY: /tmp/vista-edge/identity.json
+      PGPASSWORD: defensepw
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Sandbox and Edge dependencies
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          # Hosted Ubuntu 24.04 restricts unprivileged user namespaces, which the student-code sandbox needs. Runner-local, discarded with the VM.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          python -m pip install -r edge/ubuntu-agent/requirements.txt numpy
+          echo "VISTA_E2E_EDGE_PYTHON=$(which python)" >> "$GITHUB_ENV"
+      - name: API and web dependencies, browser
+        run: |
+          (cd services/education-api && npm ci)
+          (cd web/robot-edu && npm ci && npx playwright install --with-deps chrome)
+      - name: Local sign-in stub, defense dataset, simulation station
+        run: |
+          node web/robot-edu/tests/e2e/local-jwks-server.mjs > /tmp/vista-jwks.log 2>&1 &
+          scripts/defense_demo_local.sh up
+          python3 scripts/defense_demo_fixture.py /tmp/vista-defense-dataset.json "$VISTA_E2E_FIXTURE_FILE"
+          python scripts/defense_demo_device.py /tmp/vista-defense-dataset.json "$VISTA_E2E_EDGE_IDENTITY"
+          (cd edge/ubuntu-agent && nohup python -m vista_edge.agent run --identity "$VISTA_E2E_EDGE_IDENTITY" --engine mujoco --poll 1 > /tmp/vista-edge-agent.log 2>&1 &)
+      # web-closure first: it submits the programs the chain spec approves and runs.
+      - name: Student work, MuJoCo and Instructor approval
+        working-directory: web/robot-edu
+        run: npx playwright test web-closure.spec.ts
+      - name: Fake follower run and Student result
+        working-directory: web/robot-edu
+        run: npx playwright test fake-follower-chain.spec.ts
+      - name: Python IDE and Blockly
+        working-directory: web/robot-edu
+        run: npx playwright test ide-ux-browser.spec.ts
+      - name: Collect report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-robot-sim-report
+          path: |
+            web/robot-edu/test-results
+            /tmp/vista-defense-api.log
+            /tmp/vista-edge-agent.log
           retention-days: 7
       - name: Tear down
         if: always()

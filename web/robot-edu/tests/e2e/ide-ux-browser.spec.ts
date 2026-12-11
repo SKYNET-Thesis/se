@@ -314,3 +314,46 @@ test('Blockly: a flyout that really scrolls shows one scrollbar, which scrolls i
   }
   await shot(page, '09b-blockly-scrollbar-gone-after-10-cycles');
 });
+
+test('Blockly: Copy Python and Continue in Python keep the blocks and never overwrite saved Python unasked', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const f = await loadFixture();
+  const token = await signIn(page, f, 'student');
+  const list = (await call(page, token, 'GET', '/me/python-assignments')).body as Array<{ classroomAssignmentId: string; title: string }>;
+  const python2 = list.find((a) => a.title.startsWith('Python 2'))!.classroomAssignmentId;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.evaluate((id) => {
+    localStorage.setItem(`vista.pythonLab.draft.v1.${id}`, '# my own work\n');
+    localStorage.setItem('vista.blocklyLab.workspace.v1', JSON.stringify({ blocks: { languageVersion: 0, blocks: [{ type: 'so101_start', x: 40, y: 40, next: { block: { type: 'so101_home', next: { block: { type: 'so101_gripper_open', disabledReasons: ['MANUALLY_DISABLED'], next: { block: { type: 'so101_wait', fields: { SECONDS: 1 } } } } } } } }] } }));
+  }, python2);
+  await page.goto('/blockly-lab');
+  const generated = page.getByTestId('generated-python-editor');
+  await expect(generated).toContainText('robot.wait(1)', { timeout: 30_000 });
+  await expect(generated).not.toContainText('open_gripper');
+  await page.getByRole('button', { name: 'Copy Python' }).click();
+  await expect(page.getByTestId('copy-note')).toHaveText('Copied.');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('robot.home()\nrobot.wait(1)');
+
+  await page.getByRole('button', { name: 'Continue in Python' }).click();
+  await page.getByTestId('continue-target').selectOption(python2);
+  await page.getByRole('button', { name: 'Open in Python Lab' }).click();
+  await expect(page.getByTestId('continue-conflict')).toBeVisible();
+  await shot(page, '10-continue-in-python-conflict');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate((id) => localStorage.getItem(`vista.pythonLab.draft.v1.${id}`), python2)).toBe('# my own work\n');
+
+  await page.getByRole('button', { name: 'Continue in Python' }).click();
+  await page.getByTestId('continue-target').selectOption('');
+  await page.evaluate(() => localStorage.removeItem('vista.pythonLab.draft.v1'));
+  await page.getByRole('button', { name: 'Open in Python Lab' }).click();
+  await expect(page).toHaveURL(/\/python-lab$/);
+  await expect(page.getByTestId('from-blocks-note')).toBeVisible();
+  await expect(page.locator('[data-testid="python-editor"] .cm-content')).toContainText('robot.wait(1)', { timeout: 30_000 });
+  await shot(page, '10b-continue-in-python-lab');
+  await run(page); await completed(page);
+  await page.goto('/blockly-lab');
+  await expect(page.getByTestId('generated-python-editor')).toContainText('robot.wait(1)', { timeout: 30_000 });
+});
