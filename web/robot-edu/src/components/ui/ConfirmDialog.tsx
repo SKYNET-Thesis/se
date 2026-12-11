@@ -15,11 +15,12 @@ interface ConfirmDialogProps {
   error?: string | null;
   /** Optional extra body content (for example what is kept and what is lost). */
   children?: React.ReactNode;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', loading = false, error, children, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', loading = false, error, children, confirmDisabled, onConfirm, onCancel }: ConfirmDialogProps) {
   // A request in flight must finish before the dialog goes away (Escape, backdrop and the close button are ignored).
   // Initial focus: Cancel for destructive actions (Enter must not destroy by accident), the confirm button otherwise.
   const cancel = () => { if (!loading) onCancel(); };
@@ -41,7 +42,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
           <Button variant="secondary" onClick={cancel} disabled={loading} data-autofocus={tone === 'danger' ? true : undefined}>
             {cancelLabel}
           </Button>
-          <Button variant={tone} onClick={() => { if (!loading) onConfirm(); }} loading={loading} aria-busy={loading || undefined} data-autofocus={tone === 'danger' ? undefined : true}>
+          <Button variant={tone} onClick={() => { if (!loading && !confirmDisabled) onConfirm(); }} disabled={confirmDisabled} loading={loading} aria-busy={loading || undefined} data-autofocus={tone === 'danger' ? undefined : true}>
             {confirmLabel}
           </Button>
         </>

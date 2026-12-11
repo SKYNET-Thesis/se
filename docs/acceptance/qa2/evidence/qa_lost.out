@@ -1,0 +1,4 @@
+EVIDENCE {"step": "claimed+1 heartbeat", "db": "RUNNING"}
+EVIDENCE {"step": "after 200 s of silence", "db": "FAILED|DEVICE_LOST"}
+EVIDENCE {"step": "late COMPLETED", "resp": "{'id': 'f3da3209-0411-49ea-abb3-35ec86f56b22', 'submissionId': 'f6d8d0c5-f7dd-44"}
+EVIDENCE {"step": "final", "db": "FAILED|DEVICE_LOST"}

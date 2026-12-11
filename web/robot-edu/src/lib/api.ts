@@ -357,6 +357,12 @@ export interface ApiMyLearning {
   score?: number | null;
   /** Denominator of `score` (100 for an automatic percentage, otherwise the persisted rubric maximum). Absent on older APIs. */
   score_max?: number | null;
+  /** D1 v2 quiz results from evaluated attempts only; all null for non-quiz work. Absent on older APIs. */
+  best_score?: number | null;
+  latest_score?: number | null;
+  passed?: boolean | null;
+  /** The newest submission has no released grade yet. */
+  awaiting_grade?: boolean;
   teacher_feedback?: string | null;
   status?: 'assigned' | 'in_progress' | 'submitted' | 'evaluated';
   learning_status: 'assigned' | 'started' | 'completed' | 'in_progress' | 'submitted' | 'evaluated';
@@ -369,7 +375,7 @@ export interface ApiSchoolPerson { membershipStatus?:'active'|'suspended'; id:st
 export interface ApiMemberCandidate { userId:string; displayName:string; organizationRole:'student'|'instructor'; schoolCode:string|null; accountState:'active'|'invited'|'account_setup_pending'; alreadyMember:boolean; }
 export interface ApiPage<T> { items:T[]; page:number; pageSize:number; total:number; }
 export type ApiImportErrorCode='VALIDATION_ERROR'|'DUPLICATE_USER'|'ACCOUNT_INVITE_FAILED'|'ACCOUNT_INVITE_INVALID_EMAIL'|'ACCOUNT_INVITE_RATE_LIMITED'|'ACCOUNT_PROVISIONING_FAILED'|'DATABASE_WRITE_FAILED'|'NOT_AUTHORIZED'|'UNKNOWN_IMPORT_ERROR';
-export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';invitationSent?:boolean;code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean}>; }
+export interface ApiSchoolImportResult { processed:number; created:number; unchanged:number; failed:number; schoolCode?:string; results:Array<{row:number;status:'created'|'unchanged'|'failed';invitationSent?:boolean;code?:ApiImportErrorCode;message?:string;name?:string;schoolCode?:string;studentCode?:string;setupCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;credentialProvisioningPending?:boolean;email?:string;employeeCode?:string;emailStatus?:'sent'|'skipped'|'failed'|'not_configured'}>; }
 export interface ApiClassroomStudentPreviewRow { row:number;firstName:string;lastName:string;studentCode:string;gradeLevel:string;email:string|null;status:'new_student'|'existing_student'|'already_in_class'|'needs_review';errors:string[];warnings:string[]; }
 export interface ApiClassroomStudentPreview { processed:number;newStudents:number;existingStudents:number;alreadyInClass:number;needsReview:number;rows:ApiClassroomStudentPreviewRow[]; }
 export interface ApiClassroomStudentImportResult { processed:number;createdAndAdded:number;existingAdded:number;unchanged:number;failed:number;results:Array<{row:number;status:'created_and_added'|'existing_added'|'unchanged'|'failed';code?:ApiImportErrorCode;message?:string;name:string;studentCode?:string;temporaryPassword?:string;temporaryPasswordExpiresAt?:string;setupCode?:string}>;schoolCode?:string; }
@@ -401,7 +407,8 @@ export interface ApiOffering {
 export interface ApiChallengeCondition { type: string; description: string | null; ruleKey: string; }
 export interface ApiDeliveryChallenge { id:string; title:string; description?:string|null; conditions?:ApiChallengeCondition[]; }
 export interface ApiDeliveryRubricCriterion { title: string; description: string | null; maxPoints: number | string; }
-export interface ApiDeliveryOption { course_id:string; course_title:string; lesson_id:string; lesson_title:string; title:string; instructions:string; challenge_id:string|null; challenges:ApiDeliveryChallenge[]; rubric?:ApiDeliveryRubricCriterion[]; language?:string|null; source_template_id?:string|null; practical_template?:{id:string;title:string;rubric:ApiDeliveryRubricCriterion[]}|null; }
+export interface ApiDeliveryOption { course_id:string; course_title:string; lesson_id:string; lesson_title:string; title:string; instructions:string; challenge_id:string|null; challenges:ApiDeliveryChallenge[]; rubric?:ApiDeliveryRubricCriterion[]; language?:string|null; source_template_id?:string|null; practical_template?:{id:string;title:string;rubric:ApiDeliveryRubricCriterion[]}|null; /** Every Python and Blockly practical template of the module (PR-W4B). Absent on an older API. */ practical_templates?:ApiPracticalTemplate[]; }
+export interface ApiPracticalTemplate { id:string; title:string; language:'python'|'blockly'; instructions:string; objectives:string[]|null; hints:string[]; hintsEnabled:boolean; starterCode:string|null; starterWorkspace:Record<string,unknown>|null; simulationCriteria:Record<string,unknown>|null; rubric:ApiDeliveryRubricCriterion[]; }
 export interface ApiEnrollment { id: string; course_id: string; classroom_id: string | null; status: string; enrolled_at?: string; completed_at?: string | null; }
 export interface ApiClassroomAssignment {
   difficulty?: string | null; assignment_type?: string | null; pass_score?: number | null; grading_method?: string | null; learning_objectives?: string[];
@@ -419,7 +426,8 @@ export interface ApiSubmissionFile { id: string; attempt_id: string; original_fi
 export interface ApiPresignedPost { url: string; fields: Record<string, string>; }
 export interface ApiGradingScore { criterionId: string; title: string; maxPoints: number | string; awardedPoints: number | string; comment: string | null; level?: number | null; descriptors?: string[] | null; }
 /** Until an instructor releases an attempt the server returns ONLY { attemptId, released: false }. */
-export interface ApiGradebookRow { attemptId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null; status: string; resultKind: 'quiz' | 'rubric' | 'other'; released: boolean; percentage: number | null; passed: boolean | null; graded: boolean | 'none' | 'partial' | 'complete' | 'no_rubric'; rubric: ApiRubricSummary | null; submittedAt: string | null }
+export interface ApiGradebookRow { attemptId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null; status: string; resultKind: 'quiz' | 'rubric' | 'other'; released: boolean; percentage: number | null; passed: boolean | null; graded: boolean | 'none' | 'partial' | 'complete' | 'no_rubric'; rubric: ApiRubricSummary | null; bestScore: number | null; latestScore: number | null; official: ApiOfficialGrade | null; submittedAt: string | null }
+export interface ApiOfficialGrade { attemptId: string; attemptNumber: number; releasedAt: string; percentage: number; awarded: number; max: number }
 export interface ApiRubricSummary { awarded: number; max: number; percentage: number; scoreOutOf10: number; rating: 'Excellent' | 'Good' | 'Satisfactory' | 'Needs Improvement' | 'Needs Review'; gradedCriteria: number; totalCriteria: number; complete: boolean }
 export type ApiAttemptGrading = { attemptId: string; released: false } | { attemptId: string; released: true; releasedAt: string; score: number | null; assessment: { overallFeedback: string | null; reviewedAt: string | null; scores: ApiGradingScore[] } | null; summary?: ApiRubricSummary | null; feedback: Array<{ id: string; feedbackType: string; content: string; createdAt: string }> };
 export interface ApiDraftAnswer { questionId: string; optionId?: string; optionIds?: string[]; }
@@ -509,9 +517,12 @@ export interface ApiStudentQuiz {
   classroom_assignment_id: string | null;
   attempt_id: string | null;
   attempt_status: string | null;
+  /** Latest evaluated score; `best_score` is the highest. `passed` is true once any attempt passed. */
   score: number | null;
+  best_score?: number | null;
   passed: boolean | null;
   pass_percent: number | null;
+  retake_in_progress?: boolean;
   status: 'not_started' | 'in_progress' | 'passed' | 'failed';
 }
 
@@ -656,7 +667,7 @@ export const educationAdminApi = {
   classroomMembers: (organizationId:string, classroomId:string, token:string) => apiGet<ApiRecord[]>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/members`, token),
   memberCandidates: (organizationId:string,classroomId:string,token:string,filters:{page:number;pageSize:number;search?:string}) => { const query=new URLSearchParams({page:String(filters.page),pageSize:String(filters.pageSize)});if(filters.search)query.set('search',filters.search);return apiGet<ApiPage<ApiMemberCandidate>>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/member-candidates?${query}`,token); },
   createClassroom: (organizationId:string, token:string, body:ApiRecord) => apiRequest<ApiSchoolClassroom>(`/education-admin/organizations/${organizationId}/classrooms`,token,'POST',body),
-  updateClassroom: (organizationId:string,classroomId:string,token:string,body:{name?:string;code?:string;description?:string;capacity?:number;selfEnrollmentOpen?:boolean}) => apiRequest<ApiSchoolClassroom>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}`,token,'PATCH',body),
+  updateClassroom: (organizationId:string,classroomId:string,token:string,body:{name?:string;code?:string;description?:string;capacity?:number|null;selfEnrollmentOpen?:boolean}) => apiRequest<ApiSchoolClassroom>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}`,token,'PATCH',body),
   updateCourse: (organizationId:string,courseId:string,token:string,body:{title?:string;description?:string}) => apiRequest<ApiCourse>(`/education-admin/organizations/${organizationId}/courses/${courseId}`,token,'PATCH',body),
   archiveClassroom: (organizationId:string,classroomId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/archive`,token,'POST'),
   reactivateClassroom: (organizationId:string,classroomId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/classrooms/${classroomId}/reactivate`,token,'POST'),
@@ -723,14 +734,64 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
+export interface ApiCatalogModel { key:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; description:string }
+export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean}; createdAt:string }
+/** School Administrator registry of catalogue VLA models. Registry only: nothing here runs a model or moves a robot. */
+export const schoolAiModelApi = {
+  capability: (token:string) => apiGet<{available:boolean}>('/education-admin/ai-models/capability',token),
+  catalog: (token:string) => apiGet<ApiCatalogModel[]>('/education-admin/ai-model-catalog',token),
+  list: (organizationId:string,token:string) => apiGet<ApiSchoolAiModel[]>(`/education-admin/organizations/${organizationId}/ai-models`,token),
+  register: (organizationId:string,token:string,body:{catalogKey:string;version:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models`,token,'POST',body),
+  validate: (organizationId:string,id:string,token:string,artifactSha256:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/validate`,token,'POST',{artifactSha256}),
+  propose: (organizationId:string,id:string,token:string,prompt:string) => apiRequest<{state:'UNAVAILABLE';code:string;actionDecoding:'BLOCKED';message:string;proposal:null}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/proposals`,token,'POST',{prompt}),
+  activate: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/activate`,token,'POST',{}),
+  disable: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/disable`,token,'POST',{}),
+};
+export interface ApiCourseImportWarning { code:string; path:string; message:string }
+export interface ApiCourseImportSummary { title:string; description:string|null; modules:number; sections:number; activities:number; assignments:number; quizzes:number; questions:number; questionVersions:number; blocklyPracticals:number; pythonPracticals:number; rubricCriteria:number; resources:number; unresolvedReferences:number; warnings:number; skippedAssignments?:number; level?:string|null; tags?:string[] }
+export interface ApiCourseImportPreview { valid:boolean; problems:string[]; warnings:ApiCourseImportWarning[]; summary:ApiCourseImportSummary|null; duplicates:Array<{courseId:string;title:string;status:string;sameContent:boolean}>; contentSha256:string|null }
+export interface ApiCourseImportResult { courseId:string; title:string; status:'draft'; summary:ApiCourseImportSummary; warnings:ApiCourseImportWarning[] }
+/** One problem of an uploaded Course Template, located as "Sheet!Cell" (or "Workbook"/"Package" when no cell applies). */
+export interface ApiCourseTemplateIssue { at:string; sheet:string; cell:string|null; message:string }
+export interface ApiCourseTemplateConversion { ok:boolean; issues:ApiCourseTemplateIssue[]; warnings:ApiCourseTemplateIssue[]; truncated:boolean; package:Record<string,unknown>|null; analysisWarnings:ApiCourseImportWarning[] }
 export const catalogApi = {
-  createGlobalCourse: (token:string, body:{title:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
+  createGlobalCourse: (token:string, body:{title:string;description?:string;organizationId?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>('/admin/courses',token,'POST',body),
   updateGlobalCourse: (courseId:string,token:string,body:{title?:string;description?:string;level?:string;tags?:string[];prerequisiteCourseIds?:string[]}) => apiRequest<ApiCourse>(`/admin/courses/${courseId}`,token,'PATCH',body),
   publishGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/publish`,token,'POST'),
   createCourseVersion: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/versions`,token,'POST'),
+  /** Read-only. Returns the "vista-course-package" file exactly as the server built it, with the file name the server chose (Content-Disposition). */
+  exportCourse: async (courseId:string,token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/${encodeURIComponent(courseId)}/export`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course.json", blob: await response.blob() };
+  },
+  /** The Course Template workbook (static file, never contains course data). */
+  downloadCourseTemplate: async (token:string): Promise<{fileName:string;blob:Blob}> => {
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/template`, { cache: "no-store", headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Cache-Control": "no-store" } });
+    if (!response.ok) throw await errorFromResponse(response);
+    const named = /filename="([^"\\/\r\n]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { fileName: named ?? "vista-course-template-v1.xlsx", blob: await response.blob() };
+  },
+  /** Reads a filled Course Template into a package, locating every problem as Sheet!Cell. Writes nothing; the package still goes through previewCourseImport and importCourse. */
+  convertCourseTemplate: async (token:string, file:File, organizationId?:string): Promise<ApiCourseTemplateConversion> => {
+    const form = new FormData();
+    form.append('file', file);
+    if (organizationId) form.append('organizationId', organizationId);
+    const response = await apiFetch(`${baseUrl}/admin/courses/import/xlsx`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: form });
+    if (!response.ok) throw await errorFromResponse(response);
+    return response.json() as Promise<ApiCourseTemplateConversion>;
+  },
+  /** Read-only verdict on a "vista-course-package": validation, counts, warnings and duplicate hints. Nothing is written. */
+  previewCourseImport: (token:string, body:{package:unknown;organizationId?:string}) => apiRequest<ApiCourseImportPreview>('/admin/courses/import/preview',token,'POST',body),
+  /** Creates a NEW DRAFT course from the package in one transaction; the server re-validates everything. */
+  importCourse: (token:string, body:{package:unknown;expectedSha256:string;organizationId?:string;title?:string;allowDuplicate?:boolean}) => apiRequest<ApiCourseImportResult>('/admin/courses/import',token,'POST',body),
   /** Idempotent, all-or-nothing retry that enrolls the members of every active classroom of a published course. */
   syncCourseEnrollments: (courseId:string,token:string) => apiRequest<ApiEnrollmentSync>(`/admin/courses/${courseId}/enrollments/sync`,token,'POST'),
-  archiveGlobalCourse: (courseId:string,token:string) => apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`,token,'POST'),
+  archiveGlobalCourse: (courseId: string, token: string, prerequisites?: 'remove' | 'replace') =>
+    apiRequest<ApiCourse>(`/admin/courses/${courseId}/archive`, token, 'POST', prerequisites === undefined ? undefined : { prerequisites }),
+  courseArchiveOptions: (courseId: string, token: string) => apiGet<{ hasReferences: boolean }>(`/admin/courses/${courseId}/archive-options`, token),
+  preparePrerequisiteAssessment: (courseId: string, token: string) => apiRequest<{ id: string }>(`/admin/courses/${courseId}/prerequisite-assessment`, token, 'POST'),
   unpublishCourse: (courseId:string,token:string) => apiRequest<{id:string;status:string}>(`/admin/courses/${courseId}/unpublish`,token,'POST'),
   createLesson: (courseId:string,token:string,body:{title:string;content?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/courses/${courseId}/lessons`,token,'POST',body),
   updateLesson: (lessonId:string,token:string,body:{title?:string;content?:Record<string,unknown>;expectedContent?:Record<string,unknown>}) => apiRequest<ApiRecord>(`/admin/lessons/${lessonId}`,token,'PATCH',body),
@@ -744,6 +805,12 @@ export const catalogApi = {
   courseCatalog: (token: string, filters: { level?: string; tag?: string; q?: string } = {}) => apiGet<{ items: ApiCatalogCourse[] }>(`/me/course-catalog?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as string[][]).toString()}`, token),
   enrollInCourse: (classroomId: string, token: string) => apiRequest<{ status: 'enrolled'; courseId: string; title: string }>(`/me/course-catalog/${classroomId}/enroll`, token, 'POST', {}),
   courseTags: (token: string) => apiGet<{ used: Array<{ tag: string; courses: number }>; suggested: string[]; levels: Array<{ code: string; label: string }> }>('/course-tags', token),
+  coursePrerequisiteOptions: (token: string, courseId?: string, organizationId?: string) => {
+    const query = new URLSearchParams();
+    if (courseId) query.set('courseId', courseId);
+    if (organizationId) query.set('organizationId', organizationId);
+    return apiGet<Array<{ id: string; title: string; version_number: number }>>(`/admin/course-prerequisite-options${query.size ? `?${query}` : ''}`, token);
+  },
   learningPath: (token: string) => apiGet<ApiLearningPath>('/me/learning-path', token),
   course: (courseId: string, token: string) => apiGet<ApiCourse>(`/courses/${courseId}`, token),
   lessons: (courseId: string, token: string) => apiGet<ApiRecord[]>(`/courses/${courseId}/lessons`, token),
@@ -885,9 +952,10 @@ export const organizationApi = {
   detail: (id: string, token: string) => apiGet<ApiRecord>(`/organizations/${id}`, token),
   classrooms: (id: string, token: string) => apiGet<ApiClassroom[]>(`/organizations/${id}/classrooms`, token),
 };
-export interface ApiLearnerLessons { learnerUserId: string; fullName: string | null; lessons: Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: string | null; bestQuizScore: number | null; attempts: number }> }
+export interface ApiLearnerLessons { learnerUserId: string; fullName: string | null; lessons: Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: string | null; /** Deprecated, unchanged meaning: highest evaluated score of the lesson in this class. */ bestQuizScore?: number | null; attempts: number; assignments: ApiLessonResult[] }> }
+export interface ApiLessonResult { assignmentId: string; title: string; type: 'quiz' | 'rubric'; quiz: { bestScore: number | null; latestScore: number | null; passed: boolean | null; evaluatedAttempts: number } | null; rubric: { official: ApiOfficialGrade | null; latestSubmission: 'none' | 'awaiting_grade' | 'graded' } | null }
 export interface ApiQuizResult { attemptId: string; learnerUserId: string; fullName: string | null; quizTitle: string; attemptNumber: number; score: number | null; passed: boolean | null; passPercent: number | null; earnedPoints: number | null; possiblePoints: number | null; submittedAt: string | null }
-export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; attemptsSubmitted: number; bestScore: number | null; lastActivityAt: string | null }
+export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; attemptsSubmitted: number; /** Deprecated, unchanged meaning: highest evaluated score of this class. */ bestScore?: number | null; quizzesPassed: number; quizzesApplicable: number; rubricsGraded: number; rubricsApplicable: number; latestOfficialGrade: (ApiOfficialGrade & { assignmentId: string; title: string }) | null; lastActivityAt: string | null }
 export interface ApiRubricConfig { assignmentId: string; criteria: Array<{ id: string; title: string; description: string | null; maxPoints: number; ordinal: number; descriptors?: string[] | null }>; editable: boolean; lockedReason: string | null; totalPoints: number }
 export const assignmentApi = {
   unpublish: (classroomId:string,assignmentId:string,token:string) => apiRequest<{id:string;status:string}>(`/classrooms/${classroomId}/assignments/${assignmentId}/unpublish`,token,'POST'),

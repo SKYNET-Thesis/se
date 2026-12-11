@@ -4,6 +4,7 @@ import { LearningScopeService } from '../learning/learning-scope.service';
 import { DeviceProvisioningService } from '../devices/device-provisioning.service';
 import { RobotResourceService } from '../education-admin/robot-resource.service';
 import { RobotExecutionService } from './robot-execution.service';
+import { createSubmissionWithSimulation } from './robot-execution-seed';
 
 /**
  * Real PostgreSQL, fake follower: one physical SO-101 is moved to a new school's robot resource by suspending the old Edge device
@@ -47,10 +48,10 @@ describeDb('real PostgreSQL SO-101 release, re-registration and restore', () => 
     const assignment = await db.learning_assignments.create({ data: { lesson_id: x.lesson.id, title: 'Py', constraints: { language: 'python' } } });
     const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
     const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
-    const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: [{ op: 'home' }] } } });
-    const [row] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id,public_key,key_fingerprint,enrolled_at) VALUES(${x.org.id}::uuid,${`station-${randomUUID().slice(0, 6)}`},'edge_runtime','active',${teacher.id}::uuid,${randomUUID()},${randomUUID()},now()) RETURNING id`;
+    const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: [{ op: 'home' }] } });
+    const [row] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,robot_id,created_by_user_id,public_key,key_fingerprint,enrolled_at) VALUES(${x.org.id}::uuid,${`station-${randomUUID().slice(0, 6)}`},'edge_runtime','active',${robot.id}::uuid,${teacher.id}::uuid,${randomUUID()},${randomUUID()},now()) RETURNING id`;
     const admin = { authUserId: 'a', vistaUserId: teacher.id, email: 'a@test', status: 'active', systemRoleCodes: [], systemPermissions: ['org.manage'], memberships: [] } as never;
-    const device = { id: row!.id, organizationId: x.org.id, name: 'edge', deviceKind: 'edge_runtime', robotId: null };
+    const device = { id: row!.id, organizationId: x.org.id, name: 'edge', deviceKind: 'edge_runtime', robotId: robot.id };   // SEC-1: the station device is bound to this school's robot resource
     const startSession = () => db.$executeRaw`INSERT INTO public.classroom_lab_sessions(organization_id,classroom_id,robot_id,instructor_user_id,state,expires_at) VALUES(${x.org.id}::uuid,${x.room.id}::uuid,${robot.id}::uuid,${teacher.id}::uuid,'active',now()+interval '1 hour')`;
     const endSessions = () => db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE classroom_id=${x.room.id}::uuid`;
     return {

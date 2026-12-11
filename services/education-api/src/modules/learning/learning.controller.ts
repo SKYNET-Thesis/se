@@ -9,17 +9,24 @@ import { CreateQuizDeliveryDto } from './dto/create-quiz-delivery.dto';
 import { UpdateAssignmentDto } from "./dto/update-assignment.dto";
 import { Body, Patch, Post } from "@nestjs/common";
 import { LearningService } from "./learning.service";
-import { CourseListQueryDto, CreateCourseDto, CreateLessonDto, LessonPrerequisitesDto, ReorderLessonsDto, UpdateCourseDto, UpdateLessonDto } from './dto/course-catalog.dto';
+import { ArchiveCourseDto, CourseListQueryDto, CreateCourseDto, CreateLessonDto, LessonPrerequisitesDto, ReorderLessonsDto, UpdateCourseDto, UpdateLessonDto } from './dto/course-catalog.dto';
 @ApiTags("Learning") @ApiBearerAuth() @UseGuards(SupabaseAuthGuard)
 @Controller()
 export class LearningController {
  constructor(private readonly learning: LearningService) {}
  @Post('admin/courses') createGlobalCourse(@CurrentUser() u:AuthenticatedUser,@Body() dto:CreateCourseDto){return this.learning.createGlobalCourse(u,dto)}
+ @Get('admin/course-prerequisite-options') coursePrerequisiteOptions(
+   @CurrentUser() u: AuthenticatedUser,
+   @Query('courseId', new ParseUUIDPipe({ optional: true })) courseId?: string,
+   @Query('organizationId', new ParseUUIDPipe({ optional: true })) organizationId?: string,
+ ){return this.learning.coursePrerequisiteOptions(u,courseId,organizationId)}
  @Patch('admin/courses/:courseId') updateGlobalCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string,@Body() dto:UpdateCourseDto){return this.learning.updateGlobalCourse(u,id,dto)}
  @Post('admin/courses/:courseId/publish') publishCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.publishCourse(u,id)}
  @Post('admin/courses/:courseId/versions') createCourseVersion(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.createCourseVersion(u,id)}
  @Post('admin/courses/:courseId/enrollments/sync') syncCourseEnrollments(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.syncCourseEnrollments(u,id)}
- @Post('admin/courses/:courseId/archive') archiveCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.archiveCourse(u,id)}
+ @Post('admin/courses/:courseId/archive') archiveCourse(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string,@Body() dto:ArchiveCourseDto){return this.learning.archiveCourse(u,id,dto?.prerequisites)}
+ @Get('admin/courses/:courseId/archive-options') courseArchiveOptions(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.courseArchiveOptions(u,id)}
+ @Post('admin/courses/:courseId/prerequisite-assessment') preparePrerequisiteAssessment(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string){return this.learning.preparePrerequisiteAssessment(u,id)}
  @Post('admin/courses/:courseId/lessons') createLesson(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string,@Body() dto:CreateLessonDto){return this.learning.createCourseLesson(u,id,dto)}
  @Patch('admin/lessons/:lessonId') updateLesson(@CurrentUser() u:AuthenticatedUser,@Param('lessonId',ParseUUIDPipe) id:string,@Body() dto:UpdateLessonDto){return this.learning.updateCourseLesson(u,id,dto)}
  @Post('admin/courses/:courseId/lessons/order') reorderLessons(@CurrentUser() u:AuthenticatedUser,@Param('courseId',ParseUUIDPipe) id:string,@Body() dto:ReorderLessonsDto){return this.learning.reorderCourseLessons(u,id,dto.orderedIds)}

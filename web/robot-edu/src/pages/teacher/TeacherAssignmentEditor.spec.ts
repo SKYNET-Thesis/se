@@ -16,6 +16,7 @@ describe('course practical template in the request bodies', () => {
   it('names the template only when creating a Python practical without a challenge', () => {
     expect(createDraftBody({ ...base, language: 'python', templateAssignmentId: 't' })).toMatchObject({ templateAssignmentId: 't', language: 'python' });
     expect(createDraftBody({ ...base, language: 'python' })).not.toHaveProperty('templateAssignmentId');
+    expect(createDraftBody({ ...base, language: 'blockly', templateAssignmentId: 't' })).toMatchObject({ templateAssignmentId: 't', language: 'blockly' });
     expect(createDraftBody({ ...base, templateAssignmentId: 't' })).not.toHaveProperty('templateAssignmentId');
     expect(createDraftBody({ ...base, challengeId: 'c', language: 'python', templateAssignmentId: 't' })).not.toHaveProperty('templateAssignmentId');
   });

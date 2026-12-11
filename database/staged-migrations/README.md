@@ -24,3 +24,6 @@ That script refuses anything but a loopback `vista_test_*` database and files un
 
 The WF-03 execution table was promoted to the manifest as scope `AA` (`20261206_aa_python_robot_executions`); see
 [ROBOT_EXECUTIONS_DB_RELEASE_PLAN.md](../../docs/operations/ROBOT_EXECUTIONS_DB_RELEASE_PLAN.md).
+
+The school AI model registry was promoted to the manifest as scope `AB` (`20261210_ab_school_ai_models`); see
+[SCHOOL_AI_MODELS_DB_RELEASE_PLAN.md](../../docs/operations/SCHOOL_AI_MODELS_DB_RELEASE_PLAN.md).

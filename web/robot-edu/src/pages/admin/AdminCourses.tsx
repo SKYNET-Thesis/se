@@ -1,31 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArchiveIcon,
   BookOpenIcon,
-  CheckCircle2Icon,
-  FileEditIcon,
+  DownloadIcon,
   FolderOpenIcon,
   PlusIcon,
-  SearchIcon,
-  XIcon,
+  UploadIcon,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
-import { Badge, type BadgeTone } from '../../components/ui/Badge';
-import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { catalogApi, type ApiCourse } from '../../lib/api';
+import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
+import { CourseManagementList } from '../../components/authoring/CourseManagementList';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
-
-const STATUS_TONE: Record<string, BadgeTone> = {
-  published: 'ok',
-  draft: 'warn',
-  archived: 'neutral',
-};
+import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
+import { ImportCourseDialog } from '../../components/authoring/ImportCourseDialog';
+import { importTargets, useCourseTemplateDownload } from '../../lib/courseImport';
+import { ActionMenu } from '../../components/ui/ActionMenu';
+import { useOptionalRole } from '../../contexts/RoleContext';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not update course.');
 
@@ -35,10 +31,22 @@ export function AdminCourses() {
   const qc = useQueryClient();
 
   const [selected, setSelected] = useState<ApiCourse | null>(null);
+  const [courseToArchive, setCourseToArchive] = useState<ApiCourse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
   const canPublish = useCanPublishCourses();
+  const canExport = useCanExportCourses();
+  const roleCtx = useOptionalRole();
+  const targets = roleCtx ? importTargets(roleCtx.role, roleCtx.memberships) : { global: true, schools: [] as string[] };
+  const canImport = targets.global || targets.schools.length > 0;
+  const [importOpen, setImportOpen] = useState(false);
+  const downloadTemplate = useCourseTemplateDownload({ onSuccess: (name) => { setError(null); setNotice(`${name} downloaded. Fill it in, then use Import Course.`); }, onError: (message) => { setNotice(null); setError(message); } });
+  // Export is read-only: it downloads the saved course as a file and changes nothing.
+  const exportCourse = useCourseExport({
+    onSuccess: (fileName) => { setError(null); setNotice(`Exported ${fileName}. The course was not changed.`); },
+    onError: (message) => { setNotice(null); setError(message); },
+  });
   // Create / edit / curriculum all live in the full-page Course Builder; this page only lists and navigates.
   const openBuilder = (courseId: string | 'new', tab?: 'details' | 'curriculum') =>
     navigate(courseId === 'new' ? '/admin/courses/new' : `/admin/courses/${courseId}?tab=${tab ?? 'curriculum'}`);
@@ -49,8 +57,6 @@ export function AdminCourses() {
     setError(null);
     setMediaLibraryOpen(true);
   };
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'published' | 'archived'>('all');
 
   const coursesQuery = useQuery({
     queryKey: ['admin', 'courses'],
@@ -73,44 +79,11 @@ export function AdminCourses() {
     onError: (e) => setError(message(e)),
   });
 
-  const archive = useMutation({
-    mutationFn: (id: string) => catalogApi.archiveGlobalCourse(id, token),
-    onSuccess: async (updated) => {
-      await refresh();
-      setSelected(updated);
-      setError(null);
-      setNotice('Course archived successfully.');
-    },
-    onError: (e) => setError(message(e)),
-  });
-
   const choose = (course: ApiCourse) => {
     setSelected(course);
     setError(null);
     setNotice(null);
   };
-
-  // Derive compact statistics
-  const stats = useMemo(() => {
-    const total = allCourses.length;
-    const published = allCourses.filter((c) => c.status === 'published').length;
-    const draft = allCourses.filter((c) => c.status === 'draft').length;
-    const archived = allCourses.filter((c) => c.status === 'archived').length;
-    return { total, published, draft, archived };
-  }, [allCourses]);
-
-  // Client-side search and filtering
-  const filteredCourses = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allCourses.filter((course) => {
-      const matchesStatus = statusFilter === 'all' || course.status === statusFilter;
-      const matchesQuery =
-        !q ||
-        course.title.toLowerCase().includes(q) ||
-        (course.description && course.description.toLowerCase().includes(q));
-      return matchesStatus && matchesQuery;
-    });
-  }, [allCourses, search, statusFilter]);
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-9">
@@ -119,13 +92,17 @@ export function AdminCourses() {
         title="Course Management"
         description="Manage courses and curriculum across the VISTA platform."
         actions={
-          <Button
-            variant="primary"
-            icon={<PlusIcon className="h-4 w-4" />}
-            onClick={() => openBuilder('new')}
-          >
-            Create Course
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canImport && <Button variant="secondary" icon={<UploadIcon className="h-4 w-4" />} onClick={() => { setError(null); setNotice(null); setImportOpen(true); }}>Import Course</Button>}
+            {canImport && <ActionMenu label="More course actions" items={[{ kind: 'button', label: 'Download Course Template', icon: <DownloadIcon className="h-4 w-4" />, disabled: downloadTemplate.isPending, onSelect: () => { setError(null); setNotice(null); downloadTemplate.mutate(); } }]} />}
+            <Button
+              variant="primary"
+              icon={<PlusIcon className="h-4 w-4" />}
+              onClick={() => openBuilder('new')}
+            >
+              Create Course
+            </Button>
+          </div>
         }
       />
 
@@ -140,264 +117,147 @@ export function AdminCourses() {
         </p>
       )}
 
-      {/* Summary Statistics */}
-      <section aria-label="Course summary statistics" className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <StatCard
-          label="Total Courses"
-          value={stats.total}
-          subtext="Canonical courses"
-          icon={<BookOpenIcon className="h-4 w-4 text-accent" />}
-        />
-        <StatCard
-          label="Published"
-          value={stats.published}
-          subtext="Live in catalog"
-          tone="ok"
-          icon={<CheckCircle2Icon className="h-4 w-4 text-ok" />}
-        />
-        <StatCard
-          label="Draft"
-          value={stats.draft}
-          subtext="Authoring in progress"
-          tone="warn"
-          icon={<FileEditIcon className="h-4 w-4 text-warn" />}
-        />
-        <StatCard
-          label="Archived"
-          value={stats.archived}
-          subtext="Retired templates"
-          tone="neutral"
-          icon={<ArchiveIcon className="h-4 w-4 text-ink-muted" />}
-        />
-      </section>
-
-      {/* Coursera-Inspired Resource Hub (Reference 1) */}
-      <section aria-label="Course builder resources" className="mt-6 grid gap-4 md:grid-cols-3">
-        <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-accent">
-              <BookOpenIcon className="h-5 w-5" />
-              <h2 className="font-bold text-sm text-ink">Course Outline</h2>
-            </div>
-            <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              The course outline is where you organize and structure your course content. Add lessons, quizzes, labs and instructional robotics activities.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-line/60">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={filteredCourses.length === 0}
-              onClick={() => {
-                const target = selected ?? filteredCourses[0];
-                if (target) openBuilder(target.id);
-              }}
-            >
-              Open Course Builder
-            </Button>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-blue-500">
-              <FolderOpenIcon className="h-5 w-5" />
-              <div className="flex items-center gap-1.5">
-                <h2 className="font-bold text-sm text-ink">Manage Your Files</h2>
-                <span className="rounded bg-blue-500/10 px-1.5 py-0.2 text-3xs font-bold text-blue-600">BETA</span>
+      <CourseManagementList
+        courses={allCourses}
+        loading={coursesQuery.isLoading}
+        totalDescription="Canonical courses"
+        emptyDescription="Create your first canonical global course to begin authoring curriculum."
+        selectedCourseId={selected?.id}
+        onSelect={choose}
+        renderResources={(firstVisibleCourse) => (
+          <section aria-label="Course builder resources" className="mt-6 grid gap-4 md:grid-cols-3">
+            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-accent">
+                  <BookOpenIcon className="h-5 w-5" />
+                  <h2 className="font-bold text-sm text-ink">Course Outline</h2>
+                </div>
+                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
+                  The course outline is where you organize and structure your course content. Add lessons, quizzes, labs and instructional robotics activities.
+                </p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-line/60">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!firstVisibleCourse}
+                  onClick={() => {
+                    const target = selected ?? firstVisibleCourse;
+                    if (target) openBuilder(target.id);
+                  }}
+                >
+                  Open Course Builder
+                </Button>
               </div>
             </div>
-            <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              Upload videos, reading documents, URDF models and datasets to use them seamlessly in your courses.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-line/60">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={openMediaLibrary}
-            >
-              Open File Library
-            </Button>
-          </div>
-        </div>
 
-        <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-emerald-500">
-              <FolderOpenIcon className="h-5 w-5" />
-              <h2 className="font-bold text-sm text-ink">Asset Library</h2>
+            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-blue-500">
+                  <FolderOpenIcon className="h-5 w-5" />
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-bold text-sm text-ink">Manage Your Files</h2>
+                    <span className="rounded bg-blue-500/10 px-1.5 py-0.2 text-3xs font-bold text-blue-600">BETA</span>
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
+                  Upload videos, reading documents, URDF models and datasets to use them seamlessly in your courses.
+                </p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-line/60">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={openMediaLibrary}
+                >
+                  Open File Library
+                </Button>
+              </div>
             </div>
-            <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              Contains publicly accessible links and common instructional assets for VISTA robotics courses.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-line/60">
+
+            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-emerald-500">
+                  <FolderOpenIcon className="h-5 w-5" />
+                  <h2 className="font-bold text-sm text-ink">Asset Library</h2>
+                </div>
+                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
+                  Contains publicly accessible links and common instructional assets for VISTA robotics courses.
+                </p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-line/60">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={openMediaLibrary}
+                >
+                  Open Asset Library
+                </Button>
+              </div>
+            </div>
+          </section>
+        )}
+        renderActions={(course, isSelected) => (
+          <>
+            <Button
+              size="sm"
+              variant={isSelected ? 'primary' : 'secondary'}
+              onClick={() => openBuilder(course.id, 'curriculum')}
+            >
+              Manage curriculum
+            </Button>
             <Button
               size="sm"
               variant="secondary"
-              onClick={openMediaLibrary}
+              onClick={() => openBuilder(course.id, 'details')}
             >
-              Open Asset Library
+              Edit details
             </Button>
-          </div>
-        </div>
-      </section>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
+              aria-label={`Export ${course.title}`}
+              onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
+              disabled={!canExport || exportCourse.isPending}
+              title={!canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'}
+              loading={exportCourse.isPending && exportCourse.variables === course.id}
+            >
+              Export
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => publish.mutate(course.id)}
+              disabled={course.status !== 'draft' || !canPublish}
+              title={!canPublish ? PUBLISH_DENIED_MESSAGE : undefined}
+              loading={publish.isPending && selected?.id === course.id}
+            >
+              Publish
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => setCourseToArchive(course)}
+              disabled={course.status === 'archived'}
+            >
+              Archive
+            </Button>
+          </>
+        )}
+      />
 
-      {/* Search and Filters */}
-      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-3">
-          <label className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-line-input bg-surface px-3 text-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
-            <SearchIcon className="h-4 w-4 text-ink-subtle shrink-0" aria-hidden />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search courses..."
-              aria-label="Search courses"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-ink-subtle"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="Clear search"
-                className="text-ink-subtle hover:text-ink"
-              >
-                <XIcon className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </label>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            aria-label="Filter by status"
-            className="h-9 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-          >
-            <option value="all">All statuses ({stats.total})</option>
-            <option value="draft">Draft ({stats.draft})</option>
-            <option value="published">Published ({stats.published})</option>
-            <option value="archived">Archived ({stats.archived})</option>
-          </select>
-        </div>
-
-        <span className="text-xs text-ink-muted">
-          Showing {filteredCourses.length} of {stats.total} course{stats.total === 1 ? '' : 's'}
-        </span>
-      </div>
-
-      {/* Course Listing Table */}
-      {coursesQuery.isLoading ? (
-        <div className="mt-4 space-y-2 rounded-xl border border-line bg-surface p-6 animate-pulse">
-          <div className="h-5 w-48 bg-sunken rounded" />
-          <div className="h-10 bg-sunken rounded mt-4" />
-          <div className="h-10 bg-sunken rounded" />
-          <div className="h-10 bg-sunken rounded" />
-        </div>
-      ) : filteredCourses.length === 0 ? (
-        <div className="mt-4">
-          <EmptyState
-            icon={<BookOpenIcon className="h-8 w-8 text-ink-muted" />}
-            title={stats.total === 0 ? 'No courses yet' : 'No matching courses'}
-            description={
-              stats.total === 0
-                ? 'Create your first canonical global course to begin authoring curriculum.'
-                : 'Try clearing your search query or changing the status filter.'
-            }
-          />
-        </div>
-      ) : (
-        <div className="mt-4 overflow-hidden rounded-xl border border-line bg-surface shadow-hairline">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm" aria-label="Course management list">
-              <thead>
-                <tr className="border-b border-line bg-sunken/40 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                  <th scope="col" className="px-5 py-3.5">Course</th>
-                  <th scope="col" className="px-4 py-3.5">Description</th>
-                  <th scope="col" className="px-4 py-3.5">Status</th>
-                  <th scope="col" className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {filteredCourses.map((course) => {
-                  const isSelected = selected?.id === course.id;
-                  const tone = STATUS_TONE[course.status] ?? 'neutral';
-                  return (
-                    <tr
-                      key={course.id}
-                      className={`transition-colors ${
-                        isSelected
-                          ? 'bg-accent-soft/40'
-                          : 'hover:bg-sunken/40'
-                      }`}
-                    >
-                      <td className="px-5 py-4">
-                        <button
-                          type="button"
-                          onClick={() => choose(course)}
-                          className="w-full text-left group"
-                          aria-label={`Select ${course.title}`}
-                        >
-                          <p className="font-semibold text-ink group-hover:text-accent transition-colors">
-                            {course.title}
-                          </p>
-                          <p className="text-xs text-ink-subtle mt-0.5">Version {course.version_number ?? 1}</p>
-                        </button>
-                      </td>
-                      <td className="px-4 py-4 max-w-sm">
-                        <p className="line-clamp-2 text-sm text-ink-muted">
-                          {course.description || <span className="italic text-ink-subtle">No description</span>}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <Badge tone={tone} dot>
-                          {course.status}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-4 whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant={isSelected ? 'primary' : 'secondary'}
-                            onClick={() => openBuilder(course.id, 'curriculum')}
-                          >
-                            Manage curriculum
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openBuilder(course.id, 'details')}
-                          >
-                            Edit details
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => publish.mutate(course.id)}
-                            disabled={course.status !== 'draft' || !canPublish}
-                            title={!canPublish ? PUBLISH_DENIED_MESSAGE : undefined}
-                            loading={publish.isPending && selected?.id === course.id}
-                          >
-                            Publish
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            onClick={() => archive.mutate(course.id)}
-                            disabled={course.status === 'archived'}
-                            loading={archive.isPending && selected?.id === course.id}
-                          >
-                            Archive
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <ArchiveCourseDialog
+        course={courseToArchive}
+        token={token}
+        onClose={() => setCourseToArchive(null)}
+        onArchived={async (updated) => {
+          await refresh();
+          setSelected(updated);
+          setError(null);
+          setNotice('Course archived successfully.');
+        }}
+        onOpenAuthoring={(id) => { void refresh(); openBuilder(id); }}
+      />
 
       {selected && (
         <MediaAssetLibraryModal
@@ -408,38 +268,19 @@ export function AdminCourses() {
           token={token}
         />
       )}
-    </main>
-  );
-}
 
-function StatCard({
-  label,
-  value,
-  subtext,
-  tone,
-  icon,
-}: {
-  label: string;
-  value: number;
-  subtext: string;
-  tone?: BadgeTone;
-  icon?: React.ReactNode;
-}) {
-  return (
-    <article className="rounded-xl border border-line bg-surface p-4 sm:p-5 shadow-hairline">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-ink-muted">{label}</p>
-        {icon}
-      </div>
-      <div className="mt-2 flex items-baseline gap-2">
-        <p className="text-2xl font-bold tracking-tight text-ink">{value}</p>
-        {tone && (
-          <Badge tone={tone} dot className="scale-90 origin-left">
-            {tone === 'ok' ? 'Live' : tone === 'warn' ? 'Draft' : 'Archived'}
-          </Badge>
-        )}
-      </div>
-      <p className="mt-1 text-2xs text-ink-subtle">{subtext}</p>
-    </article>
+      <ImportCourseDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        token={token}
+        schools={targets.schools}
+        isGlobal={targets.global}
+        onImported={(result) => {
+          setImportOpen(false);
+          void qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+          navigate(`/admin/courses/${result.courseId}?tab=curriculum`);
+        }}
+      />
+    </main>
   );
 }

@@ -5,32 +5,27 @@ import { Button } from '../components/ui/Button';
 import { Tabs } from '../components/ui/Tabs';
 import { SplitPane, useMediaQuery } from '../components/ui/SplitPane';
 import { AssignmentPanel, PracticePanel } from '../components/learning/PythonLabDescription';
-import { SimulationPlayback } from '../components/learning/SimulationPlayback';
+import { SimulationRunPanel } from '../components/learning/SimulationRunPanel';
 import { useRole } from '../contexts/RoleContext';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { ApiError, assignmentApi, learnerApi, type ApiAttemptHistoryItem, type ApiClassroomAssignment } from '../lib/api';
 import { pythonLabApi } from '../lib/pythonLabApi';
 import { MyRobotExecutions } from '../components/robot/RobotExecutionPanel';
-import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
-import { STARTER_CODE, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, newIdempotencyKey, pickOrganizationId, stateTone, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
+import { useSimulationRun } from '../hooks/useSimulationRun';
+import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const DRAFT_KEY = 'vista.pythonLab.draft.v1';
 const readDraft = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
-const STATUS_TONE: Record<SimulationStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = { IDLE: 'neutral', RUNNING: 'accent', PASS: 'ok', FAIL: 'danger', ERROR: 'warn' };
-const PLAYBACK_EMPTY: Record<SimulationStatus, string> = {
-  IDLE: 'Run your program to see the simulated arm move.',
-  RUNNING: 'Simulating… the replay appears when the run finishes.',
-  PASS: 'This run recorded no motion samples, so there is nothing to replay.',
-  FAIL: 'This failed run recorded no motion samples, so there is nothing to replay.',
-  ERROR: 'The program did not reach the simulator, so there is nothing to replay.',
-};
+const STATUS_TONE: Record<SimulationStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = { IDLE: 'neutral', RUNNING: 'accent', PASS: 'ok', FAIL: 'danger', NOT_EVALUATED: 'neutral', ERROR: 'warn' };
 type WorkTab = 'twin' | 'console' | 'result' | 'history';
 
 /**
- * Student Python Lab: description | editor over Digital Twin, console, result and history, with draggable dividers. Every run is a SIMULATION executed by an
- * Edge device in a sandbox; nothing here can move a robot. `?assignment=` makes it that assignment's practical (runs are bound to it and can be handed in);
+ * Student Python Lab: description | editor over Digital Twin, console, result and history, with draggable dividers. "Run & Evaluate" is one click: the program is
+ * simulated by an Edge device in MuJoCo, the Digital Twin opens by itself and replays the reported trajectory, and the server's evaluation is shown. Every run is a
+ * SIMULATION; nothing here can move a robot, and running never submits. `?assignment=` makes it that assignment's practical (runs are bound to it and can be handed in);
  * without it the Lab is practice only and offers no submission. `?attempt=` shows the run that attempt submitted.
  */
 export function PythonLab() {
@@ -45,9 +40,9 @@ export function PythonLab() {
   const draftKey = linkedAssignmentId ? `${DRAFT_KEY}.${linkedAssignmentId}` : DRAFT_KEY;
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   const [source, setSource] = useState(() => readDraft(draftKey) || STARTER_CODE);
+  // A program the student typed, restored or reset is theirs: an assignment starter that loads later must not overwrite it.
+  const sourceTouched = useRef(Boolean(readDraft(draftKey)));
   const [jobs, setJobs] = useState<PythonJob[]>([]);
-  const [current, setCurrent] = useState<PythonJob | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
   const [detail, setDetail] = useState<ApiClassroomAssignment | null>(null);
@@ -56,8 +51,16 @@ export function PythonLab() {
   const wide = useMediaQuery('(min-width: 1024px)');
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const keyRef = useRef<{ source: string; lessonRef?: string; key: string } | null>(null);
   const restored = useRef(false);
+
+  // A Blockly assignment is answered in the Blockly Lab: the Python Lab never takes it as its own practical (the server refuses it too: it needs the blocks).
+  const blocklyAssignment = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
+  const linked = linkedAssignmentId && !blocklyAssignment ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId) ?? null : null;
+  const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
+  const simRun = useSimulationRun({ token, organizationId: linked?.organizationId ?? organizationId, lessonRef, classroomAssignmentId: linked?.classroomAssignmentId });
+  const current = simRun.job;
+  const shownJobId = useRef<string | null>(null);
+  shownJobId.current = current?.id ?? null;
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -68,14 +71,15 @@ export function PythonLab() {
       // A submitted attempt shows the run it submitted; a new try never presents an earlier submitted run as its own.
       const initial = linkedAttemptId && list.find((j) => j.submission?.attemptId === linkedAttemptId)
         || (linkedAssignmentId ? mine.find((j) => !j.submission?.submissionId) : mine[0]) || null;
-      setCurrent((c) => (c ? list.find((j) => j.id === c.id) ?? c : initial));
+      // Nothing is shown yet: show the run this page is about. An active run follows itself (useSimulationRun polls it).
+      if (!shownJobId.current) simRun.select(initial);
       if (!restored.current) {
         restored.current = true;
         const submittedView = linkedAttemptId && initial?.submission?.attemptId === linkedAttemptId;
-        if (linkedAssignmentId && initial?.source && (submittedView || !readDraft(draftKey))) setSource(initial.source);
+        if (linkedAssignmentId && initial?.source && (submittedView || !readDraft(draftKey))) { sourceTouched.current = true; setSource(initial.source); }
       }
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not load your runs.'); }
-  }, [token, linkedAssignmentId, linkedAttemptId, draftKey]);
+  }, [token, linkedAssignmentId, linkedAttemptId, draftKey, simRun.select]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     if (!token) return;
@@ -92,49 +96,36 @@ export function PythonLab() {
     Promise.resolve(assignmentApi.detail(linkedAssignmentId, token)).then((d) => setDetail(d ?? null)).catch(() => setDetail(null));
   }, [token, linkedAssignmentId]);
   // Only what the student typed is kept as a draft; a loaded starter or restored program must not look like one.
-  const edit = (value: string) => { setSource(value); try { localStorage.setItem(draftKey, value); } catch { /* optional convenience */ } };
-  const polling = current ? isActive(current.state) : false;
-  useEffect(() => {
-    if (!polling) return undefined;
-    const id = window.setInterval(() => { void refresh(); }, 1500);
-    return () => window.clearInterval(id);
-  }, [polling, refresh]);
+  const edit = (value: string) => { sourceTouched.current = true; setSource(value); try { localStorage.setItem(draftKey, value); } catch { /* optional convenience */ } };
+  // The assignment decides the starting program (constraints.starterCode); otherwise the generic starter applies.
+  const assignmentStarter = starterCodeOf(detail?.constraints);
+  const starter = assignmentStarter ?? STARTER_CODE;
+  useEffect(() => { if (assignmentStarter && !sourceTouched.current) setSource(assignmentStarter); }, [assignmentStarter]);
+  // When a run ends, the history list is reloaded once (the run itself is followed by useSimulationRun).
+  const wasActive = useRef(false);
+  useEffect(() => { if (wasActive.current && !simRun.active) void refresh(); wasActive.current = simRun.active; }, [simRun.active]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const linked = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId) ?? null : null;
-  const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
-
+  // ONE click: the Digital Twin opens by itself and the run is created once (useSimulationRun guards double clicks). Running never submits.
   const run = async () => {
-    const organization = linked?.organizationId ?? organizationId;
-    if (!organization) { setError('Your account has no active student membership, so programs cannot be run.'); return; }
-    setBusy(true); setError(null);
-    // The same program keeps the same idempotency key, so a double click or a retry after a network error never creates a second job.
-    if (!keyRef.current || keyRef.current.source !== source || keyRef.current.lessonRef !== lessonRef) keyRef.current = { source, lessonRef, key: newIdempotencyKey() };
-    try {
-      const job = await pythonLabApi.create(token, { organizationId: organization, source, idempotencyKey: keyRef.current.key, lessonRef, ...(linked ? { classroomAssignmentId: linked.classroomAssignmentId } : {}) });
-      setCurrent(job); setTab('twin'); await refresh();
-    } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not start the run.'); }
-    finally { setBusy(false); }
+    setError(null); setTab('twin');
+    const job = await simRun.run(source);
+    if (job) await refresh();
   };
   const submitToAssignment = async () => {
     if (!current || !linked) return;
     setSubmitting(true); setError(null);
-    try { await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined }); await refresh(); loadAttempts(); }
+    try { await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined }); await simRun.reload(); await refresh(); loadAttempts(); }
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
     finally { setSubmitting(false); }
   };
-  const cancel = async () => { if (!current) return; try { setCurrent(await pythonLabApi.cancel(token, current.id)); } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not cancel.'); } };
 
-  const status = simulationStatus(current);
+  const status: SimulationStatus = simRun.starting ? 'RUNNING' : simulationStatus(current);
   const failure = current ? describeFailure(current) : null;
   const sim = current?.result?.simulation ?? null;
-  const trajectory = useMemo(() => parseTrajectory(current), [current]);
   const edited = Boolean(current?.source && current.source !== source);
   const history = linkedAssignmentId ? jobs.filter((j) => j.assignmentContext?.classroomAssignmentId === linkedAssignmentId) : jobs;
   // A run belongs to this practical only if it was started for it (or is the attempt's own submission).
   const ownRun = Boolean(current && linked && (current.assignmentContext?.classroomAssignmentId === linked.classroomAssignmentId || (linkedAttemptId && current.submission?.attemptId === linkedAttemptId)));
-  // When a run ends, show what it produced: the replay if there is motion, otherwise why there is none.
-  const finished = current && isTerminal(current.state) ? `${current.id}:${current.state}` : '';
-  useEffect(() => { if (finished) setTab(trajectory ? 'twin' : 'result'); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const panel = (id: WorkTab, children: ReactNode) => (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={tab !== id} className={tab === id ? 'min-h-0 flex-1 overflow-auto p-2' : 'hidden'}>{children}</div>
@@ -152,10 +143,10 @@ export function PythonLab() {
     <section aria-label="Program editor" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <h2 className="mr-auto text-sm font-semibold text-ink">Python program</h2>
-        <Button size="sm" variant="ghost" onClick={() => edit(STARTER_CODE)}>Reset to starter code</Button>
+        <Button size="sm" variant="ghost" onClick={() => edit(starter)}>Reset to starter code</Button>
         <Button size="sm" variant="secondary" disabled title="Not from this page: a real run needs a submitted program, your instructor's approval and an Operator at the robot.">Run on real robot (unavailable)</Button>
-        {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={cancel}>Cancel run</Button>}
-        <Button size="sm" variant="primary" onClick={run} loading={busy} disabled={busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim() || (current ? isActive(current.state) : false)}>Run simulation</Button>
+        {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
+        <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
       </div>
       <div className={wide ? 'min-h-0 flex-1' : 'h-[24rem]'}>
         <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
@@ -171,20 +162,20 @@ export function PythonLab() {
         <Tabs<WorkTab> label="Simulation workspace" size="sm" value={tab} onChange={setTab} className="mr-auto shadow-none"
           items={[{ id: 'twin', label: 'Digital Twin' }, { id: 'console', label: 'Console' }, { id: 'result', label: 'Simulation Result' }, { id: 'history', label: 'Run History' }]} />
         <div className="flex flex-wrap items-center gap-1.5 py-1.5" aria-label="Run status" aria-live="polite" role="group">
-          <span data-testid="sim-status"><Badge tone={STATUS_TONE[status]} dot>{status}</Badge></span>
+          <span data-testid="sim-status"><Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge></span>
           {current ? <><Badge tone={stateTone(current.state)}>{current.state}</Badge>{isActive(current.state) && <span className="text-xs text-ink-muted">{STATE_LABEL[current.state]}</span>}</> : <span className="text-xs text-ink-muted">No run yet.</span>}
           {current && current.attempts > 1 && <Badge tone="warn">attempt {current.attempts}</Badge>}
         </div>
       </div>
       {(edited || failure) && <div className="border-b border-line px-3 py-1">
-        {edited && <p className="text-xs text-warn">The code was changed after this run. Run it again to update the result.</p>}
+        {edited && <p className="text-xs text-warn">The code was changed after this run. Run &amp; Evaluate again to update the result.</p>}
         {failure && <p role="alert" className="max-h-20 overflow-auto break-words text-sm text-danger">{failure}</p>}
       </div>}
       <div className={wide ? 'flex min-h-0 flex-1 flex-col' : 'flex h-[26rem] flex-col'}>
-        {panel('twin', <SimulationPlayback fill trajectory={trajectory} emptyText={PLAYBACK_EMPTY[status]} />)}
+        {panel('twin', <SimulationRunPanel job={current} starting={simRun.starting} notice={simRun.notice} onCancel={simRun.cancel} />)}
         {panel('console', <pre className="min-h-full whitespace-pre-wrap break-words rounded-md border border-line bg-white p-3 text-xs text-ink" data-testid="console">{current ? current.stdout || (isTerminal(current.state) ? '(no output)' : '…') : 'Run your program to see its output.'}</pre>)}
         {panel('result', <div className="space-y-3">
-          {sim && <div className="rounded-md bg-ok-soft p-3 text-sm text-ok" data-testid="sim-result">Simulation passed ({sim.engine}) — {sim.duration_s ?? sim.simTime}s{sim.engine === 'mujoco' ? `, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `, peak speed ${sim.maxSpeedDegPerS}°/s`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
+          {sim && <div className="rounded-md bg-sunken p-3 text-sm text-ink" data-testid="sim-result">{sim.engine === 'mujoco' ? `MuJoCo simulation finished — ${sim.duration_s ?? sim.simTime}s, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `Run on a test engine (${sim.engine ?? 'unknown'}), not the MuJoCo simulator`}. <span className="text-ink-muted">Simulated only; no robot moved. The evaluation is shown with the Digital Twin.</span></div>}
           {failure && <p className="break-words text-sm text-danger">{failure}</p>}
           {current?.plan && <details open><summary className="cursor-pointer text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</summary><ol className="mt-1 list-decimal rounded-md border border-line bg-white py-2 pl-8 pr-3 text-xs text-ink">{current.plan.steps.map((s, i) => <li key={i}><code className="break-all">{JSON.stringify(s)}</code></li>)}</ol></details>}
           {!sim && !failure && !current?.plan && <p className="text-sm text-ink-muted">The validation result and robot plan appear here after a run.</p>}
@@ -192,7 +183,7 @@ export function PythonLab() {
         {panel('history', <div className="space-y-3">
           <section aria-label="My runs"><h2 className="text-sm font-semibold text-ink">{linkedAssignmentId ? 'Runs for this assignment' : 'My runs'}</h2>
             {history.length === 0 ? <p className="text-sm text-ink-muted">Nothing yet.</p> : <ul className="mt-1 divide-y divide-line rounded-md border border-line bg-surface">{history.slice(0, 10).map((j) => (
-              <li key={j.id}><button type="button" aria-current={j.id === current?.id} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-sunken aria-[current=true]:bg-sunken" onClick={() => { setCurrent(j); setTab('twin'); }}><span>{new Date(j.createdAt).toLocaleString()}{j.submission?.submissionId ? ' · submitted' : ''}</span><Badge tone={stateTone(j.state)}>{j.state}</Badge></button></li>))}</ul>}
+              <li key={j.id}><button type="button" aria-current={j.id === current?.id} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-sunken aria-[current=true]:bg-sunken" onClick={() => { simRun.select(j); setTab('twin'); }}><span>{new Date(j.createdAt).toLocaleString()}{j.submission?.submissionId ? ' · submitted' : ''}</span><Badge tone={stateTone(j.state)}>{j.state}</Badge></button></li>))}</ul>}
           </section>
           <MyRobotExecutions token={token} />
         </div>)}
@@ -205,8 +196,8 @@ export function PythonLab() {
             <div className="flex flex-wrap items-center gap-2">
               <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
                 <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
-              <Button size="sm" variant="primary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
-              {(!ownRun || !canSubmit(current) || edited) && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in after its simulation passes.' : 'Submitting hands in the code of the run shown, not the unrun edits in the editor.'}</p>}
+              <Button size="sm" variant="secondary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
+              {(!ownRun || !canSubmit(current) || edited) && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : 'Submitting hands in the code of the run shown, not the unrun edits in the editor.'}</p>}
             </div>
           )}
         </div>
@@ -223,8 +214,9 @@ export function PythonLab() {
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
       </header>
       {detail?.lock_reason && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">{detail.lock_reason}</div>}
-      {unavailable && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
-      {error && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
+      {blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink" data-testid="blockly-assignment-redirect">“{blocklyAssignment.title}” is a Blockly assignment. Build it with blocks in the <Link className="font-semibold text-accent-ink underline" to={blocklyLabAssignmentPath(blocklyAssignment.classroomAssignmentId)}>Blockly Lab</Link>; it cannot be answered with Python.</div>}
+      {unavailable && !blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}
+      {(error ?? simRun.error) && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error ?? simRun.error}</div>}
       <div className="min-h-0 flex-1 overflow-auto">
         <div className={wide ? 'h-full min-h-[34rem]' : ''}>
           <SplitPane direction="horizontal" split={wide} label="Resize description and code" storageKey="vista.pythonLab.split.columns" initial={34} min={22} max={55} first={description}

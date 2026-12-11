@@ -1,4 +1,6 @@
-import { isPythonAssignment, pythonLabAssignmentPath } from '../lib/pythonLabModel';
+import { STUDENT_PHYSICAL_RUN_UI } from '../lib/studentPhysical';
+import { StudentPhysicalNotice } from '../components/robot/StudentPhysicalNotice';
+import { isBlocklyAssignment, isPythonAssignment, practicalLabPath } from '../lib/pythonLabModel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +12,6 @@ import {
   LockIcon,
   RotateCcwIcon,
   ShieldAlertIcon,
-  ShieldCheckIcon,
   TargetIcon,
 } from 'lucide-react';
 import { CourseLearningShell } from '../components/learning/CourseLearningShell';
@@ -31,202 +32,6 @@ import { createRobotExecutionClient, preRunRuntimeKind, runtimeProvenanceLabel, 
 import { DigitalTwinPanel } from '../components/digital-twin/DigitalTwinPanel';
 import { useAttemptViewerScope } from '../components/digital-twin/useAttemptViewerScope';
 import { useActivityProgress } from '../components/learning/useActivityProgress';
-import { DesktopLabLauncher } from '../components/learning/DesktopLabLauncher';
-import { requiresDesktopLab } from '../lib/desktopLabLink';
-
-function RobotReadinessPanel({
-  lesson,
-  courseId,
-}: {
-  lesson: LessonDetailResponse;
-  courseId: string;
-}) {
-  const { session } = useSupabaseSession();
-  const attemptId = lesson.qualification?.attemptId ?? lesson.activeAttempt?.id ?? '';
-  const client = useMemo(createRobotExecutionClient, []);
-
-  const { data: status, isLoading, refetch, isRefetching } = useQuery({
-    queryKey: ['physical-readiness', attemptId, session?.access_token],
-    queryFn: () => client.getRobotStatus(session?.access_token ?? '', attemptId),
-    enabled: Boolean(session?.access_token && attemptId),
-  });
-
-  const readiness = status?.readiness;
-  const gates = [
-    {
-      id: 'allocation',
-      title: 'Classroom Robot Allocation',
-      description: status?.robotName
-        ? `${status.robotName} (${status.robotModel ?? 'SO-101'}${status.robotSerial ? ` · ${status.robotSerial}` : ''})`
-        : 'Classroom robot assigned',
-      passed: Boolean(readiness?.allocated),
-    },
-    {
-      id: 'entitlement',
-      title: 'Organization Robot Entitlement',
-      description: 'Active subscription/entitlement for robot hardware',
-      passed: Boolean(readiness?.entitled),
-    },
-    {
-      id: 'runtime',
-      title: 'Robot Execution Runtime',
-      description: 'Private orchestrator service online',
-      passed: Boolean(readiness?.runtimeOnline),
-    },
-    {
-      id: 'checkik',
-      title: 'Low-Level Safety Controller (CHECKIK)',
-      description: 'Hardware edge safety interface connected',
-      passed: Boolean(readiness?.checkikReachable),
-    },
-    {
-      id: 'motion',
-      title: 'Motion Safety Authorization',
-      description: 'Hardware safety profile permits blockly motion',
-      passed: Boolean(readiness?.motionEnabled),
-    },
-    {
-      id: 'estop',
-      title: 'Emergency Stop Status',
-      description: 'Local E-stop hardware switch disengaged',
-      passed: Boolean(readiness && !readiness.latchedMotionLock),
-    },
-    {
-      id: 'qualification',
-      title: 'Pick & Place Simulation Qualification',
-      description: lesson.qualification
-        ? `Qualified Version ${lesson.qualification.versionNumber} verified`
-        : 'Authoritative symbolic PASS required',
-      passed: Boolean(readiness?.symbolicPassed ?? lesson.qualification),
-    },
-  ];
-
-  const allPassed = Boolean(status?.eligible && gates.every((g) => g.passed));
-  const preRunKind = preRunRuntimeKind(status?.readiness?.runtimeMode);
-  const localSimulation = preRunKind === 'mock' || preRunKind === 'mujoco';
-  const simulationName = preRunKind === 'mujoco' ? 'MuJoCo simulation' : 'fake follower';
-
-  if (!lesson.qualification) {
-    return (
-      <section className="rounded-xl border border-line bg-surface p-7 space-y-4">
-        <div className="flex items-center gap-2">
-          <LockIcon className="h-5 w-5 text-warn" />
-          <h2 className="text-xl font-bold text-ink">{localSimulation ? 'Local Simulation Readiness Check' : 'Robot Readiness / Safety Check'}</h2>
-        </div>
-        <div className="rounded-lg border border-line bg-sunken p-4 text-xs text-ink-muted">
-          Simulation qualification is required before physical lab preflight. Return to Pick & Place to qualify your program.
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rounded-xl border border-line bg-surface p-7 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-        <div className="flex items-center gap-2">
-          <ShieldCheckIcon className="h-5 w-5 text-accent-ink" />
-          <h2 className="text-xl font-bold text-ink">{localSimulation ? 'Local Simulation Readiness Check' : 'Robot Readiness / Safety Check'}</h2>
-        </div>
-        <Badge tone={allPassed ? 'ok' : 'warn'}>
-          {localSimulation ? allPassed ? 'Simulation Ready' : 'Simulation Unavailable' : allPassed ? 'Preflight Verified' : 'Physical Lab (Gated)'}
-        </Badge>
-      </div>
-
-      <div className="rounded-lg border border-accent/20 bg-accent-soft/40 p-4 space-y-2 text-xs">
-        <div className="flex items-center gap-2">
-          <ShieldCheckIcon className="h-4 w-4 text-accent-ink" />
-          <span className="font-semibold text-accent-ink uppercase tracking-wider">Preflight Safety Check</span>
-        </div>
-        <p className="text-ink/90 leading-relaxed">
-          Qualified Target: <strong className="text-ink">Pick &amp; Place — Version {lesson.qualification.versionNumber}</strong> ({lesson.qualification.programVersionId})
-        </p>
-        <p className="text-ink-muted leading-relaxed">
-          {localSimulation
-            ? `The configured ${simulationName} is an isolated simulation${preRunKind === 'mujoco' ? ' (MuJoCo; the server verifies the execution after the run)' : ''}. No physical robot will be connected or moved.`
-            : allPassed
-            ? 'Hardware safety controller and runtime are ready for student authorization.'
-            : 'Hardware execution is gated until preflight hardware authorization is enabled (P0.9). No fake robot execution or synthetic readiness will be performed.'}
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-ink uppercase tracking-wider">Authoritative Server Gates</h3>
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isLoading || isRefetching}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-sunken disabled:opacity-40"
-          >
-            <RotateCcwIcon className={`h-3 w-3 ${isRefetching ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-
-        {isLoading ? (
-          <div className="space-y-2">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-12 animate-pulse rounded-lg bg-sunken" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {gates.map((gate) => (
-              <div
-                key={gate.id}
-                className={`flex items-start justify-between gap-3 rounded-lg border p-3 text-xs ${
-                  gate.passed ? 'border-ok/30 bg-ok-soft/20' : 'border-danger/30 bg-danger-soft/20'
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  {gate.passed ? (
-                    <CheckCircle2Icon className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
-                  ) : (
-                    <ShieldAlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-                  )}
-                  <div>
-                    <span className="font-semibold text-ink block">{gate.title}</span>
-                    <span className="text-[11px] text-ink-muted">{gate.description}</span>
-                  </div>
-                </div>
-                <Badge tone={gate.passed ? 'ok' : 'danger'}>
-                  {gate.passed ? 'OK' : 'OFFLINE'}
-                </Badge>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {allPassed ? (
-        <div className="rounded-xl border border-ok/30 bg-ok-soft/50 p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <CheckCircle2Icon className="h-5 w-5 text-ok" />
-            <h3 className="text-sm font-bold text-ink">All Preflight Gates Satisfied</h3>
-          </div>
-          <p className="text-xs text-ink/90 leading-relaxed">
-            The robot runtime and hardware safety controller are ready. Proceed to the Physical Experiment to complete the safety confirmation.
-          </p>
-          <div className="pt-1">
-            <Link
-              to={`/courses/${courseId}/lessons/${lesson.id}/activities/${lesson.id}-physical`}
-              className="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2 text-xs font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover"
-            >
-              Proceed to Physical Experiment <ArrowRightIcon className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-line bg-sunken p-4 text-xs space-y-1">
-          <span className="font-semibold text-ink block">Server Status Details</span>
-          <p className="text-ink-muted">
-            {status?.message ?? 'Robot runtime status is currently unavailable.'}
-          </p>
-        </div>
-      )}
-    </section>
-  );
-}
 
 function PhysicalExperimentPanel({
   lesson,
@@ -1045,8 +850,8 @@ export function ActivityReader() {
 
   const openPracticeWorkspace = async () => {
     if (!session) return;
-    if (isPythonAssignment(lesson.assignment?.constraints) && lesson.assignment?.classroomAssignmentId) {
-      navigate(pythonLabAssignmentPath(lesson.assignment.classroomAssignmentId));
+    if ((isPythonAssignment(lesson.assignment?.constraints) || isBlocklyAssignment(lesson.assignment?.constraints)) && lesson.assignment?.classroomAssignmentId) {
+      navigate(practicalLabPath(isBlocklyAssignment(lesson.assignment?.constraints) ? 'blockly' : 'python', lesson.assignment.classroomAssignmentId));
       return;
     }
     if (lesson.activeAttempt?.id) {
@@ -1366,7 +1171,7 @@ export function ActivityReader() {
                     onClick={() => void openPracticeWorkspace()}
                     className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
+                    {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                   </button>
                 </div>
               </section>
@@ -1412,7 +1217,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1456,7 +1261,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Review workspace'}
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Review workspace'}
                     </button>
                   </div>
                 </section>
@@ -1478,7 +1283,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </section>
@@ -1508,14 +1313,10 @@ export function ActivityReader() {
           {activity.type === 'physical_lab' && (
             activity.content?.version === 1 && typeof activity.content.instructions === 'string' ?
               <ActivityContentPreview content={activity.content} /> : <>
-              {activity.id.includes('readiness') ? (
-                <RobotReadinessPanel lesson={lesson} courseId={courseId} />
-              ) : (
-                <PhysicalExperimentPanel lesson={lesson} courseId={courseId} />
-              )}
+              {/* Student = Web only: no robot readiness, station or hardware panel. The legacy rehearsal switch only ever re-enables the experiment panel, never the readiness one. */}
+              {STUDENT_PHYSICAL_RUN_UI && !activity.id.includes('readiness') ? <PhysicalExperimentPanel lesson={lesson} courseId={courseId} /> : <StudentPhysicalNotice />}
             </>
           )}
-          {activity.type === 'physical_lab' && lesson.assignment?.classroomAssignmentId && requiresDesktopLab(lesson.assignment.constraints) && <DesktopLabLauncher classroomAssignmentId={lesson.assignment.classroomAssignmentId} />}
         </article>
 
         <nav

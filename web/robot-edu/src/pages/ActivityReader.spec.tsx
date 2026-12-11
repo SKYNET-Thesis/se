@@ -5,8 +5,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityReader } from './ActivityReader';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), complete: vi.fn(), invalidate: vi.fn(), setQueryData: vi.fn(), progressData: { courseId: 'course-1', activities: [] as Array<{ activityId: string; status: 'completed' | 'not_started'; completedAt: string | null }> } }));
+const mocks = vi.hoisted(() => ({ legacyStudentPhysicalUi: false, query: vi.fn(), complete: vi.fn(), invalidate: vi.fn(), setQueryData: vi.fn(), progressData: { courseId: 'course-1', activities: [] as Array<{ activityId: string; status: 'completed' | 'not_started'; completedAt: string | null }> } }));
 
+// PR-S1: the student robot controls are hidden by default; one test turns the legacy UI back on to keep covering its safety checklist.
+vi.mock('../lib/studentPhysical', async (original) => ({ ...(await original<typeof import('../lib/studentPhysical')>()), get STUDENT_PHYSICAL_RUN_UI() { return mocks.legacyStudentPhysicalUi; } }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: () => mocks.query(),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate, setQueryData: mocks.setQueryData }),
@@ -52,7 +54,7 @@ describe('ActivityReader loading isolation', () => {
     });
   });
 
-  afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); mocks.legacyStudentPhysicalUi = false; });
 
   it('shows loading instead of rendering a previous lesson payload for a new activity route', async () => {
     await act(async () => {
@@ -344,7 +346,7 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('Attempt 2 (corrected target)');
     });
 
-    it('TEST N: L5 never displays fake robot success/readiness', async () => {
+    it('TEST N (W5): the readiness step shows a student no robot readiness, station, hardware or preflight panel, and never fakes one', async () => {
       mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
       await act(async () => {
         root.render(
@@ -356,15 +358,27 @@ describe('ActivityReader loading isolation', () => {
         );
         await Promise.resolve();
       });
+      const text = container.textContent ?? '';
+      for (const gone of ['Local Simulation Readiness Check', 'Preflight Safety Check', 'Authoritative Server Gates', 'Classroom Robot Allocation', 'Organization Robot Entitlement', 'CHECKIK', 'Emergency Stop Status', 'Preflight Verified', 'Physical Lab (Gated)', 'Proceed to Physical Experiment', 'Refresh']) expect(text).not.toContain(gone);
+      expect(container.querySelector('[data-testid="student-physical-notice"]')).not.toBeNull();
+      expect(container.querySelector('[aria-label="Robot demonstration"]')).not.toBeNull();
+      expect(text).not.toContain('Robot is ready');
+      expect(text).not.toContain('Execution succeeded');
+    });
 
-      expect(container.textContent).toContain('Robot Readiness / Safety Check');
-      expect(container.textContent).toContain('Physical Lab (Gated)');
-      expect(container.textContent).toContain('Preflight Safety Check');
-      expect(container.textContent).toContain('Qualified Target: Pick & Place — Version 2');
-      expect(container.textContent).toContain('Hardware execution is gated until preflight hardware authorization is enabled (P0.9)');
-      expect(container.textContent).toContain('No fake robot execution or synthetic readiness will be performed');
-      expect(container.textContent).not.toContain('Robot is ready');
-      expect(container.textContent).not.toContain('Execution succeeded');
+    it('TEST N2 (W5): not even the legacy rehearsal switch brings the readiness panel back for a student', async () => {
+      mocks.legacyStudentPhysicalUi = true;
+      mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-5/activities/lesson-5-readiness']}>
+            <Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes>
+          </MemoryRouter>,
+        );
+        await Promise.resolve();
+      });
+      expect(container.textContent).not.toContain('Authoritative Server Gates');
+      expect(container.querySelector('[data-testid="student-physical-notice"]')).not.toBeNull();
     });
 
     it('TEST O: Result/Evidence renders server verdict', async () => {
@@ -428,7 +442,19 @@ describe('ActivityReader loading isolation', () => {
       expect(container.textContent).toContain('eval-l4-pass-v3');
     });
 
-    it('TEST Q: Physical Experiment requires explicit confirmation of all 3 checkboxes to enable execution', async () => {
+    it('TEST Q0 (S1): a student sees no robot controls on the physical lab step, only who runs the robot', async () => {
+      mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
+      await act(async () => {
+        root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-5/activities/lesson-5-physical']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#confirm-and-execute-btn')).toBeNull();
+      expect(container.textContent).not.toContain('Confirm & Execute on Robot');
+      expect(container.querySelector('[data-testid="student-physical-notice"]')?.textContent).toMatch(/instructor/i);
+    });
+
+    it('TEST Q (legacy UI, off in normal builds): Physical Experiment requires explicit confirmation of all 3 checkboxes to enable execution', async () => {
+      mocks.legacyStudentPhysicalUi = true;
       mocks.query.mockReturnValue({ isLoading: false, data: l5QualifiedData });
       await act(async () => {
         root.render(

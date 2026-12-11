@@ -131,15 +131,18 @@ jobs:
           # d03_mig_* databases (and build their own pre-D03 template) on this disposable service container. Without this variable the strict runner would fail them as skipped.
           VISTA_D03_MIGRATION_TEST_URL: ${{ env.MAIN_DB_URL }}
         run: python scripts/run_database_safety_tests.py
-      - name: Apply staged migrations to the DISPOSABLE runner database only (final-schema tests; never a release, writes no ledger row)
-        shell: bash
-        run: |
-          python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
+      - name: Apply staged migration M to the DISPOSABLE runner database only (final-schema tests; never a release, writes no ledger row)
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql
       # The privilege checks run against the FINAL schema, including the two reviewed course-versioning functions (now released by scope Y) (exact-signature allowlist in the verifier).
+      # AB (school AI model registry) is part of the manifest since scope AB: it is applied by the bootstrap and verified by tests/database/test_ab_verifier_postgres.py.
       - name: Staged migration M tests (isolated path; none skipped)
         env:
           VISTA_STAGED_M_DATABASE_URL: ${{ env.MAIN_DB_URL }}
-        run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged
+        run: python scripts/run_database_safety_tests.py --start-directory tests/database_staged --pattern "test_staged_m*.py"
+      - name: Apply staged prerequisite assessment migration to the disposable runner database
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261206_prerequisite_replacement_assessment.sql
+      - name: Apply staged prerequisite retirement migration to the disposable runner database
+        run: python scripts/apply_staged_migration_to_test_database.py --database-url "$MAIN_DB_URL" database/staged-migrations/20261207_retire_course_prerequisites.sql
       - name: Install backend dependencies
         working-directory: services/education-api
         run: npm ci

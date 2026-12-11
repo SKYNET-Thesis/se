@@ -19,11 +19,11 @@ class StaticTests(unittest.TestCase):
         manifest = json.loads((ROOT / "database/migrations/manifest.json").read_text())
         aa, y = scopes["AA"], scopes["Y"]
         self.assertEqual(aa["versions"], [aav.VERSION])
-        self.assertEqual(manifest["migrations"][-1]["version"], aav.VERSION)
+        self.assertIn(aav.VERSION, [m["version"] for m in manifest["migrations"]])
         self.assertEqual(aa["requiresApplied"], y["requiresApplied"] + y["versions"])
         sha = hashlib.sha256((ROOT / f"database/migrations/{aav.VERSION}.sql").read_bytes()).hexdigest()
         self.assertEqual(aa["sha256"], {aav.VERSION: sha})
-        self.assertEqual(manifest["migrations"][-1]["sha256"], sha)
+        self.assertEqual([m["sha256"] for m in manifest["migrations"] if m["version"] == aav.VERSION], [sha])
         self.assertTrue(aa["productionStatus"].startswith("PROPOSED, NOT APPROVED"))
         self.assertEqual(aa["expectedCatalogBefore"], y["expectedCatalogAfter"])
         self.assertEqual({k: aa["expectedCatalogAfter"][k] - aa["expectedCatalogBefore"][k] for k in aa["expectedCatalogAfter"]}, {"tables": 1, "rls_enabled": 1, "policies": 1, "triggers": 0, "functions": 0})

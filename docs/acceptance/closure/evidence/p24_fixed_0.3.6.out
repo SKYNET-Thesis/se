@@ -1,0 +1,2 @@
+EVIDENCE {"step":"P2-4 30 sequential programList","seen":{"ok":19,"program_list_failed":11},"firstFail":{"call":20,"afterMs":5968,"error":"program_list_failed"},"seconds":8.918}
+EVIDENCE {"step":"P2-4 after 65 s pause","ok":true,"error":null}

@@ -1,0 +1,4 @@
+EVIDENCE {"step": "claim A", "state": "CLAIMED"}
+EVIDENCE {"step": "heartbeat bound", "resp": {"stop": false}}
+EVIDENCE {"step": "heartbeat after device re-bound to another robot (FIXTURE)", "resp": {"stop": true}}
+EVIDENCE {"step": "db", "row": "RUNNING"}

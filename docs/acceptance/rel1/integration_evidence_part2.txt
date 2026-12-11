@@ -1,0 +1,12 @@
+== wrong
+EVIDENCE {"scenario": "wrong execution id", "delivery": "REJECTED", "outbox": ["REJECTED", "HTTP 404", 1, "COMPLETED", null]}
+EVIDENCE {"scenario": "wrong device (other device, same school+robot)", "status": 404, "db_unchanged": "COMPLETED|-|2"}
+EVIDENCE {"scenario": "wrong engine (other device)", "status": 404}
+== stopped (server already holds STOPPED)
+EVIDENCE {"step": "existing STOPPED on server", "delivery": "SUPERSEDED", "outbox": ["SUPERSEDED", null, 2, "COMPLETED", "STOPPED"], "db": "STOPPED|STOP_REQUESTED|-"}
+== corrupt outbox file + pending (via --list, the Desktop path)
+EVIDENCE {"list_ok": true, "delivery": "DELIVERED", "quarantined": 1, "db": "COMPLETED|-|2"}
+== revoked device
+EVIDENCE {"scenario": "revoked device", "delivery": "PENDING", "outbox": ["PENDING", "HTTP 401", 2, "COMPLETED", null], "db": "RUNNING|-|-"}
+== permissions
+EVIDENCE {"outbox_dir": "0o700", "files": "all 0o600", "secrets_found": false}

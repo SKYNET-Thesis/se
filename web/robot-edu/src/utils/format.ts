@@ -44,3 +44,13 @@ export function formatClock(ms: number): string {
   const s = ms / 1000;
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 }
+
+/**
+ * Score percentage for display: the exact value with at most two decimals (66.666 -> "66.67%", 80 -> "80%"). It is display only: PASS/FAIL is decided
+ * from the stored score against the pass mark, never from this string, and nothing here rounds a stored value.
+ */
+export function formatPercent(value: number | string | null | undefined, empty = '—'): string {
+  if (value === null || value === undefined) return empty;
+  const number = Number(value);
+  return Number.isFinite(number) ? `${Number(number.toFixed(2))}%` : empty;
+}

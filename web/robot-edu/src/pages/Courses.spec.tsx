@@ -106,4 +106,22 @@ describe('Courses role routing defense', () => {
     expect(container.textContent).toContain('My learning');
     expect(container.textContent).toContain('Welcome back, student.');
   });
+
+  it('course cards state their progress honestly: ready, in progress, completed', async () => {
+    mocks.role = 'student';
+    const c = (id: string, title: string) => ({ id, title, description: null, status: 'published', level: null, tags: [] });
+    mocks.courses.mockResolvedValue({ items: [c('a', 'Course A'), c('b', 'Course B'), c('d', 'Course D')] });
+    mocks.lessons.mockResolvedValue([{}, {}]);
+    mocks.enrollments.mockResolvedValue(['a', 'b', 'd'].map((id) => ({ id: `e-${id}`, course_id: id, status: 'active' })));
+    const path = (id: string, progressPercent: number) => ({ course: { id }, progressPercent, currentLessonId: null, lessons: [] });
+    mocks.coursePaths.mockResolvedValue([path('a', 0), path('b', 40), path('d', 100)]);
+    await act(async () => {
+      root.render(<MemoryRouter initialEntries={['/courses']}><Routes><Route path="/courses" element={<Courses />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const cards = Array.from(container.querySelectorAll('article')).map((a) => a.textContent ?? '');
+    expect(cards[0]).toContain('Ready to start'); expect(cards[0]).toContain('Open course');
+    expect(cards[1]).toContain('In progress'); expect(cards[1]).toContain('Continue course');
+    expect(cards[2]).toContain('Completed'); expect(cards[2]).toContain('Review course'); expect(cards[2]).not.toContain('Continue course');
+  });
 });

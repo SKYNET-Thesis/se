@@ -40,3 +40,25 @@ describe('robot_move_to coordinate fields', () => {
     expect(value(field, max)).toBe(max);
   });
 });
+
+describe('SO-101 practical blocks (Blockly Lab)', () => {
+  it('every block of the practical toolbox is registered and the toolbox offers nothing else', async () => {
+    const { practicalToolbox, PRACTICAL_BLOCK_TYPES } = await import('./blocklyConfig');
+    registerVistaBlocks();
+    const offered = practicalToolbox.contents.flatMap((c) => c.contents.map((b) => b.type));
+    expect(new Set(offered)).toEqual(new Set(PRACTICAL_BLOCK_TYPES));
+    expect(offered.every((t) => t.startsWith('so101_'))).toBe(true);
+    const workspace = new Blockly.Workspace();
+    try { for (const type of offered) expect(workspace.newBlock(type).type).toBe(type); } finally { workspace.dispose(); }
+  });
+
+  it('the joint dropdown lists exactly the five SO-101 arm joints', () => {
+    registerVistaBlocks();
+    const workspace = new Blockly.Workspace();
+    try {
+      const block = workspace.newBlock('so101_move_joint');
+      const options = (block.getField('JOINT') as Blockly.FieldDropdown).getOptions().map((o) => o[1]);
+      expect(options).toEqual(['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll']);
+    } finally { workspace.dispose(); }
+  });
+});

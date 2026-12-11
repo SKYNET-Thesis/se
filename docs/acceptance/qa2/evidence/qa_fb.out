@@ -1,0 +1,19 @@
+EVIDENCE {"step": "approved", "status": 201, "id": "222eb7fa-f43f-4e7e-ac18-c67e1cf5d5c2", "robot": "fe8d8f99"}
+EVIDENCE {"step": "F-B pending", "device": "A", "status": 200, "sees": true, "expected_sees": true, "ok": true}
+EVIDENCE {"step": "F-B pending", "device": "B", "status": 200, "sees": false, "expected_sees": false, "ok": true}
+EVIDENCE {"step": "F-B pending", "device": "unbound", "status": 200, "sees": false, "expected_sees": false, "ok": true}
+EVIDENCE {"step": "F-B pending", "device": "otherschool", "status": 200, "sees": false, "expected_sees": false, "ok": true}
+EVIDENCE {"step": "F-B claim DENIED", "device": "B", "status": 404, "ok": true, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B heartbeat wrong device", "device": "B", "status": 404, "stop": null, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B claim DENIED", "device": "unbound", "status": 404, "ok": true, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B heartbeat wrong device", "device": "unbound", "status": 404, "stop": null, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B claim DENIED", "device": "otherschool", "status": 404, "ok": true, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B heartbeat wrong device", "device": "otherschool", "status": 404, "stop": null, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B device suspended", "status": 401, "ok": true, "detail": "HTTP 401"}
+EVIDENCE {"step": "F-B device revoked", "status": 401, "ok": true, "detail": "HTTP 401"}
+EVIDENCE {"step": "F-B claim A", "status": 200, "ok": true, "state": "CLAIMED"}
+EVIDENCE {"step": "F-B duplicate claim (same device)", "status": 200, "ok": false, "detail": "{'id': '222eb7fa-f43f-4e7e-ac18-c67e1cf5d5c2', 'submissionId': '98431cd0-890a-4a"}
+EVIDENCE {"step": "F-B second device claim", "status": 404, "ok": true, "detail": "HTTP 404"}
+EVIDENCE {"step": "F-B heartbeat claimant A", "status": 200, "stop": false}
+EVIDENCE {"step": "F-B heartbeat wrong device after claim", "status": 404, "stop": null, "detail": "HTTP 404"}
+db RUNNING|3f495937-25bd-4b3c-bb50-5784dc64dc5b

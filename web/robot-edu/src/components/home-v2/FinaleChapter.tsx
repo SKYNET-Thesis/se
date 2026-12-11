@@ -26,7 +26,7 @@ export function FinaleChapter() {
           <p className="max-w-[42ch] text-[18px] leading-[1.55] text-[var(--v2-soft)]">If your class has been assigned Open &amp; Close Gripper, you will find it in My Learning after you sign in.</p>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <Link to={cta.to} className="inline-flex h-12 items-center rounded-[4px] bg-[var(--v2-teal)] px-6 text-[15px] font-semibold text-[var(--v2-void)] transition-[background-color,transform] duration-150 hover:bg-[var(--v2-text)] active:scale-[0.98]">{cta.label}</Link>
-            <Link to="/download" className="inline-flex h-12 items-center text-[15px] font-semibold underline decoration-[var(--v2-line-strong)] decoration-2 underline-offset-[7px] hover:decoration-[var(--v2-teal)]">Download Lab Station</Link>
+            <Link to="/download" className="inline-flex h-12 items-center text-[15px] font-semibold underline decoration-[var(--v2-line-strong)] decoration-2 underline-offset-[7px] hover:decoration-[var(--v2-teal)]">Desktop for Instructors & Operators</Link>
             <a href="#v2-lesson" className="inline-flex h-12 items-center text-[15px] font-semibold underline decoration-[var(--v2-line-strong)] decoration-2 underline-offset-[7px] hover:decoration-[var(--v2-teal)]">Play lesson one again</a>
           </div>
         </div>
@@ -38,7 +38,7 @@ export function FinaleChapter() {
             <h2 className="text-[14px] font-semibold text-[var(--v2-muted)]">On this page</h2>
             <ul className="mt-3 grid grid-cols-2 gap-x-6">
               {NAV.map((n) => <li key={n.id}><a href={`#${n.id}`} className="inline-flex min-h-11 items-center text-[16px] transition-colors hover:text-[var(--v2-teal)]">{n.label}</a></li>)}
-              <li><Link to="/download" className="inline-flex min-h-11 items-center text-[16px] transition-colors hover:text-[var(--v2-teal)]">Download Lab Station</Link></li>
+              <li><Link to="/download" className="inline-flex min-h-11 items-center text-[16px] transition-colors hover:text-[var(--v2-teal)]">Desktop for Instructors & Operators</Link></li>
               <li><a href="#top" className="inline-flex min-h-11 items-center text-[16px] transition-colors hover:text-[var(--v2-teal)]">Back to top</a></li>
             </ul>
           </nav>

@@ -1,5 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { ActivityProgressService } from './activity-progress.service';
-import { createDb, createStudent, createSystemAdmin, createWorld, describeDb, joinClassroom, schoolAdminUser, type Db } from './db-test-support';
+import { createClassroom, createDb, createStudent, createSystemAdmin, createWorld, describeDb, joinClassroom, schoolAdminUser, type Db } from './db-test-support';
+import { CourseDiscoveryService } from './course-discovery.service';
+import { unmetCoursePrerequisitesSql } from './course-prerequisites';
+import { EducationAdminService } from '../education-admin/education-admin.service';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
 import { LearningInsightsService } from './learning-insights.service';
 import { LearningScopeService } from './learning-scope.service';
@@ -25,6 +29,78 @@ describeDb('real PostgreSQL learning progression journey', () => {
   afterAll(async () => { await db.$disconnect(); });
 
   const content = (stem: string) => ({ type: 'single_choice', difficulty: 'easy', cognitiveLevel: 'understand', stem, options: [{ id: 'a', text: 'Yes' }, { id: 'b', text: 'No' }], answerKey: ['a'], explanation: 'because' });
+
+  it('allows archival after the replacement quiz is deliverable and uses the graded pass for prerequisite credit', async () => {
+    const world = await createWorld(db);
+    const admin = await createSystemAdmin(db);
+    const scope = new LearningScopeService(db as never);
+    const education = new EducationAdminService(db as never, scope, {} as never, {} as never, enrollments);
+    const discovery = new CourseDiscoveryService(db as never, enrollments);
+    const source = await db.learning_courses.create({ data: { title: 'Original prerequisite', status: 'published' } });
+    const originalLesson = await db.learning_lessons.create({ data: { course_id: source.id, title: 'Original material', ordinal: 1 } });
+    await db.learning_courses.update({ where: { id: source.id }, data: { curriculum_locked: true } });
+    await db.learning_courses.update({ where: { id: world.course.id }, data: { prerequisite_course_ids: [source.id] } });
+    const [assessment, retry] = await Promise.all([
+      learning.preparePrerequisiteAssessment(admin, source.id), learning.preparePrerequisiteAssessment(admin, source.id),
+    ]);
+    expect(retry).toEqual(assessment);
+    await expect(learning.archiveCourse(admin, source.id)).rejects.toMatchObject({ response: { code: 'COURSE_ARCHIVE_PREREQUISITE' } });
+
+    const lesson = await db.learning_lessons.findFirstOrThrow({ where: { course_id: assessment.id }, include: { learning_sections: { include: { learning_activities: true } } } });
+    const quiz = await db.learning_assignments.findFirstOrThrow({ where: { lesson_id: lesson.id } });
+    const objective = await db.learning_objectives.create({ data: { lesson_id: lesson.id, code: 'READINESS', description: 'Demonstrate prerequisite knowledge' } });
+    const question = await bank.createQuestion(admin, { courseId: assessment.id, lessonId: lesson.id, code: 'CHECK' } as never);
+    const version = await bank.createVersion(admin, question.id, content('Is this correct?') as never);
+    await bank.mapObjectives(admin, version.id, { objectiveIds: [objective.id] } as never);
+    await bank.submitReview(admin, version.id);
+    await bank.publish(admin, version.id);
+    await bank.addToAssignment(admin, quiz.id, { questionVersionId: version.id, ordinal: 1, points: 1 } as never);
+    const [section] = lesson.learning_sections;
+    await db.learning_sections.update({ where: { id: section.id }, data: { status: 'published' } });
+    await db.learning_activities.update({ where: { id: section.learning_activities[0].id }, data: { status: 'published' } });
+    await learning.publishCourse(admin, assessment.id);
+    await expect(learning.archiveCourse(admin, source.id)).rejects.toMatchObject({ response: { code: 'COURSE_ARCHIVE_PREREQUISITE' } });
+
+    const offering = await education.createCourseOffering(admin, world.org.id, { courseId: assessment.id, code: 'REPLACEMENT' });
+    await education.activateCourseOffering(admin, world.org.id, offering.id);
+    const classroom = await createClassroom(db, world.org.id, offering.id, 'REPLACEMENT');
+    await db.learning_classrooms.updateMany({ where: { id: { in: [classroom.id, world.room.id] } }, data: { self_enrollment_open: true } });
+    const delivery = await learning.createQuizDelivery(admin, classroom.id, { canonicalAssignmentId: quiz.id }) as { id: string };
+    await learning.publishAssignment(admin, classroom.id, quiz.id);
+    await expect(learning.archiveCourse(admin, source.id)).resolves.toMatchObject({ status: 'archived' });
+    const otherSchool = await createWorld(db);
+    await expect(education.createCourseOffering(admin, otherSchool.org.id, { courseId: world.course.id, code: 'DEPENDENT' }))
+      .rejects.toThrow(/replacement assessment at this school first/);
+
+    const role = await db.roles.findUniqueOrThrow({ where: { code: 'student' } });
+    const student = await createStudent(db, { org: world.org, role });
+    const learner = { authUserId: 'learner', vistaUserId: student.user.id, email: 'learner@test', status: 'active', systemRoleCodes: [], systemPermissions: [],
+      memberships: [{ id: student.membership.id, organizationId: world.org.id, roleCode: 'student', status: 'active', permissions: ['learning.work.write'] }] };
+    const joinDependent = () => discovery.enroll(learner, world.room.id);
+    const unmet = () => db.$queryRaw(Prisma.sql`
+      SELECT ${unmetCoursePrerequisitesSql(Prisma.sql`${world.course.id}::uuid`, learner.vistaUserId, { mode: 'all' })} AS prerequisites`);
+    await expect(joinDependent()).rejects.toMatchObject({ response: { reasonCodes: ['PREREQUISITE_NOT_MET'] } });
+    expect(await unmet()).toEqual([{ prerequisites: [{ id: source.id, title: `Replacement assessment: ${source.title}` }] }]);
+    await discovery.enroll(learner, classroom.id);
+    const submit = async (optionId: string) => {
+      const attempt = await learning.startAttempt(learner, delivery.id) as { id: string };
+      return progression.submitKnowledgeCheck(learner, attempt.id, { answers: [{ questionId: version.id, optionId }] });
+    };
+    expect(await submit('b')).toMatchObject({ passed: false });
+    await expect(joinDependent()).rejects.toMatchObject({ response: { reasonCodes: ['PREREQUISITE_NOT_MET'] } });
+    expect(await submit('a')).toMatchObject({ passed: true });
+    await expect(joinDependent()).resolves.toMatchObject({ status: 'enrolled' });
+    expect(await unmet()).toEqual([{ prerequisites: [] }]);
+    const path = await learning.learningPath(learner);
+    expect(path.courses).toContainEqual(expect.objectContaining({ id: world.course.id, unmetPrerequisites: [] }));
+    expect(await db.learning_lesson_progress.count({ where: { learner_user_id: student.user.id, lesson_id: originalLesson.id } })).toBe(0);
+
+    const graduate = await createStudent(db, { org: world.org, role });
+    await db.learning_lesson_progress.create({ data: {
+      learner_user_id: graduate.user.id, lesson_id: originalLesson.id, status: 'completed', progress_percent: 100,
+    } });
+    await expect(discovery.enroll({ ...learner, vistaUserId: graduate.user.id }, world.room.id)).resolves.toMatchObject({ status: 'enrolled' });
+  });
 
   async function fixture() {
     const admin = await createSystemAdmin(db);
@@ -103,12 +179,12 @@ describeDb('real PostgreSQL learning progression journey', () => {
     const f = await fixture();
     const before = await insights.learnerProgress(f.admin, f.x.room.id);
     expect(before).toHaveLength(1);
-    expect(before[0]).toMatchObject({ learnerUserId: f.s.user.id, lessonCount: 2, lessonsCompleted: 0, progressPercent: 0, attemptsSubmitted: 0, bestScore: null });
+    expect(before[0]).toMatchObject({ learnerUserId: f.s.user.id, lessonCount: 2, lessonsCompleted: 0, progressPercent: 0, attemptsSubmitted: 0, quizzesPassed: 0, quizzesApplicable: 1, rubricsGraded: 0, rubricsApplicable: 0, latestOfficialGrade: null });
     await activities.completeSelfReport(f.user, f.reading1.id);
     const a = await learning.startAttempt(f.user, f.quizDelivery.id) as { id: string };
     await progression.submitKnowledgeCheck(f.user, a.id, answers(f, 'a', 'a'));
     const after = (await insights.learnerProgress(f.admin, f.x.room.id))[0];
-    expect(after).toMatchObject({ lessonsCompleted: 1, progressPercent: 50, attemptsSubmitted: 1, bestScore: 100 });
+    expect(after).toMatchObject({ lessonsCompleted: 1, progressPercent: 50, attemptsSubmitted: 1, quizzesPassed: 1, quizzesApplicable: 1 });
     expect(after.progressPercent).toBe((await progression.coursePath(f.user, f.x.course.id)).progressPercent);
 
     const outsider = schoolAdminUser((await createWorld(db)).org.id);
@@ -142,7 +218,7 @@ describeDb('real PostgreSQL learning progression journey', () => {
     expect(results[0]).toMatchObject({ learnerUserId: f.s.user.id, quizTitle: 'Quiz' });
 
     const drill = await insights.learnerLessonProgress(f.admin, f.x.room.id, f.s.user.id);
-    expect(drill.lessons.map((l) => [l.ordinal, l.status, l.bestQuizScore, l.attempts])).toEqual([[1, 'completed', 100, 2], [2, 'not_started', null, 0]]);
+    expect(drill.lessons.map((l) => [l.ordinal, l.status, l.assignments.map((x) => x.quiz?.bestScore ?? null), l.attempts])).toEqual([[1, 'completed', [100], 2], [2, 'not_started', [], 0]]);
 
     // another school's admin, a student, and a learner who is not enrolled in this classroom are all refused
     const outsider = schoolAdminUser((await createWorld(db)).org.id);

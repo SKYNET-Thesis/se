@@ -5,7 +5,7 @@ Transport: the agent only makes outbound requests (https, or http ONLY to a loop
 it never opens a serial port; student code runs in the bubblewrap sandbox and is turned into a validated plan that is simulated with the MOCK engine.
 Recovery: no local job state. A killed agent simply lets its lease expire; the API requeues the job (bounded attempts).
 """
-import argparse, base64, json, os, stat, sys, threading, time, urllib.error, urllib.request
+import argparse, base64, contextlib, fcntl, hashlib, json, uuid, os, stat, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -44,7 +44,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class ApiError(Exception):
-    def __init__(self, status, body): super().__init__(f'HTTP {status}'); self.status, self.body = status, body
+    def __init__(self, status, body, retry_after=None): super().__init__(f'HTTP {status}'); self.status, self.body, self.retry_after = status, body, retry_after
 
 
 def check_base(base):
@@ -75,6 +75,13 @@ class Identity:
 
     def sign(self, message): return b64u(self.key.sign(message.encode()))
 
+    def fingerprint(self): return hashlib.sha256(self.key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).hexdigest()
+
+
+def _retry_after(error):
+    try: return max(0, min(int(error.headers.get('Retry-After', '')), 3600))     # seconds form only; anything else is ignored
+    except (TypeError, ValueError, AttributeError): return None
+
 
 def http(method, url, body=None, token=None, timeout=15):
     data = None if body is None else json.dumps(body).encode()
@@ -86,7 +93,7 @@ def http(method, url, body=None, token=None, timeout=15):
     except urllib.error.HTTPError as e:
         try: payload = json.loads(e.read(65536))
         except Exception: payload = {}
-        raise ApiError(e.code, payload)
+        raise ApiError(e.code, payload, _retry_after(e))
 
 
 def enroll(api_base, code, path):
@@ -100,18 +107,103 @@ def enroll(api_base, code, path):
     log('enrolled', deviceId=start['deviceId'])
 
 
+class TokenStore:
+    """Short-lived device ACCESS token kept between the Edge processes of ONE identity (`--list`, `--run`, `--flush` are separate processes), so each of them does not spend two of the
+    device's few authentications per minute. One file per (API origin, device id, key fingerprint): another device, API or key can never read it. 0600 in a 0700 directory, atomic
+    writes, a file lock so two simultaneous processes authenticate once. It holds the token only until it expires (a server-chosen 15 minutes) and never the private key.
+    It also remembers a rate-limit cool-down so repeated calls do not hammer the server while it is saying 429."""
+    MARGIN_S = 60
+
+    def __init__(self, directory, ident, now=time.time):
+        self.dir, self.now, self.ident = str(directory), now, ident
+        key = hashlib.sha256(f'{ident.api}|{ident.device_id}|{ident.fingerprint()}'.encode()).hexdigest()[:24]
+        self.path = os.path.join(self.dir, f'{key}.json')
+
+    @contextlib.contextmanager
+    def locked(self):
+        os.makedirs(self.dir, mode=0o700, exist_ok=True); os.chmod(self.dir, 0o700)
+        fd = os.open(os.path.join(self.dir, '.lock'), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX); yield
+        finally: os.close(fd)
+
+    def _read(self):
+        try:
+            with open(self.path, 'rb') as f: data = json.loads(f.read(8192))
+        except (OSError, ValueError): return None
+        ok = (isinstance(data, dict) and data.get('deviceId') == self.ident.device_id and data.get('api') == self.ident.api and data.get('fp') == self.ident.fingerprint())
+        return data if ok else None
+
+    def load(self):
+        """(token, exp) while it is valid beyond the margin, else None. Never trusts a file for another device/API/key."""
+        d = self._read()
+        t, exp = (d or {}).get('token'), (d or {}).get('exp')
+        if isinstance(t, str) and t.startswith('vd1.') and isinstance(exp, (int, float)) and exp - self.MARGIN_S > self.now(): return t, exp
+        return None
+
+    def blocked_for(self):
+        until = (self._read() or {}).get('blockedUntil')
+        return max(0, until - self.now()) if isinstance(until, (int, float)) else 0
+
+    def _write(self, data):
+        tmp = os.path.join(self.dir, f'.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}')
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, 'w') as f: json.dump({'deviceId': self.ident.device_id, 'api': self.ident.api, 'fp': self.ident.fingerprint(), **data}, f); f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        except BaseException:
+            with contextlib.suppress(OSError): os.unlink(tmp)
+            raise
+
+    def save(self, token, exp):
+        with contextlib.suppress(OSError): self._write({'token': token, 'exp': exp})        # a cache that cannot be written only costs one more authentication
+
+    def block(self, seconds):
+        with contextlib.suppress(OSError): self._write({'blockedUntil': self.now() + seconds})
+
+    def clear(self):
+        with contextlib.suppress(OSError): os.unlink(self.path)
+
+
+COOLDOWN_S = 30     # the server's per-device window is one minute and it sends no Retry-After: wait this long before asking again after a 429
+
+
 class Session:
-    """Device access token, renewed 60 s before expiry. Any auth failure drops the token so the next call re-authenticates."""
-    def __init__(self, ident): self.ident, self.token, self.exp = ident, None, 0
+    """Device access token, renewed 60 s before expiry. Any auth failure drops the token so the next call re-authenticates.
+    With a TokenStore the token is shared between processes of the same identity; a 401 on a SHARED token (revoked, rotated, or simply expired early) clears it and
+    authenticates ONCE more. 403/429 are never retried here (429 starts a cool-down instead); revocation is still decided by the server on every request."""
+    def __init__(self, ident, store=None): self.ident, self.token, self.exp, self.store, self.shared = ident, None, 0, store, False
+    def _authenticate(self):
+        ch = http('POST', f'{self.ident.api}/devices/auth/challenge', {'deviceId': self.ident.device_id})
+        tok = http('POST', f'{self.ident.api}/devices/auth/token', {'deviceId': self.ident.device_id, 'nonce': ch['nonce'], 'signature': self.ident.sign(f"vista-device-auth:v1:{self.ident.device_id}:{ch['nonce']}")})
+        self.token, self.exp, self.shared = tok['accessToken'], time.time() + int(tok['expiresIn']), False
     def get(self):
-        if self.token is None or time.time() > self.exp - 60:
-            ch = http('POST', f'{self.ident.api}/devices/auth/challenge', {'deviceId': self.ident.device_id})
-            tok = http('POST', f'{self.ident.api}/devices/auth/token', {'deviceId': self.ident.device_id, 'nonce': ch['nonce'], 'signature': self.ident.sign(f"vista-device-auth:v1:{self.ident.device_id}:{ch['nonce']}")})
-            self.token, self.exp = tok['accessToken'], time.time() + int(tok['expiresIn'])
+        if self.token is not None and time.time() <= self.exp - 60: return self.token
+        if self.store is None: self._authenticate(); return self.token
+        with self.store.locked():
+            cached = self.store.load()
+            if cached: self.token, self.exp, self.shared = cached[0], cached[1], True; return self.token
+            wait = self.store.blocked_for()
+            if wait > 0: raise ApiError(429, {'code': 'AUTH_COOLDOWN'}, int(wait) + 1)
+            try: self._authenticate()
+            except ApiError as e:
+                if e.status == 429: self.store.block(e.retry_after or COOLDOWN_S)
+                raise
+            self.store.save(self.token, self.exp)
         return self.token
+    def _drop(self):
+        self.token = None
+        if self.store is not None and self.shared:
+            with self.store.locked(): self.store.clear()
     def call(self, method, path, body=None):
         try:
             return http(method, f'{self.ident.api}{path}', body, self.get())
+        except ApiError as e:
+            if e.status != 401: raise
+            was_shared = self.shared; self._drop()
+            if not was_shared: raise
+        try:
+            return http(method, f'{self.ident.api}{path}', body, self.get())     # one more try with a fresh token; a second 401 is final
         except ApiError as e:
             if e.status == 401: self.token = None
             raise

@@ -52,10 +52,15 @@ test('School Admin imports students in the UI and receives one-time temporary cr
     schoolCode = line[0]; temp[code] = line[2]; remember(`ui-temp:${code}`, line[2]);
   }
   expect(schoolCode).toBeTruthy();
-  await expect(review.getByRole('button', { name: 'Copy all credentials' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Export Account List' })).toBeVisible();     // ACC1: the bulk hand-off is the Account List export (the old bulk-copy button was retired)
+  await expect(review.getByRole('button', { name: /Copy Temporary Password/ }).first()).toBeVisible();
   expect(await page.locator('body').innerText()).not.toMatch(ALIAS);
   // credentials are held only while the result is open
   await review.getByRole('button', { name: 'Done' }).click();
+  // ACC1: credentials never downloaded are guarded; only the explicit choice discards them.
+  const guard = page.getByRole('dialog', { name: 'Login details not downloaded' });
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button', { name: 'Close anyway' }).click();
   await expect(page.getByText(temp[codes[0]])).toHaveCount(0);
 });
 
@@ -181,6 +186,10 @@ test('School Admin imports students into a classroom from the classroom page: a 
   }
   expect(await page.locator('body').innerText()).not.toMatch(ALIAS);
   await dialog.getByRole('button', { name: 'Done' }).click();
+  // ACC1: credentials never downloaded are guarded; only the explicit choice discards them.
+  const guard = page.getByRole('dialog', { name: 'Login details not downloaded' });
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button', { name: 'Close anyway' }).click();
 
   // the roster now lists both new students; the credentials are gone from the page
   await expect(page.getByText('Class One').first()).toBeVisible(); await expect(page.getByText('Class Two').first()).toBeVisible();

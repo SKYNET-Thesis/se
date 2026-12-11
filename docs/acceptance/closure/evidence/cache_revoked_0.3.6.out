@@ -1,0 +1,1 @@
+EVIDENCE {"step":"P2-4 reused token vs revoked device","rows":[["list (device active)",true],["list right after device suspended","station_inconsistent:edge_identity_rejected"],["list right after device revoked","station_inconsistent:edge_identity_rejected"],["list after restore",true]]}

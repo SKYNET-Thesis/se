@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Apple, Laptop, MonitorDown, Terminal } from 'lucide-react';
 import { desktopRelease, detectDesktopArchitecture, detectDesktopOS, isSafePublicDownloadUrl, type DesktopArchitecture, type DesktopOS } from '../data/desktop-release';
-import { desktopLabReturnPath } from '../lib/desktopLabLink';
 
 const PLATFORMS: Array<{ id: Exclude<DesktopOS, 'unknown'>; label: string; Icon: typeof Apple }> = [
   { id: 'macos', label: 'macOS', Icon: Apple },
@@ -25,7 +24,6 @@ function readBrowserHints(): { os: DesktopOS; architecture: DesktopArchitecture;
 }
 
 export function DownloadPage() {
-  const returnTo = desktopLabReturnPath(new URLSearchParams(window.location.search).get('returnTo'));
   const initial = readBrowserHints();
   const [selectedOS, setSelectedOS] = useState<DesktopOS>(initial.os);
   const [architecture, setArchitecture] = useState<DesktopArchitecture>(initial.architecture);
@@ -55,7 +53,7 @@ export function DownloadPage() {
             <span aria-hidden="true" className="h-5 w-px bg-[#E1E1E4]" />
             <span className="text-sm text-[#475467]">Lab Station</span>
           </div>
-          <a href={returnTo || '/'} className="text-sm font-medium text-[#475467] underline decoration-[#d0d0d4] underline-offset-4 hover:text-[#141519]">{returnTo ? 'Back to assigned Lab' : 'Back to VISTA'}</a>
+          <a href="/" className="text-sm font-medium text-[#475467] underline decoration-[#d0d0d4] underline-offset-4 hover:text-[#141519]">Back to VISTA</a>
         </header>
 
         <section aria-labelledby="download-title" className="pt-12 sm:pt-16">
@@ -85,6 +83,7 @@ export function DownloadPage() {
             <h2 id="app-title" className="text-[30px] font-medium tracking-[-0.025em]">VISTA Lab Station</h2>
             <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-medium text-[#2455A5]">Version {desktopRelease.version} · release candidate</span>
           </div>
+          <p className="mt-3 max-w-[68ch] text-[15px] leading-6 text-[#475467]" data-testid="desktop-audience">VISTA Lab Station is for Instructors and Operators who run the SO-101 robot. Students do not need it: they learn, program, simulate and submit on the VISTA web LMS.</p>
           <p className="mt-3 max-w-[68ch] text-[15px] leading-6 text-[#475467]">This candidate has not been approved for public distribution. Download links will be enabled after release review and publication.</p>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">

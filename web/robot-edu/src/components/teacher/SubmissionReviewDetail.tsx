@@ -19,6 +19,12 @@ import { RobotExecutionPanel } from '../robot/RobotExecutionPanel';
 import { PythonSourceViewer } from '../learning/PythonSourceViewer';
 import { PythonSimulationEvidence } from './PythonSimulationEvidence';
 
+/** Number of robot commands: the stored program's steps, else what the Edge reported for the submitted run. Null when neither says. */
+const commandCount = (program: unknown, simulation: unknown): number | null => {
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : null);
+  return count((program as { steps?: unknown } | null)?.steps) ?? count((simulation as { steps?: unknown } | null)?.steps);
+};
+
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
 
 const Card = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
@@ -144,13 +150,20 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
                 <Meta plain label="Validation" value={validationSummary(item.program_version.validationResult)} />
                 <Meta plain label="Change note" value={item.program_version.changeSummary?.trim() || '—'} />
               </dl>
-              {(item.program_version.workspaceJson as { language?: string } | null)?.language === 'python' ? (
+              {['python', 'blockly'].includes((item.program_version.workspaceJson as { language?: string } | null)?.language ?? '') ? (
                 <div data-testid="python-submission">
-                  <p className="mb-2 text-[13px] text-ink-muted">Python program, run in <strong>simulation only</strong> on an Edge device in a sandbox (no robot was moved). Nothing is graded automatically.</p>
+                  <p className="mb-2 text-[13px] text-ink-muted">{(item.program_version.workspaceJson as { language?: string }).language === 'blockly' ? 'Blockly program (the Python below was generated from the student’s blocks), run in ' : 'Python program, run in '}<strong>simulation only</strong> on an Edge device in a sandbox (no robot was moved). Nothing is graded automatically.</p>
                   <PythonSourceViewer source={String((item.program_version.workspaceJson as { source?: string }).source ?? '')} />
+                  {(item.program_version.workspaceJson as { language?: string; blocklyWorkspace?: Record<string, unknown> }).language === 'blockly' && (item.program_version.workspaceJson as { blocklyWorkspace?: Record<string, unknown> }).blocklyWorkspace && (
+                    <details className="mt-3" data-testid="blockly-submission-blocks"><summary className="cursor-pointer text-[13px] font-semibold text-ink">Student’s blocks (display only; the Python above is what ran)</summary>
+                      <div className="relative mt-2 h-80 overflow-hidden rounded-md border border-line">
+                        <Suspense fallback={<p className="p-4 text-sm text-ink-muted">Loading blocks…</p>}>
+                          <BlocklyCanvas key={`${item.program_version.id}-blocks`} initialState={(item.program_version.workspaceJson as { blocklyWorkspace: Record<string, unknown> }).blocklyWorkspace} readOnly onReady={(workspace) => { const fit = workspace as unknown as { zoomToFit?: () => void }; window.setTimeout(() => fit.zoomToFit?.(), 0); }} />
+                        </Suspense>
+                      </div>
+                    </details>)}
                   <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Simulated robot plan ({(item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps?.length ?? 0} commands)</h4>
                   <ol className="max-h-48 list-decimal overflow-auto rounded-md border border-line bg-white py-2 pl-8 pr-3 text-xs text-ink">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
-                  {classroomId ? <RobotExecutionPanel submissionId={submissionId} classroomId={classroomId} token={token} /> : null}
                 </div>
               ) : (<>
               <div className="relative h-96 overflow-hidden rounded-md border border-line" data-testid="readonly-blockly">
@@ -173,6 +186,8 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           {item.experiments.length ? <div className="mt-4 space-y-3">{item.experiments.map((experiment) => <EvidenceCard key={experiment.id} evidence={experiment} />)}</div> : item.python_simulation ? null : <p className="mt-3 text-sm text-ink-muted">No simulation or experiment evidence is stored for this submission.</p>}
           {item.python_simulation && <PythonSimulationEvidence evidence={item.python_simulation} />}
         </Card>
+
+        {classroomId && ['python', 'blockly'].includes((item.program_version?.workspaceJson as { language?: string } | null)?.language ?? '') ? <RobotExecutionPanel variant="card" submissionId={submissionId} classroomId={classroomId} token={token} summary={{ student: item.full_name, assignment: item.assignment_title, language: (item.program_version?.workspaceJson as { language?: string } | null)?.language ?? null, commands: commandCount(item.program_version?.robotProgram, item.python_simulation?.simulation), sourceSha256: (item.program_version?.workspaceJson as { sourceSha256?: string } | null)?.sourceSha256 ?? null }} /> : null}
 
         <Card title="Attachments">
           {files.isLoading && <p className="text-sm text-ink-muted">Loading attachments…</p>}

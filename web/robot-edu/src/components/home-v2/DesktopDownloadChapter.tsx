@@ -65,7 +65,7 @@ export function DesktopDownloadChapter() {
             <p className="v2-mono text-[12px] uppercase tracking-[0.16em] text-[var(--v2-teal)]">Quick Start</p>
             <h2 id="v2-download-title" data-reveal className="v2-display mt-4 text-[var(--v2-head)] font-medium">Download VISTA Desktop</h2>
           </div>
-          <p data-reveal className="max-w-[46ch] text-[15px] leading-6 text-[var(--v2-muted)]">VISTA Lab Station for Ubuntu (amd64). The download is enabled only after the published release has been verified.</p>
+          <p data-reveal className="max-w-[46ch] text-[15px] leading-6 text-[var(--v2-muted)]">VISTA Lab Station for Ubuntu (amd64), for Instructors and Operators who run the SO-101. Students use the VISTA web LMS and need no download. The download is enabled only after the published release has been verified.</p>
         </div>
 
         <div className="mt-10 flex flex-wrap gap-2 border-b border-[var(--v2-line-strong)]" role="tablist" aria-label="Installation options" onKeyDown={(event) => moveTabFocus(event, tab, setTab)}>
@@ -88,7 +88,7 @@ export function DesktopDownloadChapter() {
                 </div>
                 <p className="v2-mono mt-4 text-xs text-[var(--v2-soft)]">{DESKTOP_RELEASE.platformLabel} · .deb · v{DESKTOP_RELEASE.version}</p>
                 {DESKTOP_RELEASE.verification && <p className="v2-mono mt-1 text-xs text-[var(--v2-soft)]">{formatSize(DESKTOP_RELEASE.verification.sizeBytes)}</p>}
-                <p className="mt-2 text-sm leading-5 text-[var(--v2-muted)]">VISTA Lab Station: the student Simulation Lab for Ubuntu. The Simulation Profile runs on its own; the Robotics Profile needs an external Python environment (see Requirements).</p>
+                <p className="mt-2 text-sm leading-5 text-[var(--v2-muted)]">VISTA Lab Station: the Desktop app for Instructors and Operators (not required for students). The Simulation Profile runs on its own; the Robotics Profile needs an external Python environment (see Requirements).</p>
                 <div className="mt-auto pt-6">
                   {available
                     ? <a href={DESKTOP_RELEASE.url} className="inline-flex min-h-11 w-full items-center justify-center border border-[var(--v2-teal)] bg-[var(--v2-teal)]/10 px-4 text-sm font-medium text-[var(--v2-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--v2-teal)]">Download DEB</a>
@@ -127,7 +127,7 @@ export function DesktopDownloadChapter() {
               <li>Download the DEB and verify its checksum against the published <code className="v2-mono">SHA256SUMS</code> (Command Line tab).</li>
               <li>Install with <code className="v2-mono">sudo apt install /tmp/vista-lab-station.deb</code>; APT resolves the dependencies.</li>
               <li>Launch “VISTA Lab Station” from the application menu or with <code className="v2-mono">gtk-launch vista-lab-station</code>.</li>
-              <li>Sign in with your student account; assignments and evidence stay in the VISTA web app.</li>
+              <li>Sign in with your Instructor or Operator account; assignments, grading and evidence stay in the VISTA web app.</li>
             </ol></div>
             <p>Windows and macOS builds are not yet available. There is no AppImage.</p>
           </div>}

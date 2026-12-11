@@ -1,0 +1,5 @@
+EVIDENCE {"step":"login","ok":true}
+EVIDENCE {"step":"S4 tampered plan hash","listed":true,"valid":false}
+EVIDENCE {"step":"S4 start tampered","startOk":false,"startError":"program_not_listed","last":null,"db":"APPROVED|-|-|false|-"}
+EVIDENCE {"step":"S4 expired execution","listed":false,"last":null,"db":"TIMED_OUT|NOT_STARTED_IN_TIME|-|false|-"}
+EVIDENCE {"step":"S4 Lab Session ended before claim","endResp":"[201, {\"id\": \"ac111d4f-14ef-426e-82ed-2ef311d6c6d3\", \"classroomId\": \"18e62f8a-2667-40ce-92de-91bbb9edd1f5\", \"robotId\": \"","listed":true,"valid":true,"startOk":true,"last":{"state":"FAILED","code":"PROCESS_EXIT_1","detail":"^^^^^^^^^^^^^^^^^^^^^^^\n^^^^^^^^^^^^^^^^\n  File \"/home/quangduc/Code/vista/se-qa2/edge/ubuntu-agent/vista_edge/agent.py\", line 89, in http\n    raise ApiError(e."},"db":"APPROVED|-|-|false|-"}

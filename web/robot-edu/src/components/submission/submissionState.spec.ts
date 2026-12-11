@@ -65,3 +65,14 @@ describe('formatting', () => {
     expect(gradeSummary([{ awardedPoints: '4', maxPoints: 10 }, { awardedPoints: 2.5, maxPoints: '5' }])).toEqual({ awarded: 6.5, max: 15 });
   });
 });
+
+describe('Blockly practical kind', () => {
+  it('constraints.language = blockly is its own kind, never the schematic programming kind', async () => {
+    const { assignmentKind, kindLabel } = await import('./submissionState');
+    expect(assignmentKind({ language: 'blockly' })).toBe('blockly');
+    expect(assignmentKind({ language: 'blockly', kind: 'symbolic_program' })).toBe('blockly');
+    expect(assignmentKind({ language: 'python' })).toBe('python');
+    expect(assignmentKind({ kind: 'symbolic_program' })).toBe('programming');
+    expect(kindLabel.blockly).toBe('Blockly practical');
+  });
+});

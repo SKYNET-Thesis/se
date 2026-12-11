@@ -5,6 +5,7 @@ import { ChevronLeftIcon, FileQuestionIcon, LockIcon } from 'lucide-react';
 import { ApiError, catalogApi, progressionApi } from '../lib/api';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
+import { LoadingState } from '../components/ui/LoadingState';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LinkButton } from '../components/ui/LinkButton';
@@ -20,7 +21,7 @@ export function LessonViewer() {
   // Same key and function as the course shell, so this is one request, not two. The level is the course's own structured level.
   const pathQuery = useQuery({ queryKey: ['course-learning-shell', courseId, session?.user.id], queryFn: () => progressionApi.coursePath(courseId, session?.access_token ?? ''), enabled: Boolean(session?.access_token && courseId), staleTime: 30_000 });
   const showPythonLab = isAdvancedLevel(pathQuery.data?.course.level);
-  if (authLoading || (lessonQuery.isLoading && !lesson)) return <div className="mx-auto flex w-full max-w-5xl items-center justify-center px-4 py-20 text-sm text-ink-muted">Loading lesson…</div>;
+  if (authLoading || (lessonQuery.isLoading && !lesson)) return <div className="mx-auto w-full max-w-5xl px-4"><LoadingState label="Loading lesson…" /></div>;
   if (lessonQuery.isError || !lesson) {
     const message = lessonQuery.error instanceof Error ? lessonQuery.error.message : 'This module could not be loaded.';
     // A 409 here is the progression rule talking: say so, and name what to finish, instead of a generic "unavailable".

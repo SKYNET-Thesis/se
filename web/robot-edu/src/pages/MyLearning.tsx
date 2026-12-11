@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Tabs } from '../components/ui/Tabs';
+import { Alert } from '../components/ui/Alert';
+import { LoadingState } from '../components/ui/LoadingState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { countLabel } from '../lib/terms';
 import { progressionApi, type ApiStudentQuiz, type CoursePathResponse } from '../lib/api';
+import { formatPercent } from '../utils/format';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { describeLearningLoadFailure } from '../queries/learningLoadError';
 import { cn } from '../utils/cn';
@@ -98,43 +102,19 @@ export function MyLearning() {
 
   const hasAnyLearning = courses.length > 0 || quizzes.length > 0;
 
-  const handleTabKeyDown = (e: React.KeyboardEvent, index: number) => {
-    let targetIndex = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      targetIndex = (index + 1) % MY_LEARNING_TABS.length;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      targetIndex = (index - 1 + MY_LEARNING_TABS.length) % MY_LEARNING_TABS.length;
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      targetIndex = 0;
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      targetIndex = MY_LEARNING_TABS.length - 1;
-    }
-
-    if (targetIndex >= 0) {
-      const nextTab = MY_LEARNING_TABS[targetIndex];
-      setActiveTab(nextTab.id);
-      const tabElement = document.getElementById(`tab-${nextTab.id}`);
-      tabElement?.focus();
-    }
-  };
-
   return (
-    <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
+    <main className="mx-auto max-w-page px-5 py-8 sm:px-8">
       <PageHeader
         title="My Learning"
         description="Curriculum progress and course practice across your enrolled robotics tracks."
       />
 
-      {loading && <p className="mt-6 text-sm text-ink-muted">Restoring your learning…</p>}
+      {loading && <LoadingState compact className="mt-4 justify-start" label="Restoring your learning…" />}
 
       {error && (() => {
         const failure = describeLearningLoadFailure(error);
         return (
-          <div role="alert" className="mt-6 bg-danger-soft p-3 text-sm text-danger">
+          <Alert tone="danger" className="mt-6">
             <p>{failure.message}</p>
             {failure.canRetry && (
               <Button
@@ -149,7 +129,7 @@ export function MyLearning() {
               </Button>
             )}
             {failure.kind === 'session' && <Link to="/login" className="mt-3 inline-block font-medium underline">Sign in again</Link>}
-          </div>
+          </Alert>
         );
       })()}
 
@@ -163,39 +143,17 @@ export function MyLearning() {
       )}
 
       {!loading && !error && hasAnyLearning && (
-        <div className="mt-8 space-y-6">
-          <div className="border-b border-line">
-            <nav
-              role="tablist"
-              aria-label="My Learning Sections"
-              className="flex space-x-8 overflow-x-auto no-scrollbar"
-            >
-              {MY_LEARNING_TABS.map((tab, index) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    id={`tab-${tab.id}`}
-                    role="tab"
-                    type="button"
-                    aria-selected={isActive}
-                    aria-controls={`panel-${tab.id}`}
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => setActiveTab(tab.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, index)}
-                    className={cn(
-                      'relative pb-3 pt-1 text-sm font-medium border-b-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 whitespace-nowrap',
-                      isActive
-                        ? 'border-accent text-accent-ink font-semibold'
-                        : 'border-transparent text-ink-muted hover:border-line hover:text-ink'
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+        <div className="mt-6 space-y-5">
+          <Tabs
+            label="My Learning Sections"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { id: 'in-progress', label: 'In Progress', count: inProgressCourses.length },
+              { id: 'completed', label: 'Completed', count: completedCourses.length },
+              { id: 'quizzes', label: 'Quizzes', count: quizzes.length },
+            ]}
+          />
 
           <div
             role="tabpanel"
@@ -212,7 +170,7 @@ export function MyLearning() {
                     description="You do not have any curriculum courses in progress right now."
                   />
                 ) : (
-                  <div className="grid gap-6">
+                  <div className="grid gap-4 lg:grid-cols-2">
                     {inProgressCourses.map((coursePath) => {
                       const completedLessons = coursePath.lessons.filter(
                         (l) => l.status === 'completed'
@@ -225,12 +183,12 @@ export function MyLearning() {
                       return (
                         <article
                           key={coursePath.course.id}
-                          className="rounded-xl border border-line bg-surface p-6 shadow-sm"
+                          className="flex flex-col rounded-lg border border-line bg-surface p-5"
                           aria-labelledby={`course-title-${coursePath.course.id}`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-4">
                             <div>
-                              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-ink">
+                              <div className="flex flex-wrap items-center gap-2 text-2xs font-semibold uppercase tracking-wide text-accent-ink">
                                 <span>Course Track</span>
                                 {coursePath.course.level && (
                                   <>
@@ -247,12 +205,12 @@ export function MyLearning() {
                               </div>
                               <h2
                                 id={`course-title-${coursePath.course.id}`}
-                                className="mt-1 text-2xl font-bold text-ink"
+                                className="mt-1 text-lg font-semibold leading-snug text-ink"
                               >
                                 {coursePath.course.title}
                               </h2>
                             </div>
-                            {totalLessons > 0 ? <Badge tone="accent">{coursePath.progressPercent}%</Badge> : <Badge tone="neutral">No content yet</Badge>}
+                            {totalLessons === 0 && <Badge tone="neutral">No content yet</Badge>}
                           </div>
 
                           {totalLessons === 0 ? <p className="mt-5 text-sm text-ink-muted">This course has no published modules.</p> : <>
@@ -271,12 +229,12 @@ export function MyLearning() {
                             />
                           </div>
 
-                          <div className="mt-5 rounded-lg bg-sunken p-4">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                          <div className="mt-4 rounded-md bg-sunken px-3 py-2.5">
+                            <span className="text-2xs font-semibold uppercase tracking-wide text-ink-muted">
                               Current module
                             </span>
                             {currentLesson ? (
-                              <p className="mt-1 text-base font-semibold text-ink">
+                              <p className="mt-0.5 text-sm font-semibold text-ink">
                                 {currentLesson.title}
                               </p>
                             ) : (
@@ -287,7 +245,7 @@ export function MyLearning() {
                           </div>
                           </>}
 
-                          <div className="mt-6 flex flex-wrap items-center gap-3">
+                          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             {totalLessons === 0 ? null : coursePath.currentLessonId ? (
                               <Button
                                 variant="primary"
@@ -308,7 +266,7 @@ export function MyLearning() {
                               </Button>
                             )}
                             <Button
-                              variant="secondary"
+                              variant="ghost"
                               onClick={() => navigate(`/courses/${coursePath.course.id}`)}
                             >
                               View Course Path
@@ -330,7 +288,7 @@ export function MyLearning() {
                     description="You have not completed any curriculum courses yet."
                   />
                 ) : (
-                  <div className="grid gap-6">
+                  <div className="grid gap-4 lg:grid-cols-2">
                     {completedCourses.map((coursePath) => {
                       const totalLessons = coursePath.lessons.length;
                       const completedDates = coursePath.lessons
@@ -346,17 +304,17 @@ export function MyLearning() {
                       return (
                         <article
                           key={coursePath.course.id}
-                          className="rounded-xl border border-line bg-surface p-6 shadow-sm"
+                          className="flex flex-col rounded-lg border border-line bg-surface p-5"
                           aria-labelledby={`completed-course-title-${coursePath.course.id}`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-4">
                             <div>
-                              <span className="text-xs font-semibold uppercase tracking-wider text-ok">
+                              <span className="text-2xs font-semibold uppercase tracking-wide text-ok">
                                 Completed Track
                               </span>
                               <h2
                                 id={`completed-course-title-${coursePath.course.id}`}
-                                className="mt-1 text-2xl font-bold text-ink"
+                                className="mt-1 text-lg font-semibold leading-snug text-ink"
                               >
                                 {coursePath.course.title}
                               </h2>
@@ -378,8 +336,8 @@ export function MyLearning() {
                           </div>
 
                           {latestCompletedAt && (
-                            <div className="mt-5 rounded-lg bg-sunken p-4">
-                              <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                            <div className="mt-4 rounded-md bg-sunken px-3 py-2.5">
+                              <span className="text-2xs font-semibold uppercase tracking-wide text-ink-muted">
                                 Completion Date
                               </span>
                               <p className="mt-1 text-sm font-semibold text-ink">
@@ -388,9 +346,9 @@ export function MyLearning() {
                             </div>
                           )}
 
-                          <div className="mt-6 flex flex-wrap items-center gap-3">
+                          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             <Button
-                              variant="secondary"
+                              variant="ghost"
                               onClick={() => navigate(`/courses/${coursePath.course.id}`)}
                             >
                               View Course Path
@@ -412,15 +370,16 @@ export function MyLearning() {
                     description="No practice quizzes or knowledge checks are available in your enrolled courses."
                   />
                 ) : (
-                  <div className="grid gap-6">
+                  <div className="grid gap-4 lg:grid-cols-2">
                     {quizzes.map((quiz) => {
                       const badge = getQuizStatusBadge(quiz.status);
-                      const cta = getQuizCta(quiz.status);
+                      // An open retake keeps the earlier result on screen; only the call to action changes.
+                      const cta = getQuizCta(quiz.retake_in_progress ? 'in_progress' : quiz.status);
 
                       return (
                         <article
                           key={quiz.assignment_id || `${quiz.course_id}-${quiz.lesson_id}`}
-                          className="rounded-xl border border-line bg-surface p-6 shadow-sm"
+                          className="flex flex-col rounded-lg border border-line bg-surface p-5"
                           aria-labelledby={`quiz-title-${quiz.lesson_id}`}
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -430,7 +389,7 @@ export function MyLearning() {
                               </p>
                               <h2
                                 id={`quiz-title-${quiz.lesson_id}`}
-                                className="mt-1 text-xl font-bold text-ink"
+                                className="mt-1 text-lg font-semibold leading-snug text-ink"
                               >
                                 {quiz.quiz_title}
                               </h2>
@@ -439,16 +398,19 @@ export function MyLearning() {
                           </div>
 
                           {quiz.score !== null && quiz.score !== undefined && (
-                            <div className="mt-4 flex items-center gap-2 text-sm border-t border-line pt-3">
-                              <span className="text-ink-muted">Score:</span>
+                            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm border-t border-line pt-3">
+                              <span className="text-ink-muted">Latest score:</span>
                               <span
                                 className={cn(
                                   'font-bold',
                                   quiz.status === 'passed' ? 'text-ok' : 'text-danger'
                                 )}
                               >
-                                {quiz.score}%
+                                {formatPercent(quiz.score)}
                               </span>
+                              {quiz.best_score !== null && quiz.best_score !== undefined && (
+                                <span className="text-ink-muted">Best score: <span className="font-bold text-ink">{formatPercent(quiz.best_score)}</span></span>
+                              )}
                               {quiz.pass_percent && (
                                 <span className="text-xs text-ink-subtle">
                                   (Passing: {quiz.pass_percent}%)
@@ -457,7 +419,9 @@ export function MyLearning() {
                             </div>
                           )}
 
-                          <div className="mt-5 flex flex-wrap items-center gap-3">
+                          {quiz.retake_in_progress && <p className="mt-2 text-sm text-ink-muted">Retake in progress. Your earlier result is kept until the retake is graded.</p>}
+
+                          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             <Button
                               variant={cta.variant}
                               onClick={() =>

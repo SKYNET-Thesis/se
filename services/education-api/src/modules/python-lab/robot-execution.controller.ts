@@ -21,6 +21,7 @@ export class RobotExecutionController {
   constructor(private readonly executions: RobotExecutionService) {}
   @Post("submissions/:submissionId/robot-executions") approve(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string, @Body() dto: ApproveExecutionDto) { return this.executions.approve(user, id, dto); }
   @Get("submissions/:submissionId/robot-executions") forSubmission(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string) { return this.executions.forSubmission(user, id); }
+  @Get("submissions/:submissionId/robot-executions/eligibility") eligibility(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string) { return this.executions.eligibility(user, id); }
   @Get("robot-execution-capabilities") capabilities() { return this.executions.capabilities(); }
   @Get("me/robot-executions") mine(@CurrentUser() user: AuthenticatedUser) { return this.executions.mine(user); }
   @Post("robot-executions/:id/stop") @HttpCode(200) stop(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) { return this.executions.stop(user, id); }

@@ -14,12 +14,15 @@ import { CourseDetail } from './pages/CourseDetail';
 import { LessonViewer } from './pages/LessonViewer';
 import { CourseInfo } from './pages/CourseInfo';
 import { ActivityReader } from './pages/ActivityReader';
+const BlocklyLab = lazy(() => import('./pages/BlocklyLab').then((module) => ({ default: module.BlocklyLab })));
 const PythonLab = lazy(() => import('./pages/PythonLab').then((module) => ({ default: module.PythonLab })));
 const PythonJobs = lazy(() => import('./pages/teacher/PythonJobs').then((module) => ({ default: module.PythonJobs })));
 const AskInstructor = lazy(() => import('./pages/AskInstructor').then((module) => ({ default: module.AskInstructor })));
 const StudentQuestions = lazy(() => import('./pages/teacher/StudentQuestions').then((module) => ({ default: module.StudentQuestions })));
 const DeviceSupport = lazy(() => import('./pages/school/DeviceSupport').then((module) => ({ default: module.DeviceSupport })));
 const SupportInbox = lazy(() => import('./pages/admin/SupportInbox').then((module) => ({ default: module.SupportInbox })));
+const SchoolAiModels = lazy(() => import('./pages/school/SchoolAiModels').then((module) => ({ default: module.SchoolAiModels })));
+const TeacherVlaPrompt = lazy(() => import('./pages/teacher/TeacherVlaPrompt').then((module) => ({ default: module.TeacherVlaPrompt })));
 const SchoolRobots = lazy(() => import('./pages/school/SchoolRobots').then((module) => ({ default: module.SchoolRobots })));
 const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
@@ -89,6 +92,7 @@ export function App() {
                 <Route path="home-v2" element={<Navigate to="/" replace />} />
                 {/* Full-page workspace: deliberately outside AppShell so the editor owns the whole viewport. */}
                 <Route path="admin/courses/:courseId" element={<RequireSession><RequireRole roles={['admin', 'teacher', 'school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
+                <Route path="school/courses/:courseId" element={<RequireSession><RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
                 <Route element={<RequireSession><AppShell /></RequireSession>}>
                   <Route path="account" element={<AccountSettings />} />
                   <Route path="settings" element={<WebSettings />} />
@@ -105,6 +109,7 @@ export function App() {
                   <Route path="learning-loop" element={<LearningLoop />} />
                   <Route path="assignments/:assignmentId" element={<Navigate to="/my-learning" replace />} />
                   <Route path="python-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><PythonLab /></Suspense></RequireRole>} />
+                  <Route path="blockly-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><BlocklyLab /></Suspense></RequireRole>} />
                   <Route path="teacher/python-jobs" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><PythonJobs /></Suspense></RequireRole>} />
                   <Route path="ask-instructor" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><AskInstructor /></Suspense></RequireRole>} />
                   <Route path="teacher/questions" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><StudentQuestions /></Suspense></RequireRole>} />
@@ -127,6 +132,7 @@ export function App() {
                   <Route path="teacher/assignments/:classroomId/:assignmentId" element={<RequireRole roles={['teacher']}><TeacherAssignmentEditor /></RequireRole>} />
  <Route path="teacher/quizzes" element={<RequireRole roles={['teacher']}><QuizDeliveries audience="teacher" /></RequireRole>} />
                   <Route path="teacher/challenges" element={<RequireRole roles={['teacher']}><TeacherChallenges /></RequireRole>} />
+                  <Route path="teacher/vla-prompt" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><TeacherVlaPrompt /></Suspense></RequireRole>} />
                   <Route path="teacher/submissions" element={<RequireRole roles={['teacher']}><TeacherSubmissions /></RequireRole>} />
                   <Route path="admin/organizations" element={<RequireRole roles={['admin']}><AdminOrganizations /></RequireRole>} />
                   <Route path="admin/robots" element={<RequireRole roles={['admin']}><AdminRobots /></RequireRole>} />
@@ -141,6 +147,7 @@ export function App() {
  <Route path="school/quizzes" element={<RequireRole roles={['school_admin']}><QuizDeliveries audience="school" /></RequireRole>} />
                   <Route path="school/courses" element={<RequireRole roles={['school_admin']}><SchoolCourses /></RequireRole>} />
                   <Route path="school/offerings" element={<RequireRole roles={['school_admin']}><SchoolOfferings /></RequireRole>} />
+                  <Route path="school/ai-models" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><SchoolAiModels /></Suspense></RequireRole>} />
                   <Route path="school/robots" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><SchoolRobots /></Suspense></RequireRole>} />
                   <Route path="school/devices" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><EdgeDevices /></Suspense></RequireRole>} />
                   <Route path="school/support" element={<RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><DeviceSupport /></Suspense></RequireRole>} />

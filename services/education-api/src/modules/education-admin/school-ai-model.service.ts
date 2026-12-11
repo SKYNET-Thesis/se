@@ -1,0 +1,144 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { PrismaService } from "../../common/database/prisma.service";
+import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
+import { findCatalogModel, MODEL_CATALOG } from "./ai-model-catalog";
+import type { DisableSchoolAiModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
+
+/** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
+const MANAGE = "education.ai_model.manage";
+const VIEW = "education.ai_model.view";
+const SELECT = `id, organization_id AS "organizationId", catalog_key AS "catalogKey", name, version, source, license, checksum_sha256 AS "checksumSha256",
+  robot_type AS "robotType", runtime, status, active, validation, created_at AS "createdAt", updated_at AS "updatedAt"`;
+
+type Row = { id: string; organizationId: string; status: string; active: boolean; robotType: string; checksumSha256: string; [k: string]: unknown };
+
+/**
+ * School Administrator management of VLA models for their own school. Registration is limited to the system catalogue; READY needs a checksum attestation
+ * matching the catalogue pin; only READY can be active; a disabled or inactive model cannot be used (`assertUsable`). None of this executes a model or
+ * moves a robot: it is a registry.
+ */
+@Injectable()
+export class SchoolAiModelService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Schema readiness (release scope AB). The registry table and both permissions must exist before any AI-model request touches the database; until the
+   * release applies migration AB every call answers 503 AI_MODELS_NOT_AVAILABLE instead of a raw SQL error (500). A positive answer is cached briefly, a negative one is re-checked each time.
+   */
+  private schemaReadyUntil = 0;
+  async schemaReady(): Promise<boolean> {
+    if (Date.now() < this.schemaReadyUntil) return true;
+    try {
+      const [row] = await this.prisma.$queryRaw<Array<{ ready: boolean }>>`SELECT (to_regclass('public.school_ai_models') IS NOT NULL
+        AND (SELECT count(*) FROM public.permissions WHERE code IN (${MANAGE}, ${VIEW})) = 2) AS ready`;
+      if (row?.ready) this.schemaReadyUntil = Date.now() + 30_000;
+      return Boolean(row?.ready);
+    } catch { return false; }
+  }
+  private async requireSchema() {
+    if (!(await this.schemaReady())) throw new ServiceUnavailableException({ code: "AI_MODELS_NOT_AVAILABLE", message: "AI Models are not available on this server yet (database release pending)." });
+  }
+  /** For the web: whether the AI Models pages may be offered. Needs a signed-in, active account; reveals nothing else. */
+  async capability(user: AuthenticatedUser) { this.requireActive(user); return { available: await this.schemaReady() }; }
+
+  catalog(user: AuthenticatedUser) {
+    this.requireActive(user);
+    return MODEL_CATALOG.map(({ checksumSha256: _pin, ...rest }) => rest);
+  }
+
+  async list(user: AuthenticatedUser, organizationId: string) {
+    this.requireActive(user);
+    const staff = this.isManager(user, organizationId);
+    const viewer = user.status === "active" && user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && m.permissions.includes(VIEW));
+    if (!staff && !viewer && !this.isSystem(user)) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
+    const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE organization_id=$1::uuid ${staff || this.isSystem(user) ? "" : "AND active"} ORDER BY created_at DESC`, organizationId);
+    return rows.map(({ checksumSha256: _c, ...r }) => r);
+  }
+
+  async register(user: AuthenticatedUser, organizationId: string, dto: RegisterSchoolAiModelDto) {
+    await this.authorize(user, organizationId);
+    const entry = findCatalogModel(dto.catalogKey);
+    if (!entry) throw new BadRequestException("MODEL_NOT_SUPPORTED");
+    if (dto.version !== entry.version) throw new BadRequestException("MODEL_VERSION_MISMATCH");
+    const robots = await this.prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM public.robots WHERE owner_organization_id=${organizationId}::uuid AND model_name ILIKE ${`%${entry.robotType}%`} AND status<>'retired'`;
+    if (Number(robots[0]?.n ?? 0) === 0) throw new BadRequestException("NO_COMPATIBLE_ROBOT");
+    const existing = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.school_ai_models WHERE organization_id=${organizationId}::uuid AND catalog_key=${entry.key} AND version=${entry.version}`;
+    if (existing[0]) throw new ConflictException("MODEL_ALREADY_REGISTERED");
+    const [row] = await this.prisma.$queryRaw<Row[]>`INSERT INTO public.school_ai_models(organization_id,catalog_key,name,version,source,license,checksum_sha256,robot_type,runtime,registered_by,updated_by)
+      VALUES(${organizationId}::uuid,${entry.key},${entry.name},${entry.version},${entry.source},${entry.license},${entry.checksumSha256},${entry.robotType},${entry.runtime},${user.vistaUserId}::uuid,${user.vistaUserId}::uuid)
+      RETURNING id, status, active`;
+    await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key });
+    return { id: row!.id, status: row!.status, active: row!.active };
+  }
+
+  async validate(user: AuthenticatedUser, organizationId: string, id: string, dto: ValidateSchoolAiModelDto) {
+    await this.authorize(user, organizationId);
+    const row = await this.own(organizationId, id);
+    if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
+    const ok = dto.artifactSha256 === row.checksumSha256;
+    const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method: "operator-supplied-sha256-attestation", checksumMatches: ok, artifactVerifiedByServer: false, inferenceVerified: false });
+    const status = ok ? "READY" : "FAILED";
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+    await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, {});
+    return { id, status };
+  }
+
+  async activate(user: AuthenticatedUser, organizationId: string, id: string) {
+    await this.authorize(user, organizationId);
+    const row = await this.own(organizationId, id);
+    if (row.status !== "READY") throw new ConflictException("MODEL_NOT_READY");
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET active=true, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+    await this.audit(user, organizationId, "ai_model.activated", id, {});
+    return { id, status: row.status, active: true };
+  }
+
+  async disable(user: AuthenticatedUser, organizationId: string, id: string, dto: DisableSchoolAiModelDto) {
+    await this.authorize(user, organizationId);
+    await this.own(organizationId, id);
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status='DISABLED', active=false, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+    await this.audit(user, organizationId, "ai_model.disabled", id, { reason: dto.reason ?? null });
+    return { id, status: "DISABLED", active: false };
+  }
+
+  /** Gate for any future inference request: only an active, READY model of the caller's own school passes. */
+  async assertUsable(user: AuthenticatedUser, organizationId: string, id: string) {
+    this.requireActive(user);
+    const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(MANAGE) || m.permissions.includes(VIEW)));
+    if (!member) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
+    const row = await this.own(organizationId, id);
+    if (!row.active || row.status !== "READY") throw new ConflictException("MODEL_NOT_ACTIVE");
+    return { id, status: row.status };
+  }
+
+  /**
+   * Instructor prompt → proposal. There is no inference runtime configured on the server and the model's action units are not verified, so this never
+   * returns an action: an unusable model is refused first (MODEL_NOT_ACTIVE), a usable one answers UNAVAILABLE with the exact reason. Nothing is queued or sent to a robot.
+   */
+  async propose(user: AuthenticatedUser, organizationId: string, id: string, dto: { prompt: string }) {
+    await this.assertUsable(user, organizationId, id);
+    if (!dto.prompt?.trim()) throw new BadRequestException("PROMPT_REQUIRED");
+    return { state: "UNAVAILABLE" as const, code: "INFERENCE_RUNTIME_NOT_CONFIGURED", actionDecoding: "BLOCKED",
+      message: "No inference runtime is connected to the server, and this model's action units are not verified as robot degrees. No action was produced and nothing was sent to a robot.", proposal: null };
+  }
+
+  private requireActive(user: AuthenticatedUser) { if (user.status !== "active") throw new ForbiddenException("Account is not active."); }
+  private isSystem(user: AuthenticatedUser) { return user.status === "active" && user.systemRoleCodes.includes("system_admin"); }
+  private isManager(user: AuthenticatedUser, organizationId: string) {
+    return user.status === "active" && user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && m.permissions.includes(MANAGE));
+  }
+  private async authorize(user: AuthenticatedUser, organizationId: string) {
+    this.requireActive(user);
+    if (!this.isManager(user, organizationId)) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
+  }
+  private async own(organizationId: string, id: string): Promise<Row> {
+    const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE id=$1::uuid AND organization_id=$2::uuid`, id, organizationId);
+    if (!rows[0]) throw new NotFoundException("Model was not found.");
+    return rows[0];
+  }
+  private audit(user: AuthenticatedUser, organizationId: string, action: string, id: string, details: object) {
+    return this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id,organization_id,action,target_type,target_id,details) VALUES(${user.vistaUserId}::uuid,${organizationId}::uuid,${action},'school_ai_model',${id}::uuid,${JSON.stringify(details)}::jsonb)`;
+  }
+}

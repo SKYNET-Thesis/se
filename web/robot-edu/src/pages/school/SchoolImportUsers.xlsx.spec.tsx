@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { unzipSync, strFromU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchoolImportUsers } from './SchoolImportUsers';
@@ -14,7 +14,16 @@ vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: []
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const waitFor = <T,>(callback: () => T) => vi.waitFor(callback, { timeout: 4000, interval: 20 });
 const SYNTHETIC_PASSWORD = '-Synthetic+Pw9';
+const WARNING = 'You have not downloaded the onboarding file. The login details will be lost and can only be reissued one by one (5 per hour). Close anyway?';
 const csv = ['first_name,last_name,student_code,grade_level', '=Evil,Student,STU-1,6', 'Ok,Student,STU-2,6'].join('\n');
+
+/** True when leaving the page now would make the browser ask first. */
+const warnsOnUnload = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  Object.defineProperty(event, 'returnValue', { writable: true, value: 'unset' });
+  window.dispatchEvent(event);
+  return event.defaultPrevented && (event.returnValue as unknown) === '';
+};
 
 describe('student import .xlsx template and results (UI)', () => {
   let root: Root; let host: HTMLDivElement; let blobs: Blob[]; let revoked: string[];
@@ -35,7 +44,7 @@ describe('student import .xlsx template and results (UI)', () => {
   });
   afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ''; vi.restoreAllMocks(); vi.clearAllMocks(); });
 
-  const render = async () => { await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SchoolImportUsers organizationId="school-a" studentsOnly /></MemoryRouter></QueryClientProvider>); }); };
+  const render = async () => { await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Routes><Route path="/" element={<SchoolImportUsers organizationId="school-a" studentsOnly />} /><Route path="/school/users" element={<p>USERS PAGE</p>} /></Routes></MemoryRouter></QueryClientProvider>); }); };
   const upload = async () => {
     const input = host.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File([csv], 'students.csv', { type: 'text/csv' }); Object.defineProperty(file, 'text', { value: async () => csv });
@@ -44,28 +53,164 @@ describe('student import .xlsx template and results (UI)', () => {
     await waitFor(() => expect(button('Confirm import')).toBeTruthy());
   };
 
-  it('downloads a valid .xlsx template and releases the object URL at once', async () => {
-    await render();
-    await click('template (.xlsx)');
-    expect(blobs).toHaveLength(1); expect(blobs[0].type).toContain('spreadsheetml.sheet'); expect(revoked).toEqual(['blob:test-1']);
-    const xml = await sheet(blobs[0]);
-    for (const header of ['first_name', 'last_name', 'student_code', 'grade_level']) expect(xml).toContain(header);
+  it.each([['teachers', false, 'email'], ['students', true, 'student_code']] as const)('offers one %s template button (.xlsx) and a CSV text link', async (kind, studentsOnly, column) => {
+    const names: string[] = [];
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SchoolImportUsers organizationId="school-a" studentsOnly={studentsOnly} /></MemoryRouter></QueryClientProvider>); });
+    const templateButtons = () => Array.from(document.querySelectorAll('button')).filter((b) => b.textContent?.includes('template')).map((b) => b.textContent);
+    expect(templateButtons()).toEqual(['Download template (.xlsx)', 'or CSV template']);
+    expect(button('Upload CSV or XLSX')).toBeTruthy();
+    await click('Download template (.xlsx)');
+    await click('or CSV template');
+    expect(names).toEqual([`vista-${kind}-template.xlsx`, `vista-${kind}-template.csv`]);
+    expect(blobs[0].type).toContain('spreadsheetml.sheet'); expect(blobs[1].type).toBe('text/csv');
+    expect(revoked).toEqual(['blob:test-1', 'blob:test-2']);        // object URLs are released at once
+    expect(await sheet(blobs[0])).toContain(column);
   });
 
   it('exports the current result only while it is open, then holds no password after the dialog closes', async () => {
     await render(); await upload();
-    expect(button('Download results')).toBeUndefined();            // nothing to export before an import ran
+    expect(button('Export Account List')).toBeUndefined();            // nothing to export before an import ran
     await click('Confirm import');
-    await waitFor(() => expect(button('Download results (.xlsx)')).toBeTruthy());
-    await click('Download results (.xlsx)');
+    await waitFor(() => expect(button('Export Account List')).toBeTruthy());
+    await click('Export Account List');
     const xml = await sheet(blobs[0]);
-    for (const h of ['Full Name', 'School Code', 'Student Code', 'Temporary Password', 'Creation Status', 'Error Reason']) expect(xml).toContain(h);
+    for (const h of ['No.', 'Full Name', 'School Code', 'Student Code (Username)', 'Email', 'Temporary Password', 'Import Status', 'Note']) expect(xml).toContain(h);
     expect(xml).toContain(SYNTHETIC_PASSWORD); expect(xml).toContain('Student code already exists.'); expect(xml).toContain('Failed'); expect(xml).toContain('Created');
     expect(xml).not.toContain('<f>'); expect(revoked).toEqual(['blob:test-1']);
-    expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD);
     await click('Done');                                            // dialog closes -> wipe
     await waitFor(() => expect(document.body.textContent).not.toContain(SYNTHETIC_PASSWORD));
-    expect(button('Download results (.xlsx)')).toBeUndefined();     // cannot be exported again
+    expect(button('Export Account List')).toBeUndefined();     // cannot be exported again
+    expect(document.body.textContent).not.toContain(SYNTHETIC_PASSWORD);
     expect(blobs).toHaveLength(1);
+  });
+
+  it('keeps the credentials already issued when failed rows are retried', async () => {
+    await render(); await upload(); await click('Confirm import');
+    await waitFor(() => expect(button('Retry failed')).toBeTruthy());
+    api.importUsers.mockResolvedValueOnce({ processed: 1, created: 1, unchanged: 0, failed: 0, schoolCode: 'SCH1', results: [{ row: 2, status: 'created', name: 'Ok Student', studentCode: 'STU-2', temporaryPassword: 'Second-Pw2' }] });
+    await click('Retry failed');
+    await waitFor(() => expect(document.body.textContent).toContain('Second-Pw2'));
+    expect(api.importUsers.mock.calls[1][2].rows.map((row: { studentCode: string }) => row.studentCode)).toEqual(['STU-2']);
+    await click('Export Account List');
+    const xml = await sheet(blobs[0]);
+    expect(xml).toContain(SYNTHETIC_PASSWORD); expect(xml).toContain('Second-Pw2');
+  });
+
+  const imported = async () => { await render(); await upload(); await click('Confirm import'); await waitFor(() => expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD)); };
+  const gone = () => waitFor(() => expect(document.body.textContent).not.toContain(WARNING));
+  const closers: [string, () => void][] = [
+    ['the Done button', () => button('Done')!.click()],
+    ['the close icon', () => document.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.click()],
+    ['Escape', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+    ['the overlay', () => document.querySelector<HTMLElement>('[role="dialog"]')!.previousElementSibling!.dispatchEvent(new MouseEvent('click', { bubbles: true }))],
+  ];
+  it.each(closers)('asks before %s discards credentials that were never downloaded', async (_name, trigger) => {
+    await imported();
+    await act(async () => { trigger(); });
+    expect(document.body.textContent).toContain(WARNING);
+    expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD);
+    await click('Close anyway');
+    await waitFor(() => expect(document.body.textContent).not.toContain(SYNTHETIC_PASSWORD));
+    expect(blobs).toHaveLength(0);
+  });
+
+  it('downloads from the confirmation, keeps the result, then closes without asking again', async () => {
+    await imported();
+    await click('Done');
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Download file'));   // Enter must never discard
+    await click('Download file');
+    expect(await sheet(blobs[0])).toContain(SYNTHETIC_PASSWORD);
+    await gone();
+    expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD);
+    await click('Done');
+    expect(document.body.textContent).not.toContain(WARNING);
+    await waitFor(() => expect(document.body.textContent).not.toContain(SYNTHETIC_PASSWORD));
+  });
+
+  it('asks before View users leaves the page with credentials never downloaded', async () => {
+    await imported();
+    await click('View users');
+    expect(document.body.textContent).toContain(WARNING);
+    expect(document.body.textContent).not.toContain('USERS PAGE');
+    await click('Close anyway');
+    await waitFor(() => expect(document.body.textContent).toContain('USERS PAGE'));
+  });
+
+  it('asks again when a retry issues a credential after the file was downloaded', async () => {
+    await imported();
+    await click('Export Account List');
+    api.importUsers.mockResolvedValueOnce({ processed: 1, created: 1, unchanged: 0, failed: 0, schoolCode: 'SCH1', results: [{ row: 2, status: 'created', name: 'Ok Student', studentCode: 'STU-2', temporaryPassword: 'Second-Pw2' }] });
+    await click('Retry failed');
+    await waitFor(() => expect(document.body.textContent).toContain('Second-Pw2'));
+    await click('Done');
+    expect(document.body.textContent).toContain(WARNING);
+  });
+
+  it('does not ask again when a retry issues no new credential', async () => {
+    await imported();
+    await click('Export Account List');
+    api.importUsers.mockResolvedValueOnce({ processed: 1, created: 0, unchanged: 0, failed: 1, schoolCode: 'SCH1', results: [{ row: 2, status: 'failed', name: 'Ok Student', studentCode: 'STU-2', message: 'Still a duplicate.' }] });
+    await click('Retry failed');
+    await waitFor(() => expect(document.body.textContent).toContain('Still a duplicate.'));
+    await click('Done');
+    expect(document.body.textContent).not.toContain(WARNING);
+  });
+
+  it('warns before the page unloads only while credentials are not downloaded', async () => {
+    await render(); await upload();
+    expect(warnsOnUnload()).toBe(false);
+    await click('Confirm import');
+    await waitFor(() => expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD));
+    expect(warnsOnUnload()).toBe(true);
+    await click('Export Account List');
+    expect(warnsOnUnload()).toBe(false);
+    api.importUsers.mockResolvedValueOnce({ processed: 1, created: 1, unchanged: 0, failed: 0, schoolCode: 'SCH1', results: [{ row: 2, status: 'created', name: 'Ok Student', studentCode: 'STU-2', temporaryPassword: 'Second-Pw2' }] });
+    await click('Retry failed');                                    // a new credential is not in the downloaded file
+    await waitFor(() => expect(warnsOnUnload()).toBe(true));
+  });
+
+  it.each([
+    ['closing anyway', async () => { await click('Done'); await click('Close anyway'); }],
+    ['View users', async () => { await click('View users'); await click('Close anyway'); }],
+    ['unmounting', async () => { await act(async () => { root.render(<></>); }); }],
+  ])('removes the unload warning after %s', async (_name, leave) => {
+    await imported();
+    expect(warnsOnUnload()).toBe(true);
+    await leave();
+    await waitFor(() => expect(warnsOnUnload()).toBe(false));
+  });
+
+  it('cannot be closed while accounts are being created, so issued credentials are not lost', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    api.importUsers.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await render(); await upload(); await click('Confirm import');
+    expect(button('Cancel')!.disabled).toBe(true);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await act(async () => { finish({ processed: 1, created: 1, unchanged: 0, failed: 0, schoolCode: 'SCH1', results: [{ row: 2, status: 'created', name: 'A', studentCode: 'STU-1', temporaryPassword: SYNTHETIC_PASSWORD }] }); });
+    await waitFor(() => expect(button('Export Account List')).toBeTruthy());
+    expect(document.body.textContent).toContain(SYNTHETIC_PASSWORD);
+  });
+
+  it('offers a teacher file with delivery status and no secret', async () => {
+    api.importUsers.mockResolvedValue({ processed: 1, created: 1, unchanged: 0, failed: 0, results: [{ row: 2, status: 'created', name: 'An Tran', email: 'an@school.test', employeeCode: 'T01', invitationSent: true, emailStatus: 'sent' }] });
+    const teachers = ['first_name,last_name,email,employee_code', 'An,Tran,an@school.test,T01'].join('\n');
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SchoolImportUsers organizationId="school-a" /></MemoryRouter></QueryClientProvider>); });
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File([teachers], 'teachers.csv', { type: 'text/csv' }); Object.defineProperty(file, 'text', { value: async () => teachers });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await waitFor(() => expect(button('Confirm import')?.disabled).toBe(false));
+    await click('Confirm import');
+    await waitFor(() => expect(button('Download onboarding file (.xlsx)')).toBeTruthy());
+    expect(document.body.textContent).toContain('1 created · 0 existing · 0 failed · 1 invitation requested');
+    expect(warnsOnUnload()).toBe(false);                            // a teacher result holds no credential
+    await click('Download onboarding file (.xlsx)');
+    const xml = await sheet(blobs[0]);
+    expect(xml).toContain('Ask the teacher to open the invitation e-mail.'); expect(xml).toContain('an@school.test'); expect(xml).not.toContain('Temporary Password');
+    await click('Done');
+    expect(document.body.textContent).not.toContain(WARNING);      // a teacher result holds no credential
+    await click('Review data');
+    expect(button('Export Account List')).toBeUndefined();
   });
 });

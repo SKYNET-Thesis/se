@@ -71,14 +71,13 @@ describe('DownloadPage', () => {
     expect(container.textContent).toContain('Coming soon');
   });
 
-  it('returns to only the assigned Lab after visiting Download', async () => {
-    const id = '7fef64a0-04be-44fb-9fa2-c42cf949f865';
-    window.history.replaceState({}, '', `/download?returnTo=${encodeURIComponent(`/my-learning/${id}`)}`);
+  it('says the Desktop app is for Instructors and Operators, and has no student Lab return link', async () => {
+    window.history.replaceState({}, '', `/download?returnTo=${encodeURIComponent('/my-learning/7fef64a0-04be-44fb-9fa2-c42cf949f865')}`);
     await render();
-    expect(container.querySelector('header a[href*="my-learning"]')?.getAttribute('href')).toBe(`/my-learning/${id}`);
-    window.history.replaceState({}, '', '/download?returnTo=https%3A%2F%2Fevil.test');
-    await render();
+    expect(container.querySelector('[data-testid="desktop-audience"]')?.textContent).toMatch(/Instructors and Operators.*Students do not need it/);
+    expect(container.querySelector('header a[href*="my-learning"]')).toBeNull(); // the old "back to the assigned Lab" link is gone
     expect(container.querySelector('header a[href="/"]')).not.toBeNull();
+    expect(container.textContent).not.toMatch(/student Simulation Lab|assigned Lab/i);
     window.history.replaceState({}, '', '/');
   });
 

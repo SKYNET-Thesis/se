@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { EducationAdminService } from '../education-admin/education-admin.service';
 import { SchoolAdminQueryService } from '../education-admin/school-admin-query.service';
-import { createDb, createStudent, createSystemAdmin, createWorld, describeDb } from './db-test-support';
+import { createDb, createStudent, createSystemAdmin, createWorld, describeDb, joinClassroom } from './db-test-support';
+import { prerequisiteCompletions } from './course-prerequisites';
 import { EnrollmentDeliveryService } from './enrollment-delivery.service';
 import { LearningScopeService } from './learning-scope.service';
 import { LearningService } from './learning.service';
 
 describeDb('Course version delivery', () => {
+  jest.setTimeout(60_000);   // like the other DB specs: each test builds a school world, which a shared CI runner can push past the 5 s default
   const db = createDb();
   const scope = new LearningScopeService(db as never);
   const enrollments = new EnrollmentDeliveryService(db as never);
@@ -16,6 +18,116 @@ describeDb('Course version delivery', () => {
   const school = new SchoolAdminQueryService(db as never, scope);
 
   afterAll(() => db.$disconnect());
+
+  it('removes an archived prerequisite from locked and draft courses only if the author can edit every affected course', async () => {
+    const admin = await createSystemAdmin(db);
+    const world = await createWorld(db);
+    const source = await db.learning_courses.create({ data: { title: 'Retired prerequisite', status: 'published' } });
+    const prerequisiteIds = [source.id, world.course.id];
+    const locked = await db.learning_courses.create({ data: {
+      title: 'Published dependent', status: 'published', curriculum_locked: true, prerequisite_course_ids: prerequisiteIds,
+    } });
+    const draft = await db.learning_courses.create({ data: {
+      title: 'School draft', status: 'draft', organization_id: world.org.id, prerequisite_course_ids: prerequisiteIds,
+    } });
+    expect(await learning.courseArchiveOptions(admin, source.id)).toEqual({ hasReferences: true });
+    await expect(db.learning_courses.update({ where: { id: locked.id }, data: { prerequisite_course_ids: [] } }))
+      .rejects.toThrow(/COURSE_VERSION_LOCKED/);
+    await expect(learning.archiveCourse(admin, source.id, 'remove')).rejects.toThrow(/every affected course/);
+    expect(await db.learning_courses.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ status: 'published' });
+
+    const authorized = { ...admin, memberships: [{
+      id: randomUUID(), organizationId: world.org.id, roleCode: 'school_admin', status: 'active', permissions: ['learning.course.author'],
+    }] };
+    await expect(learning.archiveCourse(authorized, source.id, 'remove')).resolves.toMatchObject({ status: 'archived' });
+    const edited = await db.learning_courses.findMany({ where: { id: { in: [locked.id, draft.id] } }, select: { prerequisite_course_ids: true } });
+    expect(edited).toEqual([{ prerequisite_course_ids: [world.course.id] }, { prerequisite_course_ids: [world.course.id] }]);
+  });
+
+  it('replaces a prerequisite with its published successor after the school activates an offering', async () => {
+    const admin = await createSystemAdmin(db);
+    const world = await createWorld(db);
+    const dependent = await createWorld(db);
+    await db.learning_courses.update({ where: { id: dependent.course.id }, data: {
+      prerequisite_course_ids: [world.course.id], curriculum_locked: true,
+    } });
+    const replacement = await learning.createCourseVersion(admin, world.course.id);
+    await education.deactivateCourseOffering(admin, world.org.id, world.offering.id);
+    await education.archiveClassroom(admin, world.org.id, world.room.id);
+    await expect(learning.archiveCourse(admin, world.course.id, 'replace')).rejects.toThrow(/Publish a newer course version/);
+    await learning.publishCourse(admin, replacement.id);
+    await expect(learning.archiveCourse(admin, world.course.id, 'replace')).rejects.toThrow(/Activate an offering/);
+    const offering = await education.createCourseOffering(admin, dependent.org.id, { courseId: replacement.id, code: 'REPLACEMENT' });
+    await education.activateCourseOffering(admin, dependent.org.id, offering.id);
+    await expect(learning.archiveCourse(admin, world.course.id, 'replace')).resolves.toMatchObject({ status: 'archived' });
+    expect(await db.learning_courses.findUniqueOrThrow({ where: { id: dependent.course.id } }))
+      .toMatchObject({ curriculum_locked: true, prerequisite_course_ids: [replacement.id] });
+    const graduate = await createStudent(db, dependent);
+    await db.learning_lesson_progress.create({ data: {
+      learner_user_id: graduate.user.id, lesson_id: world.lesson.id, status: 'completed', progress_percent: 100,
+    } });
+    expect(await prerequisiteCompletions(db, [dependent.course.id], graduate.user.id))
+      .toEqual([expect.objectContaining({ id: replacement.id, completed: true })]);
+  });
+
+  it('hides superseded authoring entries for a school but preserves active learner delivery and system history', async () => {
+    const world = await createWorld(db);
+    const original = await db.learning_courses.update({ where: { id: world.course.id }, data: { organization_id: world.org.id } });
+    const revised = await db.learning_courses.create({ data: {
+      title: original.title, organization_id: world.org.id, version_root_id: original.id, version_number: 2, status: 'draft',
+    } });
+    const admin = await createSystemAdmin(db);
+    const author: typeof admin = { ...admin, systemRoleCodes: [], systemPermissions: [], memberships: [{
+      id: randomUUID(), organizationId: world.org.id, status: 'active', roleCode: 'school_admin', permissions: ['learning.course.author'],
+    }] };
+    const student = await createStudent(db, world);
+    const learner = { ...author, vistaUserId: student.user.id, memberships: [] };
+    await joinClassroom(db, student, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    const idsFor = async (user: typeof admin) => (await learning.courses(user, { page: 1, pageSize: 100, q: original.title })).items.map(({ id }) => id);
+
+    expect(await idsFor(author)).toEqual(expect.arrayContaining([original.id, revised.id]));
+    await db.learning_courses.update({ where: { id: revised.id }, data: { status: 'published', curriculum_locked: true } });
+    expect(await idsFor(author)).toEqual([revised.id]);
+    expect(await idsFor(admin)).toEqual(expect.arrayContaining([original.id, revised.id]));
+    expect(await idsFor(learner)).toEqual([original.id]);
+
+    const prerequisiteOptions = (courseId?: string) => learning.coursePrerequisiteOptions(author, courseId);
+    expect(await prerequisiteOptions()).toContainEqual(expect.objectContaining({ id: revised.id }));
+    expect(await prerequisiteOptions()).not.toContainEqual(expect.objectContaining({ id: original.id }));
+    const dependent = await db.learning_courses.create({ data: {
+      title: 'Dependent course', organization_id: world.org.id, status: 'draft', prerequisite_course_ids: [original.id],
+    } });
+    expect(await prerequisiteOptions(dependent.id)).toContainEqual(expect.objectContaining({ id: original.id }));
+  });
+
+  it('does not recommend a newer version as a new course after completing a previous version', async () => {
+    const admin = await createSystemAdmin(db);
+    const world = await createWorld(db);
+    const student = await createStudent(db, world);
+    const learner = { vistaUserId: student.user.id } as never;
+    await joinClassroom(db, student, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    await db.learning_lesson_progress.updateMany({
+      where: { learner_user_id: student.user.id, lesson_id: world.lesson.id },
+      data: { status: 'completed', progress_percent: 100 },
+    });
+    const revised = await learning.createCourseVersion(admin, world.course.id);
+    await learning.publishCourse(admin, revised.id);
+    const offering = await education.createCourseOffering(admin, world.org.id, { courseId: revised.id, code: 'REVISED' });
+    await education.activateCourseOffering(admin, world.org.id, offering.id);
+    await education.changeClassroomOffering(admin, world.org.id, world.room.id, offering.id);
+
+    const path = await learning.learningPath(learner);
+    expect(path.courses).toEqual([expect.objectContaining({ id: revised.id, state: 'available', progressPercent: 0 })]);
+    expect(path.recommendedNext).toBeNull();
+
+    const newStudent = await createStudent(db, world);
+    await joinClassroom(db, newStudent, world.room.id);
+    await enrollments.synchronizeClassroom(world.room.id);
+    expect((await learning.learningPath({ vistaUserId: newStudent.user.id } as never)).recommendedNext)
+      .toMatchObject({ id: revised.id, reason: 'Next course on your path.' });
+  });
 
   it('copies canonical materials once, preserves old progress, and offers only the latest release', async () => {
     const admin = await createSystemAdmin(db);

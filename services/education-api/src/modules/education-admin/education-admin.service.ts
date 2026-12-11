@@ -23,7 +23,8 @@ import { UpdateClassroomDto } from "./dto/update-classroom.dto";
 import { UpdateCourseOfferingDto } from "./dto/update-course-offering.dto";
 import { runCourseSyncTransaction } from "../learning/course-sync-transaction";
 import { lockCourseVersion, noNewerCourseRelease } from "../learning/course-versions";
-import { assertCourseVersionWritable } from "../learning/course-lifecycle";
+import { prerequisiteAssessmentMissingForSchool } from "../learning/course-prerequisites";
+import { assertCourseVersionWritable, courseContentProblem } from "../learning/course-lifecycle";
 import { ownerPermits } from "../learning/robot-ownership";
 
 @Injectable()
@@ -167,11 +168,11 @@ export class EducationAdminService {
 
   async courses(user: AuthenticatedUser, organizationId: string) {
     await this.assertOrganizationCourseAuthor(user, organizationId);
-    return this.prisma.learning_courses.findMany({
-      where: { organization_id: organizationId },
-      select: { id: true, title: true, description: true, status: true, created_at: true, updated_at: true },
-      orderBy: { updated_at: "desc" },
-    });
+    return this.prisma.$queryRaw`
+      SELECT c.id,c.title,c.description,c.status,c.version_number,c.created_at,c.updated_at
+      FROM public.learning_courses c
+      WHERE c.organization_id = ${organizationId}::uuid AND ${noNewerCourseRelease}
+      ORDER BY c.updated_at DESC, c.id`;
   }
 
   async createCourseOffering(user: AuthenticatedUser, organizationId: string, dto: {
@@ -194,11 +195,19 @@ export class EducationAdminService {
         if (!version || version.status !== 'published' || (version.organization_id !== null && version.organization_id !== organizationId)) {
           throw new NotFoundException('Published course was not found.');
         }
+        if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+          throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+        }
         const [course] = await tx.$queryRaw<Array<{ id: string; title: string }>>`
           SELECT c.id, c.title FROM public.learning_courses c WHERE c.id=${version.id}::uuid AND ${noNewerCourseRelease}`;
         if (!course) throw new ConflictException({
           code: 'COURSE_VERSION_SUPERSEDED',
           message: 'A newer course version has been released. Choose the latest release.',
+        });
+        const contentProblem = await courseContentProblem(tx, course.id);
+        if (contentProblem) throw new ConflictException({
+          code: 'COURSE_CONTENT_INCOMPLETE',
+          message: `An offering cannot be created for this course yet. ${contentProblem}`,
         });
         if (!version.curriculum_locked) {
           await tx.learning_courses.update({ where: { id: course.id }, data: { curriculum_locked: true } });
@@ -276,6 +285,9 @@ export class EducationAdminService {
       // refusal leaves the offering and every enrollment untouched.
       assertOfferingNotEnded(offering.end_at, "Change its end date before activating it.");
       await this.assertCourseDeliverable(tx, offering.course_id, "activate the offering");
+      if (version.has_prerequisites && await prerequisiteAssessmentMissingForSchool(tx, version.id, organizationId)) {
+        throw new ConflictException('Open enrollment and publish the replacement assessment at this school first.');
+      }
       const activated = await tx.learning_course_offerings.update({
         where: { id: offering.id, status: "draft" },
         data: { status: "active", updated_at: new Date() },
@@ -485,12 +497,17 @@ export class EducationAdminService {
       : await this.prisma.$queryRaw<Array<{ code: string }>>`SELECT lower(student_code) AS code FROM public.education_school_user_profiles WHERE organization_id=${organizationId}::uuid AND student_code IS NOT NULL AND lower(student_code)=ANY(${requestedCodes}::text[])`;
     const schoolCode = dto.kind === "students" && requestedCodes.length ? await this.ensureSchoolCode(organizationId) : undefined;
     const existingCodes = new Set(existingRows.map(item => item.code));
-    const results = [] as Array<{ row: number; status: "created" | "unchanged" | "failed"; invitationSent?: boolean; code?: ImportErrorCode; message?: string; name?: string; schoolCode?: string; studentCode?: string; setupCode?: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string; credentialProvisioningPending?: boolean }>;
+    const results = [] as Array<{ row: number; status: "created" | "unchanged" | "failed"; invitationSent?: boolean; code?: ImportErrorCode; message?: string; name?: string; schoolCode?: string; studentCode?: string; setupCode?: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string; credentialProvisioningPending?: boolean; email?: string; employeeCode?: string; emailStatus?: "sent" | "skipped" | "failed" }>;
     for (const { index, row, code, errors } of prepared) {
-      if (errors.length) { results.push({ row: index + 2, status: "failed", code: "VALIDATION_ERROR", message: errors.join(" "), name: `${row.firstName} ${row.lastName}`.trim(), ...(dto.kind === "teachers" ? { schoolCode: row.employeeCode } : { studentCode: row.studentCode }) }); continue; }
-      if (existingCodes.has(code) && dto.kind === "teachers") { results.push({ row: index + 2, status: "unchanged", name: `${row.firstName} ${row.lastName}`.trim(), schoolCode: row.employeeCode }); continue; }
-      try { results.push({ row: index + 2, ...(await this.provisionImportRow(organizationId, dto.kind, row)) }); }
-      catch (error) { const safe = classifyImportError(error); const identifier = dto.kind === "teachers" ? row.employeeCode : row.studentCode; this.logger.error({ event: "school_user_import_failed", kind: dto.kind, row: index + 2, organizationId, identifier, code: safe.code, error: error instanceof ImportProvisioningError ? error.internalDetail : error instanceof Error ? error.message : String(error) }); results.push({ row: index + 2, status: "failed", ...safe, name: `${row.firstName} ${row.lastName}`.trim(), ...(dto.kind === "teachers" ? { schoolCode: identifier } : { studentCode: identifier }) }); }
+      // Additive, teacher rows only: what the one-time onboarding file lists. Never a password, link or token.
+      const teacher = (emailStatus: "sent" | "skipped" | "failed") => dto.kind === "teachers" ? { email: row.email?.trim().toLowerCase() || undefined, employeeCode: row.employeeCode?.trim(), emailStatus } : {};
+      if (errors.length) { results.push({ row: index + 2, status: "failed", code: "VALIDATION_ERROR", message: errors.join(" "), name: `${row.firstName} ${row.lastName}`.trim(), ...(dto.kind === "teachers" ? { schoolCode: row.employeeCode } : { studentCode: row.studentCode }), ...teacher("skipped") }); continue; }
+      if (existingCodes.has(code) && dto.kind === "teachers") { results.push({ row: index + 2, status: "unchanged", name: `${row.firstName} ${row.lastName}`.trim(), schoolCode: row.employeeCode, ...teacher("skipped") }); continue; }
+      try {
+        const saved = await this.provisionImportRow(organizationId, dto.kind, row);
+        results.push({ row: index + 2, ...saved, ...(dto.kind === "teachers" ? { name: `${row.firstName.trim()} ${row.lastName.trim()}`, ...teacher("invitationSent" in saved && saved.invitationSent ? "sent" : "skipped") } : {}) });
+      }
+      catch (error) { const safe = classifyImportError(error); const identifier = dto.kind === "teachers" ? row.employeeCode : row.studentCode; this.logger.error({ event: "school_user_import_failed", kind: dto.kind, row: index + 2, organizationId, identifier, code: safe.code, error: error instanceof ImportProvisioningError ? error.internalDetail : error instanceof Error ? error.message : String(error) }); results.push({ row: index + 2, status: "failed", ...safe, name: `${row.firstName} ${row.lastName}`.trim(), ...(dto.kind === "teachers" ? { schoolCode: identifier } : { studentCode: identifier }), ...teacher(safe.code.startsWith("ACCOUNT_INVITE_") ? "failed" : "skipped") }); }
     }
     return { processed: results.length, created: results.filter(item => item.status === "created").length, unchanged: results.filter(item => item.status === "unchanged").length, failed: results.filter(item => item.status === "failed").length, schoolCode, results };
   }
@@ -553,7 +570,7 @@ export class EducationAdminService {
   private async provisionImportRow(organizationId: string, kind: "teachers" | "students", row: ImportSchoolUserRowDto) {
     if (kind === "students") {
       const student = await this.studentProvisioning.provision(organizationId, row);
-      return { status: student.status, setupCode: student.setupCode, temporaryPassword: student.temporaryPassword, temporaryPasswordExpiresAt: student.temporaryPasswordExpiresAt, credentialProvisioningPending: student.credentialProvisioningPending, name: `${row.firstName.trim()} ${row.lastName.trim()}`, studentCode: row.studentCode?.trim() };
+      return { status: student.status, setupCode: student.setupCode, temporaryPassword: student.status === "created" ? student.temporaryPassword : undefined, temporaryPasswordExpiresAt: student.status === "created" ? student.temporaryPasswordExpiresAt : undefined, credentialProvisioningPending: student.credentialProvisioningPending, name: `${row.firstName.trim()} ${row.lastName.trim()}`, studentCode: row.studentCode?.trim() };
     }
     const email = row.email?.trim().toLowerCase() || null; const code = (kind === "teachers" ? row.employeeCode : row.studentCode)!.trim(); const fullName = `${row.firstName.trim()} ${row.lastName.trim()}`;
     let authUserId: string | null = null;

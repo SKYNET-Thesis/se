@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { learnerApi } from '../../lib/api';
 import { gradeSummary } from './submissionState';
+import { formatPercent } from '../../utils/format';
 
 export const gradingKeys = { attempt: (attemptId: string) => ['student-learning', 'attempt-grading', attemptId] as const };
 
@@ -18,7 +19,7 @@ export function GradingFeedbackPanel({ attemptId, token, submitted }: { attemptI
     <div className="flex items-start justify-between gap-4">
       <div><h3 className="text-lg font-semibold text-accent-ink">Grade received</h3><p className="text-xs text-ink-subtle">Released {new Date(data.releasedAt).toLocaleString()}</p></div>
       {total && total.max > 0 && <p className="rounded-full bg-sunken px-4 py-2 text-lg font-semibold text-ink" aria-label={`Score ${total.awarded} out of ${total.max}`}>{total.awarded}<span className="text-sm text-ink-muted">/{total.max}</span></p>}
-      {summary && summary.totalCriteria > 0 && <p className="basis-full text-right text-xs text-ink-muted sm:basis-auto" data-testid="rubric-summary">{summary.percentage}% · {summary.scoreOutOf10}/10 · <span className="font-medium text-ink">{summary.rating}</span>{!summary.complete && <span> · {summary.totalCriteria - summary.gradedCriteria} criterion not graded</span>}</p>}
+      {summary && summary.totalCriteria > 0 && <p className="basis-full text-right text-xs text-ink-muted sm:basis-auto" data-testid="rubric-summary">{formatPercent(summary.percentage)} · {summary.scoreOutOf10}/10 · <span className="font-medium text-ink">{summary.rating}</span>{!summary.complete && <span> · {summary.totalCriteria - summary.gradedCriteria} criterion not graded</span>}</p>}
     </div>
     {data.assessment?.overallFeedback && <p className="mt-4 whitespace-pre-wrap text-sm text-ink">{data.assessment.overallFeedback}</p>}
     {data.assessment && data.assessment.scores.length > 0 && <table className="mt-4 w-full text-left text-sm"><thead><tr className="text-xs uppercase tracking-wide text-ink-subtle"><th className="py-1 font-medium">Criterion</th><th className="py-1 text-right font-medium">Points</th></tr></thead>

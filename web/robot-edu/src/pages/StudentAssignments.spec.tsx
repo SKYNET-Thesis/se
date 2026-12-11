@@ -283,8 +283,37 @@ describe('Student Assignments Workspace (/assignments)', () => {
       completedTab?.click();
     });
 
-    expect(container.textContent).toContain('Score:');
+    expect(container.textContent).toContain('Official grade:');
     expect(container.textContent).toContain('92 / 100');
+  });
+
+  it('keeps the quiz result on an assignment whose retake is open', async () => {
+    mocks.myLearning.mockResolvedValue([{ ...mockAssignments[1], score: 49.5, best_score: 90, latest_score: 49.5, passed: true }]);
+    await renderRoute('/assignments');
+
+    expect(container.textContent).toContain('Best score: 90%');
+    expect(container.textContent).toContain('Latest score: 49.5%');
+    expect(container.textContent).toContain('Passed');
+  });
+
+  it('shows 79.5 exactly as 79.5% with Not passed and exactly 80 as 80% with Passed', async () => {
+    mocks.myLearning.mockResolvedValue([
+      { ...mockAssignments[1], title: 'Short quiz', score: 79.5, best_score: 79.5, latest_score: 79.5, passed: false },
+      { ...mockAssignments[0], title: 'Exact quiz', score: 80, best_score: 80, latest_score: 80, passed: true },
+    ]);
+    await renderRoute('/assignments');
+    const cards = [...container.querySelectorAll('article')].map((a) => a.textContent ?? '');
+    const short = cards.find((t) => t.includes('Short quiz'))!; const exact = cards.find((t) => t.includes('Exact quiz'))!;
+    expect(short).toContain('Latest score: 79.5%'); expect(short).toContain('Not passed');
+    expect(exact).toContain('Latest score: 80%'); expect(exact).toContain('Passed');
+  });
+
+  it('shows the earlier official rubric grade while a newer submission awaits grading', async () => {
+    mocks.myLearning.mockResolvedValue([{ ...mockAssignments[2], score: 8, score_max: 10, awaiting_grade: true }]);
+    await renderRoute('/assignments');
+
+    expect(container.textContent).toContain('Official grade: 80% (8 / 10)');
+    expect(container.textContent).toContain('Latest submission: awaiting grading');
   });
 
   // 17. teacher feedback renders when available
@@ -350,7 +379,7 @@ describe('Student Assignments Workspace (/assignments)', () => {
     expect(tablist?.className).toContain('overflow-x-auto');
 
     const card = container.querySelector('article');
-    expect(card?.className).toContain('rounded-xl');
+    expect(card?.className).toContain('rounded-lg');
   });
 
   // 20. keyboard-accessible tabs
