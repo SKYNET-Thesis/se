@@ -512,6 +512,59 @@
         "functions": 19
       },
       "verifier": "aa"
+    },
+    "AB": {
+      "description": "Scope AB (School Admin AI Models): one new table school_ai_models (a school's registration of a model from the system-trusted catalogue; metadata only, no execution path) with RLS, one backend policy, runtime SELECT/INSERT/UPDATE and nothing for PUBLIC/anon/authenticated, plus two permissions (education.ai_model.manage for school_admin; education.ai_model.view for school_admin and instructor). Additive and idempotent; no existing row or table is changed except the two permission rows and their role mappings.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Order: backup -> plan -> apply AB -> postflight verifier ab -> only then deploy the API/Web that serves AI Models. The API reports 'not available' (never 500) while the table is missing.",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required",
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions",
+        "20261204_x_revoke_exposed_privileges",
+        "20261205_y_course_versions",
+        "20261205_z_course_description_edits",
+        "20261206_aa_python_robot_executions"
+      ],
+      "versions": [
+        "20261210_ab_school_ai_models"
+      ],
+      "sha256": {
+        "20261210_ab_school_ai_models": "78e027c8292406e1ce7c86d1eb9799a890b89399eb46c0924d6a802f6a4f0bc2"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 102,
+        "rls_enabled": 60,
+        "policies": 59,
+        "triggers": 37,
+        "functions": 19
+      },
+      "expectedCatalogAfter": {
+        "tables": 103,
+        "rls_enabled": 61,
+        "policies": 60,
+        "triggers": 37,
+        "functions": 19
+      },
+      "verifier": "ab"
     }
   }
 }

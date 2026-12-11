@@ -738,6 +738,7 @@ export interface ApiCatalogModel { key:string; name:string; version:string; sour
 export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean}; createdAt:string }
 /** School Administrator registry of catalogue VLA models. Registry only: nothing here runs a model or moves a robot. */
 export const schoolAiModelApi = {
+  capability: (token:string) => apiGet<{available:boolean}>('/education-admin/ai-models/capability',token),
   catalog: (token:string) => apiGet<ApiCatalogModel[]>('/education-admin/ai-model-catalog',token),
   list: (organizationId:string,token:string) => apiGet<ApiSchoolAiModel[]>(`/education-admin/organizations/${organizationId}/ai-models`,token),
   register: (organizationId:string,token:string,body:{catalogKey:string;version:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models`,token,'POST',body),

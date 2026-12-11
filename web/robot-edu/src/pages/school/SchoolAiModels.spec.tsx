@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchoolAiModel } from '../../lib/api';
 import { SchoolAiModels } from './SchoolAiModels';
 
-const mocks = vi.hoisted(() => ({ catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn() }));
+const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn() }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), schoolAiModelApi: mocks }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ roleCode: 'school_admin', status: 'active', organizationId: 'org-1' }] }) }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
@@ -20,14 +20,21 @@ let container: HTMLDivElement; let root: Root;
 const flush = async () => { for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 const find = (name: string, scope: ParentNode = document.body) => Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === name);
 const click = async (name: string, scope?: ParentNode) => { const t = find(name, scope); if (!t) throw new Error(`Button ${name} not found`); await act(async () => { t.click(); }); await flush(); };
-async function render(rows: ApiSchoolAiModel[]) {
-  mocks.list.mockResolvedValue(rows); mocks.catalog.mockResolvedValue(catalog);
+async function render(rows: ApiSchoolAiModel[], available = true) {
+  mocks.capability.mockResolvedValue({ available }); mocks.list.mockResolvedValue(rows); mocks.catalog.mockResolvedValue(catalog);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   await act(async () => { root.render(<QueryClientProvider client={client}><SchoolAiModels /></QueryClientProvider>); });
   await flush();
 }
 
 describe('SchoolAiModels', () => {
+  it('explains that the feature is not available yet and calls nothing else while the database release is pending', async () => {
+    await render([model()], false);
+    expect(container.textContent).toContain('AI Models are not available yet');
+    expect(mocks.list).not.toHaveBeenCalled(); expect(mocks.catalog).not.toHaveBeenCalled();
+    expect(find('Import model')).toBeUndefined();
+  });
+
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); Object.values(mocks).forEach((m) => m.mockReset().mockResolvedValue({})); });
   afterEach(() => { act(() => root.unmount()); container.remove(); });
 

@@ -1,6 +1,6 @@
 # Migration AB (school_ai_models) — audit, 2026-12-10
 
-File: `database/staged-migrations/20261210_ab_school_ai_models.sql`. Staged, not in `manifest.json`; Production needs the approval-gated release workflow. Tested only on disposable PostgreSQL 17.
+**Update 2026-12-11: promoted to release scope AB (`database/migrations/`, manifest order 24); still NOT applied to Production, see `docs/operations/SCHOOL_AI_MODELS_DB_RELEASE_PLAN.md`.** Original text: file `database/staged-migrations/20261210_ab_school_ai_models.sql`. Staged, not in `manifest.json`; Production needs the approval-gated release workflow. Tested only on disposable PostgreSQL 17.
 
 | Check | Result | Evidence |
 |---|---|---|

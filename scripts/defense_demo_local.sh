@@ -7,21 +7,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PG=defense-pg; S3=defense-s3; PGPORT=55641; S3PORT=59641; DB=vista_test_defense
 ENV_FILE=/tmp/vista-defense-api.env; OUT=/tmp/vista-defense-dataset.json
+API_PID_FILE=/tmp/vista-defense-api.pid   # only the API this script started is stopped (by PID), never by process name
+stop_api() { [ -f "$API_PID_FILE" ] && kill "$(cat "$API_PID_FILE")" 2>/dev/null || true; rm -f "$API_PID_FILE"; }
 case "${1:-}" in
-down) docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true; rm -f "$ENV_FILE" "$OUT"; exit 0;;
+down) stop_api; docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true; rm -f "$ENV_FILE" "$OUT"; exit 0;;
 up) ;;
 *) echo "usage: $0 up|down" >&2; exit 2;;
 esac
+stop_api
 docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true
 docker run -d --name "$PG" --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=vista_test -e POSTGRES_PASSWORD=defensepw -e POSTGRES_DB=$DB -p 127.0.0.1:$PGPORT:5432 postgres:17 >/dev/null
 docker run -d --name "$S3" --tmpfs /data:size=1g,uid=10001,gid=10001,mode=700 --tmpfs /logs:uid=10001,gid=10001,mode=700 \
-  -e RUSTFS_ACCESS_KEY=vista_media_test -e RUSTFS_SECRET_KEY=vista_media_test_only_password -p 127.0.0.1:$S3PORT:9000 rustfs/rustfs:latest >/dev/null
+  -e RUSTFS_ACCESS_KEY=vista_media_test -e RUSTFS_SECRET_KEY=vista_media_test_only_password -p 127.0.0.1:$S3PORT:9000 rustfs/rustfs@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74 >/dev/null
 sleep 8
 ADMIN_URL="postgresql://vista_test:defensepw@127.0.0.1:$PGPORT/$DB?sslmode=disable"
 export VISTA_DATABASE_PROJECT_REF=defense-local VISTA_DEV_DATABASE_URL="postgresql://vista_test:defensepw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
-# Staged migration AB (school AI models + its two permissions): disposable database only, before the seeds that reference those permissions.
-docker exec -i "$PG" psql -U vista_test -d $DB -v ON_ERROR_STOP=1 -q < database/staged-migrations/20261210_ab_school_ai_models.sql >/dev/null
 docker exec "$PG" psql -U vista_test -d $DB -c "ALTER ROLE vista_app_runtime WITH LOGIN PASSWORD 'rtpw_local'" >/dev/null
 export AWS_ACCESS_KEY_ID=vista_media_test AWS_SECRET_ACCESS_KEY=vista_media_test_only_password AWS_DEFAULT_REGION=us-east-1; unset AWS_PROFILE
 aws --endpoint-url http://127.0.0.1:$S3PORT s3 mb s3://vista-defense-demo >/dev/null
@@ -63,7 +64,7 @@ for room in level1 level2; do
 done
 node -e 'console.log(JSON.stringify({identities:JSON.parse(process.argv[1]),classes:JSON.parse(process.argv[2])}))' "$IDS" "$CLS" > "$OUT"
 cd ../..
-(set -a; . "$ENV_FILE"; set +a; cd services/education-api; nohup node dist/main.js >/tmp/vista-defense-api.log 2>&1 &)
+(set -a; . "$ENV_FILE"; set +a; cd services/education-api; exec node dist/main.js >/tmp/vista-defense-api.log 2>&1 </dev/null) & echo $! > "$API_PID_FILE"
 sleep 7; curl -fsS http://127.0.0.1:3101/api/v1/health >/dev/null
 # Publish: Level 1 gets the two Blockly practicals, Level 2 gets all four. Publishing is the instructor's own API action (needs the auth stub on :54323).
 python3 scripts/defense_demo_publish.py "$OUT"

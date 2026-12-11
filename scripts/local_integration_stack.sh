@@ -23,12 +23,12 @@ rm -f /tmp/vista-phase243-fixture-int.json /tmp/vista-wf03-e2e-fixture-int.json
 docker rm -f "$PG" "$S3" >/dev/null 2>&1 || true
 docker run -d --name "$PG" --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=vista_test -e POSTGRES_PASSWORD=intpw -e POSTGRES_DB=$DB -p 127.0.0.1:$PGPORT:5432 postgres:17 >/dev/null
 docker run -d --name "$S3" --tmpfs /data:size=1g,uid=10001,gid=10001,mode=700 --tmpfs /logs:uid=10001,gid=10001,mode=700 \
-  -e RUSTFS_ACCESS_KEY=vista_media_test -e RUSTFS_SECRET_KEY=vista_media_test_only_password -p 127.0.0.1:59000:9000 rustfs/rustfs:latest >/dev/null
+  -e RUSTFS_ACCESS_KEY=vista_media_test -e RUSTFS_SECRET_KEY=vista_media_test_only_password -p 127.0.0.1:59000:9000 rustfs/rustfs@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74 >/dev/null
 sleep 8
 export VISTA_DATABASE_PROJECT_REF=local-int VISTA_DEV_DATABASE_URL="postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
 # Apply the same staged hardening and course versioning as CI to this disposable database.
-for staged in 20261116_m_revoke_public_temp_privilege 20261206_prerequisite_replacement_assessment 20261207_retire_course_prerequisites 20261210_ab_school_ai_models; do
+for staged in 20261116_m_revoke_public_temp_privilege 20261206_prerequisite_replacement_assessment 20261207_retire_course_prerequisites; do
   [ -f "database/staged-migrations/$staged.sql" ] && python3 scripts/apply_staged_migration_to_test_database.py --database-url "postgresql://vista_test:intpw@127.0.0.1:$PGPORT/$DB" "database/staged-migrations/$staged.sql" >/dev/null
 done
 docker exec "$PG" psql -U vista_test -d $DB -c "ALTER ROLE vista_app_runtime WITH LOGIN PASSWORD 'rtpw_local'" >/dev/null
@@ -49,7 +49,7 @@ DEVICE_TOKEN_SECRET=local-int-device-token-secret-not-a-secret-0123456789
 STUDENT_TEMP_PASSWORD_ENABLED=true
 SUPABASE_JWT_ISSUER=http://127.0.0.1:54323/auth/v1
 SUPABASE_JWT_AUDIENCE=authenticated
-WEB_ORIGIN=http://127.0.0.1:4173
+WEB_ORIGIN=http://127.0.0.1:${VISTA_E2E_WEB_PORT:-4173}
 LEARNING_MEDIA_BUCKET=vista-wf03-e2e-int
 LEARNING_MEDIA_S3_ENDPOINT=http://127.0.0.1:59000
 LEARNING_MEDIA_S3_ACCESS_KEY=vista_media_test
