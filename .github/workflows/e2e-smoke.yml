@@ -1,21 +1,31 @@
 name: E2E Smoke (isolated stack)
-# Real Chrome -> Vite web -> Education API -> disposable PostgreSQL 17, no Production, no AWS, no robot, no MuJoCo Edge.
-# NOT a required check and NOT run on pull requests: it starts Docker containers and a browser, so it runs on demand and weekly.
-# It has not been proven on a GitHub runner yet: until a green run exists, treat it as unverified (see docs/defense/TEST_AUTOMATION_COVERAGE_MATRIX.md).
+# Real Chrome -> Vite web -> Education API -> disposable PostgreSQL 17 + S3 on the runner. No Production, no AWS, no hosted Supabase, no secrets,
+# no MuJoCo Edge, no packaged Desktop and no robot. Sign-in is the repository's local JWKS stub with synthetic identities.
+# Runs on pull requests that touch the web, the API or the schema. It is NOT in scripts/ci_required_checks.py, so it does not gate Auto Deploy.
+# Not covered here (local acceptance only): real GoTrue specs, MuJoCo Edge specs, the packaged-Desktop chain.
 on:
+  pull_request:
+    paths:
+      - "web/robot-edu/**"
+      - "services/education-api/**"
+      - "database/**"
+      - "scripts/local_integration_stack.sh"
+      - "scripts/defense_demo_*"
+      - "scripts/bootstrap_dev_database.py"
+      - ".github/workflows/e2e-smoke.yml"
   workflow_dispatch:
   schedule:
     - cron: "0 20 * * 0"
 permissions: { contents: read }
-concurrency: { group: e2e-smoke, cancel-in-progress: true }
+concurrency: { group: "e2e-smoke-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  smoke:
+  e2e-lms:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       VISTA_E2E_API_BASE_URL: http://127.0.0.1:3001/api/v1
       VISTA_E2E_JWKS_PORT: "54323"
-      VISTA_E2E_WEB_PORT: "4273"
+      VISTA_E2E_WEB_PORT: "4273" # local_integration_stack.sh allows this origin (CORS)
       VISTA_E2E_ADMIN_DATABASE_URL: postgresql://vista_test:intpw@127.0.0.1:55497/vista_test_int?sslmode=disable
       VISTA_E2E_FIXTURE_FILE: /tmp/vista-phase243-fixture-int.json
       VISTA_E2E_REUSE_LOCAL_AUTH: "1"
@@ -34,14 +44,76 @@ jobs:
         working-directory: web/robot-edu
         run: |
           npm ci
-          npx playwright install --with-deps chromium
-      - name: Smoke specs (security matrix, grading, Lab Session)
+          npx playwright install --with-deps chrome
+      - name: LMS smoke specs
         working-directory: web/robot-edu
-        run: npx playwright test lms-security-matrix.spec.ts lms-assignment-grading.spec.ts lab-session-management.spec.ts
+        run: >-
+          npx playwright test
+          lab-session-management.spec.ts
+          lms-a11y-smoke.spec.ts
+          lms-academic.spec.ts
+          lms-assignment-grading.spec.ts
+          lms-module-quiz.spec.ts
+          lms-security-matrix.spec.ts
+          qb-import.spec.ts
+          rubric-levels-flow.spec.ts
+          support.spec.ts
+          website-notifications.spec.ts
+          website-public-smoke.spec.ts
       - name: Collect report on failure
         if: failure()
         uses: actions/upload-artifact@v4
-        with: { name: playwright-report, path: "web/robot-edu/test-results", retention-days: 7 }
+        with:
+          name: e2e-lms-report
+          path: |
+            web/robot-edu/test-results
+            /tmp/vista-int-api.log
+          retention-days: 7
       - name: Tear down
         if: always()
         run: scripts/local_integration_stack.sh down
+
+  e2e-demo:
+    # Python Editor, course import/export and School AI Models on the synthetic defense dataset.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VISTA_E2E_API_BASE_URL: http://127.0.0.1:3101/api/v1
+      VISTA_E2E_JWKS_PORT: "54323"
+      VISTA_E2E_WEB_PORT: "4273"
+      VISTA_E2E_ADMIN_DATABASE_URL: postgresql://vista_test:defensepw@127.0.0.1:55641/vista_test_defense?sslmode=disable
+      VISTA_E2E_FIXTURE_FILE: /tmp/vista-defense-fixture.json
+      VISTA_E2E_REUSE_LOCAL_AUTH: "1"
+      PGPASSWORD: defensepw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Python helper for the XLSX template spec
+        run: pip install openpyxl==3.1.5
+      - name: API and web dependencies, browser
+        run: |
+          (cd services/education-api && npm ci)
+          (cd web/robot-edu && npm ci && npx playwright install --with-deps chrome)
+      - name: Local sign-in stub and defense dataset
+        run: |
+          node web/robot-edu/tests/e2e/local-jwks-server.mjs > /tmp/vista-jwks.log 2>&1 &
+          scripts/defense_demo_local.sh up
+          python3 scripts/defense_demo_fixture.py /tmp/vista-defense-dataset.json "$VISTA_E2E_FIXTURE_FILE"
+      - name: Demo smoke specs
+        working-directory: web/robot-edu
+        run: npx playwright test python-editor-qa.spec.ts course-import-export-browser.spec.ts ai-models-browser.spec.ts
+      - name: Collect report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-demo-report
+          path: |
+            web/robot-edu/test-results
+            /tmp/vista-defense-api.log
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: scripts/defense_demo_local.sh down
