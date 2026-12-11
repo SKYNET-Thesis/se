@@ -16,10 +16,10 @@ import { pythonLabApi } from '../lib/pythonLabApi';
 import { MyRobotExecutions } from '../components/robot/RobotExecutionPanel';
 import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { pythonDraftKey } from '../lib/pythonDraft';
 import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
-const DRAFT_KEY = 'vista.pythonLab.draft.v1';
 const readDraft = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
 const STATUS_TONE: Record<SimulationStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = { IDLE: 'neutral', RUNNING: 'accent', PASS: 'ok', FAIL: 'danger', NOT_EVALUATED: 'neutral', ERROR: 'warn' };
@@ -37,12 +37,14 @@ export function PythonLab() {
   const { session } = useSupabaseSession();
   const { memberships } = useRole();
   const token = session?.access_token ?? '';
-  const search = useLocation().search;
+  const location = useLocation();
+  const search = location.search;
+  const fromBlocks = Boolean((location.state as { fromBlocks?: boolean } | null)?.fromBlocks);
   const lessonRef = lessonRefFromSearch(search);
   const params = new URLSearchParams(search);
   const linkedAssignmentId = params.get('assignment') ?? '';
   const linkedAttemptId = params.get('attempt') ?? '';
-  const draftKey = linkedAssignmentId ? `${DRAFT_KEY}.${linkedAssignmentId}` : DRAFT_KEY;
+  const draftKey = pythonDraftKey(linkedAssignmentId);
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   const [source, setSource] = useState(() => readDraft(draftKey) || STARTER_CODE);
   // A program the student typed, restored or reset is theirs: an assignment starter that loads later must not overwrite it.
@@ -288,6 +290,7 @@ export function PythonLab() {
           <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled title="Not from this page: a real run needs a submitted program, your instructor's approval and an Operator at the robot.">Run on real robot (unavailable)</Button>
         </div>
       </header>
+      {fromBlocks && <div role="status" data-testid="from-blocks-note" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This program was generated from your blocks. Edit it, then Run &amp; Evaluate. Nothing has been run or submitted.</div>}
       {detail?.lock_reason && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">{detail.lock_reason}</div>}
       {blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink" data-testid="blockly-assignment-redirect">“{blocklyAssignment.title}” is a Blockly assignment. Build it with blocks in the <Link className="font-semibold text-accent-ink underline" to={blocklyLabAssignmentPath(blocklyAssignment.classroomAssignmentId)}>Blockly Lab</Link>; it cannot be answered with Python.</div>}
       {unavailable && !blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}

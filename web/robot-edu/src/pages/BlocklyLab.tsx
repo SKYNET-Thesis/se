@@ -6,6 +6,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { inputClasses } from '../components/ui/Field';
 import { SimulationRunPanel } from '../components/learning/SimulationRunPanel';
+import { ContinueInPython } from '../components/learning/ContinueInPython';
 import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
 import { useRole } from '../contexts/RoleContext';
@@ -143,7 +144,10 @@ export function BlocklyLab() {
           {generated.ok ? (
             // 11rem (176px) with code: about eight readable lines, longer programs scroll inside the editor. An empty program takes one line instead (below).
             <section aria-label="Generated Python" data-testid="generated-python-panel" className="flex h-44 min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
-              <h2 className="border-b border-line px-3 py-1.5 text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-1">
+                <h2 className="mr-auto text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
+                <ContinueInPython python={generated.python} token={token} assignments={assignments ?? []} fromBlocklyAssignment={Boolean(linkedAssignmentId)} />
+              </div>
               <div className="min-h-0 flex-1" data-testid="generated-python">
                 <Suspense fallback={<div className="h-full animate-pulse bg-white" aria-busy="true" />}>
                   <PythonEditor value={generated.python} readOnly height="100%" fill testId="generated-python-editor" label="Generated Python code" />
