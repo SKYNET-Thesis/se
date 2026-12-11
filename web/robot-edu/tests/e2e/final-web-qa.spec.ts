@@ -96,9 +96,9 @@ test('Student Python Level 2: highlighting, robot.* autocomplete, starter, Run &
   await expect(verdict(page)).toHaveAttribute('data-verdict', 'PASS', { timeout: 120_000 });
   await expect(page.getByTestId('simulation-playback')).toBeVisible();
   await page.getByRole('tab', { name: 'Console' }).click(); await expect(page.getByTestId('console')).toBeVisible();
-  await page.getByRole('tab', { name: 'Simulation Result' }).click(); await expect(page.getByTestId('sim-result')).toBeVisible();
+  await page.getByRole('tab', { name: 'Evaluation' }).click(); await expect(page.getByTestId('sim-result')).toBeVisible();
   await page.getByRole('tab', { name: 'Run History' }).click(); await expect(page.getByRole('tabpanel').getByRole('button').first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Digital Twin' }).click();
+  await expect(page.getByTestId('twin-panel')).toBeVisible();
   await shot(page, 'python-pass-1440');
   const jobs = (await call(page, a.token, 'GET', '/me/python-jobs')).body as Array<{ id: string; state: string }>;
   expect(jobs.length).toBeGreaterThanOrEqual(2);                                    // history keeps earlier runs (the Blockly one is the older)

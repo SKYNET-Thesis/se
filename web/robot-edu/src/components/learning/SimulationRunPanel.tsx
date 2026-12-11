@@ -27,7 +27,7 @@ function emptyText(job: PythonJob | null, starting: boolean): string {
   return 'This run recorded no motion samples, so there is nothing to replay.';
 }
 
-function EvaluationCard({ job }: { job: PythonJob }) {
+export function EvaluationCard({ job }: { job: PythonJob }) {
   const evaluation = evaluationOf(job);
   if (!evaluation) return null;
   const { verdict } = evaluation;

@@ -9,13 +9,13 @@ const TICK_MS = 50;
 const HOME = SO101_NAMES.map(() => 0);
 
 /** SO-101 Digital Twin replaying a recorded MuJoCo run. It only reads the trajectory: it has no way to command a robot. */
-export function SimulationPlayback({ trajectory, emptyText, fill = false }: { trajectory: Trajectory | null; emptyText: string; /** Size the model to its panel instead of a fixed height. */ fill?: boolean }) {
+export function SimulationPlayback({ trajectory, emptyText, fill = false, runId = '' }: { trajectory: Trajectory | null; emptyText: string; /** The run the samples belong to: an identical program run again replays again. */ runId?: string; /** Size the model to its panel instead of a fixed height. */ fill?: boolean }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const duration = trajectory?.durationS ?? 0;
 
   // A new run starts playing from its first sample.
-  const identity = trajectory ? `${trajectory.durationS}:${trajectory.samples.length}:${trajectory.samples[trajectory.samples.length - 1].jointsDeg.join()}` : '';
+  const identity = trajectory ? `${runId}:${trajectory.durationS}:${trajectory.samples.length}:${trajectory.samples[trajectory.samples.length - 1].jointsDeg.join()}` : '';
   useEffect(() => { setTime(0); setPlaying(Boolean(identity)); }, [identity]);
   useEffect(() => {
     if (!playing) return undefined;

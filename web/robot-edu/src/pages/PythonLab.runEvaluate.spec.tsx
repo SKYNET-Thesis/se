@@ -53,7 +53,7 @@ describe('PythonLab: Run & Evaluate', () => {
     await flush();
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.create).toHaveBeenCalledWith('t', expect.objectContaining({ classroomAssignmentId: 'ca-1', organizationId: 'org-9' }));
-    expect(Array.from(container.querySelectorAll('[role="tab"]')).find((t) => t.textContent === 'Digital Twin')?.getAttribute('aria-selected')).toBe('true');
+    expect(el('viewer')).toBeNull(); // nothing to replay yet: no empty or earlier preview is opened
     expect(text('run-phase')).toContain('Queued');
     expect(button('Pause')).toBeUndefined(); // no data yet: nothing is animated
     await flush(1500); expect(text('run-phase')).toContain('Simulating');
@@ -66,7 +66,56 @@ describe('PythonLab: Run & Evaluate', () => {
     expect(pan()).not.toBe(before);
     expect(el('evaluation-card')?.getAttribute('data-verdict')).toBe('PASS');
     expect(text('sim-status')).toBe('PASS');
+    expect(el('results-drawer')?.getAttribute('data-open')).toBe('true');
     expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it('before the first run there is no Digital Twin, no 3D viewer, and the results drawer is closed', async () => {
+    await open();
+    expect(el('viewer')).toBeNull();
+    expect(el('twin-panel')!.parentElement!.className).toContain('hidden');
+    expect(el('results-drawer')?.getAttribute('data-open')).toBe('false');
+    expect(button('Show Digital Twin')).toBeUndefined();
+  });
+
+  it('editing after a run marks the replay STALE and keeps it; running again clears the mark', async () => {
+    mocks.create.mockResolvedValueOnce(evaluated('PASS')).mockResolvedValueOnce(job('COMPLETED', { id: 'job-2', source: 'robot.wait(1)', result: { simulation: recorded.passed } }));
+    await open();
+    await type('robot.home()');
+    await act(async () => { button('Run & Evaluate')!.click(); });
+    await flush();
+    expect(el('stale-badge')).toBeNull();
+    await type('robot.wait(1)');
+    expect(text('stale-badge')).toBe('STALE');
+    expect(el('viewer')).not.toBeNull();
+    await act(async () => { button('Run & Evaluate')!.click(); });
+    await flush();
+    expect(el('stale-badge')).toBeNull();
+  });
+
+  it('a failed run after a good one keeps the old replay, labelled as an earlier run', async () => {
+    mocks.create.mockResolvedValueOnce(evaluated('PASS')).mockResolvedValueOnce(job('FAILED', { id: 'job-2', diagnostic: { kind: 'simulation', code: 'COLLISION', message: 'self-collision' } }));
+    await open();
+    await act(async () => { button('Run & Evaluate')!.click(); });
+    await flush();
+    await act(async () => { button('Run & Evaluate')!.click(); });
+    await flush();
+    expect(text('sim-status')).toBe('ERROR');
+    expect(text('replay-note')).toContain('earlier run');
+  });
+
+  it('the twin can go fullscreen in the page with the same viewer, and Escape closes it', async () => {
+    mocks.create.mockResolvedValue(evaluated('PASS'));
+    await open();
+    await act(async () => { button('Run & Evaluate')!.click(); });
+    await flush();
+    const viewer = el('viewer');
+    await act(async () => { button('Fullscreen')!.click(); });
+    expect(el('twin-panel')!.getAttribute('data-fullscreen')).toBe('true');
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(el('twin-panel')!.getAttribute('data-fullscreen')).toBe('false');
+    expect(el('viewer')).toBe(viewer);
+    expect(container.querySelectorAll('[data-testid="viewer"]').length).toBe(1);
   });
 
   it('a double click, and a click while the run is active, create a single job', async () => {
@@ -135,7 +184,7 @@ describe('PythonLab: Run & Evaluate', () => {
     expect((el('editor') as HTMLTextAreaElement).value).toContain('shoulder_pan", 20, 2');
     await type('robot.home()  # mine');
     expect((el('editor') as HTMLTextAreaElement).value).toBe('robot.home()  # mine');
-    await act(async () => { button('Reset to starter code')!.click(); });
+    await act(async () => { button('Reset')!.click(); });
     expect((el('editor') as HTMLTextAreaElement).value).toContain('shoulder_pan", 20, 2');
     // a draft the student typed wins over the starter on the next visit
     await type('robot.home()  # mine');

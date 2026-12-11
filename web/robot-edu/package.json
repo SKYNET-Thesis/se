@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@astral-sh/ruff-wasm-web": "0.17.7",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/lang-python": "6.1.7",
     "@codemirror/language": "6.13.1",

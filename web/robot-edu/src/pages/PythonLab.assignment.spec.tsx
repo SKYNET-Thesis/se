@@ -38,6 +38,8 @@ describe('PythonLab opened from an assignment', () => {
     mocks.list.mockResolvedValue([job('done', { submission: { submissionId: 'sub', attemptId: 'at-1' } }), job('draft'), job('other', { assignmentContext: { classroomAssignmentId: 'ca-2' } })]);
     await open('/python-lab?assignment=ca-1');
     expect(text('editor')).toBe('# draft');
+    expect(text('twin')).toBeUndefined(); // a restored run does not open the twin by itself
+    await act(async () => { button('Show Digital Twin').click(); });
     expect(text('twin')).toBe('has-trajectory');
     // a COMPLETED run without a server verdict is never shown as a pass
     expect(text('sim-status')).toBe('NOT EVALUATED');

@@ -101,6 +101,11 @@ table {
   }
 }
 /* ---------- Blockly workspace styling ---------- */
+/* Tailwind's reset makes every <svg> `display: block`, which silently beats the `display="none"` attribute that Blockly uses to hide a closed
+   flyout's scrollbar (it stayed on the canvas). Give the attribute its meaning back; Blockly still decides what is shown. */
+svg[display='none'] {
+  display: none;
+}
 .vista-blockly .blocklyToolboxDiv {
   background: #f8faff;
   border-right: 1px solid #dce4f1;

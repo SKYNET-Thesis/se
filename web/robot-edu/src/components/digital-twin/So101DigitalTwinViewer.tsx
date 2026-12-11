@@ -57,23 +57,31 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass =
           done(new THREE.Mesh(geometry, displayMaterial));
         }, undefined, reason => { meshErrors.push(url); done(null as never, reason as Error); });
       };
-      let robot: import('urdf-loader').URDFRobot | null = null;
       let frameId = 0;
       let target: Record<string, number> | null = null;
       let last = performance.now();
       let moving = false;
+      let robot: import('urdf-loader').URDFRobot | null = null;
+      // Once the student has orbited or zoomed, a resize keeps their view; "Reset camera" frames the arm again.
+      let userMoved = false;
+      controls.addEventListener('start', () => { userMoved = true; });
       const fitCamera = () => {
         if (!robot) return;
+        userMoved = false;
         const bounds = new THREE.Box3().setFromObject(robot);
         const center = bounds.getCenter(new THREE.Vector3());
-        const size = bounds.getSize(new THREE.Vector3());
-        const distance = Math.max(size.x, size.y, size.z, 0.2) * 2.2;
+        // Frame the arm for the shape of the panel: the narrower of the two view angles decides the distance.
+        const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 0.12);
+        const vertical = THREE.MathUtils.degToRad(camera.fov);
+        const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * camera.aspect);
+        const distance = (radius / Math.sin(Math.min(vertical, horizontal) / 2)) * 1.15;
         camera.position.copy(center).add(new THREE.Vector3(1, -1.3, 0.8).normalize().multiplyScalar(distance));
         controls.target.copy(center); controls.update();
       };
       const resize = () => {
         const width = Math.max(1, container.clientWidth), height = Math.max(1, container.clientHeight);
         camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height);
+        if (!userMoved && container.clientWidth) fitCamera();
       };
       const observer = new ResizeObserver(resize); observer.observe(container); resize();
       const render = (now: number) => {
@@ -90,7 +98,8 @@ export function So101DigitalTwinViewer({ frame, fresh, calibrated, heightClass =
           }
           moving = pending;
         }
-        controls.update(); renderer.render(scene, camera);
+        controls.update();
+        if (container.clientWidth && container.clientHeight) renderer.render(scene, camera); // a hidden panel is not drawn
         frameId = requestAnimationFrame(render);
       };
       frameId = requestAnimationFrame(render);
