@@ -74,6 +74,58 @@ describe('SchoolAiModels', () => {
   it('disables a model through the API', async () => {
     await render([model({ status: 'READY', active: true })]);
     await click('Disable');
+    expect(mocks.disable).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('cannot be activated or registered again');
+    await click('Disable model');
     expect(mocks.disable).toHaveBeenCalledWith('org-1', 'm1', 'tok');
+  });
+
+  it('shows the details the registry has, and says inference is not connected', async () => {
+    await render([model({ status: 'READY', validation: { checksumMatches: true } })]);
+    await click('Details');
+    const details = document.body.querySelector('dl[aria-label="Registered model"]')!.textContent!;
+    for (const text of ['evo1-so101', 'final-40k', 'External policy.', 'SO-101', 'NOT VERIFIED', 'Not connected']) expect(details).toContain(text);
+  });
+
+  it('does not offer to register the same version twice', async () => {
+    await render([model()]);
+    await click('Import model');
+    const select = document.body.querySelector<HTMLSelectElement>('select')!;
+    expect(select.options[1].textContent).toContain('already registered');
+    await act(async () => { select.value = 'evo1-so101'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect((find('Confirm import') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says what to do when the server refuses the import', async () => {
+    await render([]);
+    mocks.register.mockRejectedValue(new Error('NO_COMPATIBLE_ROBOT'));
+    await click('Import model');
+    const select = document.body.querySelector<HTMLSelectElement>('select')!;
+    await act(async () => { select.value = 'evo1-so101'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click('Confirm import');
+    expect(document.body.textContent).toContain('Register a compatible robot first');
+  });
+
+  it('an empty catalogue is explained instead of offering an import', async () => {
+    await render([]);
+    mocks.catalog.mockResolvedValue([]);
+    act(() => root.unmount()); root = createRoot(container);
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SchoolAiModels /></QueryClientProvider>); });
+    await flush();
+    await click('Import model');
+    expect(document.body.textContent).toContain('catalogue has no models yet');
+    expect(document.body.querySelector('select')).toBeNull();
+    expect((find('Confirm import') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a failed load can be retried', async () => {
+    await render([]);
+    mocks.list.mockRejectedValueOnce(new Error('Unable to reach VISTA.'));
+    act(() => root.unmount()); root = createRoot(container);
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SchoolAiModels /></QueryClientProvider>); });
+    await flush();
+    expect(container.textContent).toContain('Unable to reach VISTA.');
+    await click('Retry');
+    expect(container.textContent).toContain('No models yet');
   });
 });
