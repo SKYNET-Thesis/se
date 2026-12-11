@@ -16,6 +16,12 @@ const code = (source: string) => { const result = run(source); if (!result.ok) t
 const ast = (source: string) => workspace.parse(source).replace(/range: \d+\.\.\d+,?/g, '').replace(/node_index: [^,\n]+,?/g, '').replace(/\s+/g, '');
 
 describe('Format Code', () => {
+  it('is allowed by the web CSP: WebAssembly may compile, eval and inline scripts stay blocked', () => {
+    const policy = readFileSync('../../infra/terraform/cloudfront-security-headers.tf', 'utf8');
+    expect(/"script-src ([^"]*)"/.exec(policy)?.[1]).toBe("'self' 'wasm-unsafe-eval'");
+  });
+
+
   it('normalises indentation to four spaces and tidies spacing without changing what the program means', () => {
     const source = 'for i in range( 3 ):\n  if i>0 :\n   robot.move_joint( "shoulder_pan",i*10 ,2 )\n  robot.wait(1)\n';
     const result = code(source);

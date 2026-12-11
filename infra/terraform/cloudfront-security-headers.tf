@@ -37,7 +37,8 @@ locals {
   media_origin       = "https://${aws_s3_bucket.media.bucket_regional_domain_name}"
   web_csp = join("; ", [
     "default-src 'self'",
-    "script-src 'self'",
+    # 'wasm-unsafe-eval' lets the Python Lab compile its own formatter (Ruff WebAssembly). It does not allow eval() or inline scripts.
+    "script-src 'self' 'wasm-unsafe-eval'",
     # React/framer-motion write inline style attributes; fonts.googleapis.com serves the stylesheet imported by the homepage.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
