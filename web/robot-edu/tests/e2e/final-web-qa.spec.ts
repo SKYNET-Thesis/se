@@ -125,7 +125,8 @@ test('Honest verdicts: a wrong program is FAIL, a syntax error and an endless lo
   await setCode(page, 'x = (');
   await page.getByRole('button', { name: /Run & Evaluate/ }).click();
   await expect(page.getByTestId('run-phase')).toContainText(/fail|error|Failed/i, { timeout: 90_000 });
-  await expect(page.getByTestId('simulation-run-panel')).not.toContainText('PASS');
+  await expect(page.getByTestId('sim-status')).toHaveText('ERROR');   // the status of this run, never a pass left over from the one before
+  await expect(verdict(page)).toHaveCount(0);
   await setCode(page, 'while True:\n    pass\n');
   await page.getByRole('button', { name: /Run & Evaluate/ }).click();
   await expect(page.getByTestId('run-phase')).toContainText(/fail|time|Failed|Timed/i, { timeout: 120_000 });

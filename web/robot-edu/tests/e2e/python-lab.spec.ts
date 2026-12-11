@@ -3,7 +3,7 @@ import { call, loadFixture, signIn } from './helpers/academic';
 import { psql } from './helpers/e2e-database';
 
 /**
- * REAL browser -> real Education API -> real PostgreSQL -> a real Edge Agent PROCESS (started by the runner, bubblewrap sandbox, MOCK simulation engine).
+ * REAL browser -> real Education API -> real PostgreSQL -> a real Edge Agent PROCESS (started by the runner, bubblewrap sandbox, MuJoCo engine, or the mock engine, which the page reports as such).
  * Requires the agent to be running against the same API (see edge/ubuntu-agent/e2e/README). Nothing here can move a robot: the page offers SIMULATION only.
  */
 async function setCode(page: Page, code: string) {
@@ -13,7 +13,7 @@ async function setCode(page: Page, code: string) {
   await page.keyboard.press('Delete');
   await page.keyboard.insertText(code);
 }
-const run = async (page: Page) => page.getByRole('button', { name: /Run simulation/ }).click();
+const run = async (page: Page) => page.getByRole('button', { name: /Run & Evaluate/ }).click();
 
 test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/result, errors explained; instructor reviews', async ({ page }) => {
   test.setTimeout(240_000);
@@ -30,12 +30,12 @@ test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/
   // 1. valid program -> COMPLETED with console output, plan and simulation result
   await setCode(page, "print('hello from the lab')\nrobot.home()\nrobot.move_joint('elbow_flex', 30, 2)\nrobot.open_gripper()\n");
   await run(page);
-  await expect(page.getByText('COMPLETED', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 60_000 });
   await expect(page.getByTestId('console')).toContainText('hello from the lab');
   await expect(page.getByTestId('submit-panel')).toHaveCount(0);   // practice without an assignment hands nothing in
-  await page.getByRole('tab', { name: 'Simulation Result' }).click();
+  await page.getByRole('tab', { name: 'Evaluation' }).click();
   await expect(page.getByText(/Robot plan \(3 commands\)/)).toBeVisible();
-  await expect(page.getByTestId('sim-result')).toContainText(/Simulation passed \((mock|mujoco)\)/);
+  await expect(page.getByTestId('sim-result')).toContainText(/MuJoCo simulation finished|Run on a test engine \(mock\)/);
   await expect(page.getByTestId('sim-result')).toContainText('no robot moved');
 
   // 2. syntax error is explained with its line
@@ -68,7 +68,7 @@ test('Python Lab is not reachable by an instructor as a student page (role gate)
   await page.goto('/');
   await signIn(page, fixture, 'instructor');
   await page.goto('/python-lab');
-  await expect(page.getByRole('button', { name: /Run simulation/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Run & Evaluate/ })).toHaveCount(0);
 });
 
 test('Python assignment end to end in the browser: student submits a completed run, instructor reviews the Python source', async ({ page }) => {
@@ -90,7 +90,7 @@ test('Python assignment end to end in the browser: student submits a completed r
   await expect(page.getByTestId('assignment-description')).toContainText('Move the arm.');
   await setCode(page, "print('graded run')\nrobot.home()\nrobot.move_joint('shoulder_pan', 20, 2)\n");
   await run(page);
-  await expect(page.getByText('COMPLETED', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 60_000 });
   const panel = page.getByTestId('submit-panel');
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: 'Submit to assignment' }).click();
@@ -119,10 +119,11 @@ test('Instructor creates a Python Lab assignment with the real editor toggle (no
   await page.getByRole('combobox', { name: 'Module' }).selectOption({ index: 1 });
   await page.getByLabel('Assignment title').fill(title);
   await page.getByLabel('Description / instructions').fill('Write Python that moves the arm.');
-  const toggle = page.getByLabel('Python Lab assignment');
+  const toggle = page.getByRole('radio', { name: 'Python Lab assignment' });
   await expect(toggle).toBeEnabled();
-  await toggle.check();
-  await expect(page.getByRole('combobox', { name: 'Challenge' })).toBeDisabled();       // a Python assignment is never a Blockly challenge
+  await page.getByText('Python Programming', { exact: true }).click();                  // the radio itself is visually hidden inside its card
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole('combobox', { name: 'Challenge' })).toHaveCount(0);       // a Python assignment is never a Blockly challenge
   await page.getByRole('button', { name: 'Save Draft' }).click();
   await expect.poll(async () => page.url(), { timeout: 20_000 }).toMatch(/\/teacher\/assignments\//);
   // Read the stored row directly: the classroom list is paged and, in a full-suite run, the new draft is not guaranteed to be on its first page.
@@ -168,7 +169,7 @@ test('Python assignment opens the Python Lab from its own page, keeps it across 
   await expect(page.locator('.cm-content')).toBeVisible();
   await setCode(page, "print('twin run')\nrobot.home()\nrobot.move_joint('shoulder_pan', 45, 2)\nrobot.open_gripper()\nrobot.close_gripper()\n");
   await run(page);
-  await expect(page.getByTestId('sim-result')).toContainText(/Simulation passed \((mock|mujoco)\)/, { timeout: 60_000 });
+  await expect(page.getByTestId('sim-result')).toContainText(/MuJoCo simulation finished|Run on a test engine \(mock\)/, { timeout: 60_000 });
   if (process.env.VISTA_E2E_ENGINE === 'mujoco') {
     await page.setViewportSize({ width: 1366, height: 768 });
     for (const name of ['Replay', 'Reset', 'Submit to assignment']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
@@ -222,28 +223,30 @@ test('Long lines wrap inside the editor, reflow when the panels are resized, and
   const columns = page.getByRole('separator', { name: 'Resize description and code' });
   const dragTo = async (x: number) => { const box = (await columns.boundingBox())!; await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(x, box.y + box.height / 2, { steps: 6 }); await page.mouse.up(); };
   await dragTo(1200);                                                   // widest description = narrowest editor
-  await expect(columns).toHaveAttribute('aria-valuenow', '55');
+  await expect(columns).toHaveAttribute('aria-valuenow', '45');
   const narrow = await firstLine();
   expect(await overflow()).toBeLessThanOrEqual(1);
-  await expect(page.getByRole('button', { name: 'Run simulation' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Run & Evaluate' })).toBeInViewport();
   await shot(page, 'lab-wrap-narrow-editor');
   await page.setViewportSize({ width: 1366, height: 768 });
   await dragTo(100);                                                    // widest editor
-  await expect(columns).toHaveAttribute('aria-valuenow', '22');
+  await expect(columns).toHaveAttribute('aria-valuenow', '20');
   await expect.poll(firstLine).toBeLessThan(narrow);
   expect(await overflow()).toBeLessThanOrEqual(1);
 
+  await page.getByRole('button', { name: 'Show results', exact: true }).click();        // closed until the first run: only an open panel has a divider
   const rows = page.getByRole('separator', { name: 'Resize editor and results' });
   await rows.focus(); await page.keyboard.press('End');
-  await expect(rows).toHaveAttribute('aria-valuenow', '75');
+  await expect(rows).toHaveAttribute('aria-valuenow', '82');
   await expect(page.getByRole('button', { name: 'Submit to assignment' })).toBeInViewport();
   await page.keyboard.press('Home');
-  await expect(rows).toHaveAttribute('aria-valuenow', '20');
+  await expect(rows).toHaveAttribute('aria-valuenow', '35');
   await expect(page.locator('.cm-content')).toBeInViewport();
   await columns.dblclick(); await rows.dblclick();
 
   await run(page);
-  await expect(page.getByTestId('sim-status')).toHaveText('PASS', { timeout: 60_000 });
+  await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 60_000 });
+  await expect(page.getByTestId('sim-status')).toHaveText('NOT EVALUATED');   // this practical has no simulation criteria: never an invented PASS
   const jobs = await call(page, student, 'GET', '/me/python-jobs');
   const list = (Array.isArray(jobs.body) ? jobs.body : jobs.body.items) as Array<{ source?: string }>;
   expect(list.some((j) => j.source === source)).toBe(true);
