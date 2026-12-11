@@ -10,7 +10,7 @@ import { call, loadFixture, signIn } from './helpers/academic';
 const PIN = '62fe13e80743a1222c59a4099b588b5d17243b5033e78d2758383e97097bc6d5';
 const shots = process.env.VISTA_E2E_SHOTS;
 const psql = (sql: string) => execFileSync('psql', [process.env.VISTA_E2E_ADMIN_DATABASE_URL!, '-Atqc', sql], { encoding: 'utf8' }).trim().split('\n')[0];
-const shot = async (page: Page, name: string) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
+const shot = async (page: Page, name: string) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.waitForTimeout(400); /* let the dialog fade finish */ await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
 const open = async (page: Page, who: string, path: string) => { const f = await loadFixture(); await signIn(page, f, who); await page.goto(path); };
 
 test.describe.serial('AI Models (browser)', () => {
@@ -48,7 +48,23 @@ test.describe.serial('AI Models (browser)', () => {
       await expect(card).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await shot(page, `03-ai-models-${w}`);
+      await card.getByRole('button', { name: 'Details' }).click();
+      await expect(page.getByRole('dialog')).toContainText('Not connected');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, `03b-ai-model-details-${w}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Import model' }).click();
+      await page.getByRole('combobox').selectOption('evo1-so101');
+      await expect(page.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
+      await shot(page, `03c-ai-model-import-${w}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     }
+    await card.getByRole('button', { name: 'Disable' }).click();
+    await expect(page.getByRole('dialog')).toContainText('cannot be activated or registered again');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(card).toContainText('Active');
   });
 
   test('Instructor sees the active model and the UNAVAILABLE/BLOCKED proposal state; Student has no access', async ({ page }) => {
