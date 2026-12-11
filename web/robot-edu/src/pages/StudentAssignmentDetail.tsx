@@ -69,7 +69,7 @@ export function StudentAssignmentDetail() {
   };
   // A robot demonstration belongs to a SUBMITTED practical (the newest attempt that was handed in). Read only.
   const [submittedPractical, ...earlierPracticals] = kind === 'python' || kind === 'blockly' ? [...attempts].filter((a) => a.submission_id).sort((a, b) => b.attempt_number - a.attempt_number) : [];
-  const label = (kind === 'python' || kind === 'blockly') && action.kind !== 'blocked' ? (kind === 'blockly' ? 'Open Blockly Lab' : 'Open Python Lab') : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
+  const label = (kind === 'python' || kind === 'blockly') && action.kind !== 'blocked' ? 'Open Coding Studio' : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
     <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>

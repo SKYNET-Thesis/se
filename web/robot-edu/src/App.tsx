@@ -44,6 +44,7 @@ import { AccessDenied } from './pages/AccessDenied';
 import { Login } from './pages/Login';
 import { StudentPasswordChange } from './pages/StudentPasswordChange';
 import { LearningLoop } from './pages/LearningLoop';
+import { CodingStudioRedirect } from './components/learning/CodingStudioModes';
 import { MyLearning } from './pages/MyLearning';
 import { TeacherClasses } from './pages/teacher/TeacherClasses';
 import { TeacherClassDetail } from './pages/teacher/TeacherClassDetail';
@@ -108,6 +109,7 @@ export function App() {
                   <Route path="my-learning/:classroomAssignmentId" element={<RequireRole roles={['student']}><StudentAssignmentDetail /></RequireRole>} />
                   <Route path="learning-loop" element={<LearningLoop />} />
                   <Route path="assignments/:assignmentId" element={<Navigate to="/my-learning" replace />} />
+                  <Route path="coding-studio" element={<RequireRole roles={['student']}><CodingStudioRedirect /></RequireRole>} />
                   <Route path="python-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><PythonLab /></Suspense></RequireRole>} />
                   <Route path="blockly-lab" element={<RequireRole roles={['student']}><Suspense fallback={<RouteFallback />}><BlocklyLab /></Suspense></RequireRole>} />
                   <Route path="teacher/python-jobs" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><PythonJobs /></Suspense></RequireRole>} />

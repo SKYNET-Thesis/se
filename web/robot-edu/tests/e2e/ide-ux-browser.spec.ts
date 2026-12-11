@@ -330,7 +330,8 @@ test('Blockly: a closed flyout leaves nothing behind; drag, scroll, pan, zoom, c
 
   // Leave and come back.
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Python Lab' }).click();
+  await page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Coding Studio' }).click();
+  await page.getByRole('navigation', { name: 'Coding mode' }).getByRole('link', { name: 'Python' }).click();
   await expect(page.getByRole('button', { name: 'Format Code' })).toBeVisible();
   await page.goto('/blockly-lab');
   await expect(category('Movement')).toBeVisible({ timeout: 40_000 });

@@ -47,8 +47,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
   {
     title: 'Build',
     items: [
-    { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
-    { to: '/python-lab', label: 'Python Lab', icon: PuzzleIcon },
+    // One entry for the Blockly and Python labs; `/studio` (block programs saved in this browser) is reached from the Blockly mode.
+    { to: '/coding-studio', label: 'Coding Studio', icon: PuzzleIcon, activePattern: /^\/(blockly-lab|python-lab|studio)(\/|$)/ },
     { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
     { to: '/lab', label: 'Robotics Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]

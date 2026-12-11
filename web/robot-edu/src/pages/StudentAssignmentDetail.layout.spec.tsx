@@ -46,7 +46,7 @@ describe('StudentAssignmentDetail of a locked module', () => {
     await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/my-learning/ca1']}><Routes><Route path="/my-learning/:classroomAssignmentId" element={<StudentAssignmentDetail />} /></Routes></MemoryRouter></QueryClientProvider>); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
     expect(container.textContent).toContain('Complete Module 1 before starting this lesson.');
-    expect(container.textContent).not.toContain('Open Python Lab');
+    expect(container.textContent).not.toContain('Open Coding Studio');
     const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Module locked');
     expect(button?.disabled).toBe(true);
   });

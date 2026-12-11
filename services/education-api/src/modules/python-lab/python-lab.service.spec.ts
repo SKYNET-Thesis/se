@@ -170,3 +170,18 @@ describe("PythonLabService.simulationStatus", () => {
     expect(Object.keys(ok).sort()).toEqual(["edgeOnline", "lastSeenAt", "windowSeconds"]);
   });
 });
+
+describe("PythonLabService expired queue", () => {
+  it("times out the learner's expired queued runs before listing them, even when no Edge ever polls", async () => {
+    const calls: string[] = [];
+    const prisma = {
+      $executeRaw: jest.fn(async (sql: TemplateStringsArray) => { calls.push(sql.join("?")); return 1; }),
+      $queryRawUnsafe: jest.fn(async () => { calls.push("list"); return []; }),
+    } as any;
+    await new PythonLabService(prisma, unlocked()).listMine(user);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain("SET state='TIMED_OUT'");
+    expect(calls[0]).toContain("state='CREATED' AND expires_at <= now()");
+    expect(prisma.$executeRaw.mock.calls[0][1]).toBe(studentId);
+  });
+});

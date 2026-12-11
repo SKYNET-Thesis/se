@@ -21,7 +21,7 @@ test('Student Python Lab: edit, run in simulation on the Edge, see console/plan/
   await page.goto('/');
   await signIn(page, fixture, 'student');
   await page.goto('/python-lab');
-  await expect(page.getByRole('heading', { name: 'Python Lab' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Coding Studio' })).toBeVisible();
   await expect(page.getByTestId('status-bar')).toContainText('Simulation only · no robot connected');
   await expect(page.getByRole('button', { name: /real robot/i })).toHaveCount(0); // the Web never offers a physical run
   await expect(page.locator('.cm-content')).toContainText('robot.home()'); // starter code with syntax-highlighted editor
@@ -163,7 +163,7 @@ test('Python assignment opens the Python Lab from its own page, keeps it across 
 
   await signIn(page, fixture, 'student');
   await page.goto(`/my-learning/${delivery}`);
-  await page.getByRole('button', { name: 'Open Python Lab' }).click();
+  await page.getByRole('button', { name: 'Open Coding Studio' }).click();
   await expect(page).toHaveURL(new RegExp(`/python-lab\\?assignment=${delivery}`));
   await page.reload();
   await expect(page.locator('.cm-content')).toBeVisible();

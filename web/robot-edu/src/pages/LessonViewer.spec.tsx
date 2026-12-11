@@ -106,13 +106,13 @@ describe('LessonViewer activity-map boundary', () => {
     mocks.lessonDetail.mockResolvedValue({ ...lesson, course_title: 'Renamed course', title: 'Plan a pick' });
     mocks.coursePath.mockResolvedValue({ course: { level: 'ADVANCED' }, lessons: [] });
     await render();
-    const link = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Practice in Python Lab'));
+    const link = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Practice in Coding Studio'));
     expect(link?.getAttribute('href')).toBe('/python-lab?lessonRef=' + encodeURIComponent('Renamed course / Plan a pick'));
   });
   it('does not show the Python Lab link for a BEGINNER course even if its title says Advanced', async () => {
     mocks.lessonDetail.mockResolvedValue({ ...lesson, course_title: 'Advanced-sounding title' });
     await render();
-    expect(container.textContent).not.toContain('Practice in Python Lab');
+    expect(container.textContent).not.toContain('Practice in Coding Studio');
   });
   const row = (over: Record<string, unknown>) => ({ classroom_assignment_id: '11111111-1111-4111-8111-111111111111', lesson_id: 'lesson-2', title: 'Python practical', classroom_name: 'Class A', constraints: { language: 'python', requiresDesktop: true }, status: 'submitted', ...over });
   it('lists the practical assignments of this module with their status, and never a Desktop button', async () => {
