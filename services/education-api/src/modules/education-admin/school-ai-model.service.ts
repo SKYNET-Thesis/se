@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { findCatalogModel, MODEL_CATALOG } from "./ai-model-catalog";
@@ -21,6 +21,26 @@ type Row = { id: string; organizationId: string; status: string; active: boolean
 export class SchoolAiModelService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Schema readiness (release scope AB). The registry table and both permissions must exist before any AI-model request touches the database; until the
+   * release applies migration AB every call answers 503 AI_MODELS_NOT_AVAILABLE instead of a raw SQL error (500). A positive answer is cached briefly, a negative one is re-checked each time.
+   */
+  private schemaReadyUntil = 0;
+  async schemaReady(): Promise<boolean> {
+    if (Date.now() < this.schemaReadyUntil) return true;
+    try {
+      const [row] = await this.prisma.$queryRaw<Array<{ ready: boolean }>>`SELECT (to_regclass('public.school_ai_models') IS NOT NULL
+        AND (SELECT count(*) FROM public.permissions WHERE code IN (${MANAGE}, ${VIEW})) = 2) AS ready`;
+      if (row?.ready) this.schemaReadyUntil = Date.now() + 30_000;
+      return Boolean(row?.ready);
+    } catch { return false; }
+  }
+  private async requireSchema() {
+    if (!(await this.schemaReady())) throw new ServiceUnavailableException({ code: "AI_MODELS_NOT_AVAILABLE", message: "AI Models are not available on this server yet (database release pending)." });
+  }
+  /** For the web: whether the AI Models pages may be offered. Needs a signed-in, active account; reveals nothing else. */
+  async capability(user: AuthenticatedUser) { this.requireActive(user); return { available: await this.schemaReady() }; }
+
   catalog(user: AuthenticatedUser) {
     this.requireActive(user);
     return MODEL_CATALOG.map(({ checksumSha256: _pin, ...rest }) => rest);
@@ -31,6 +51,7 @@ export class SchoolAiModelService {
     const staff = this.isManager(user, organizationId);
     const viewer = user.status === "active" && user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && m.permissions.includes(VIEW));
     if (!staff && !viewer && !this.isSystem(user)) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
     const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE organization_id=$1::uuid ${staff || this.isSystem(user) ? "" : "AND active"} ORDER BY created_at DESC`, organizationId);
     return rows.map(({ checksumSha256: _c, ...r }) => r);
   }
@@ -85,6 +106,7 @@ export class SchoolAiModelService {
     this.requireActive(user);
     const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(MANAGE) || m.permissions.includes(VIEW)));
     if (!member) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
     const row = await this.own(organizationId, id);
     if (!row.active || row.status !== "READY") throw new ConflictException("MODEL_NOT_ACTIVE");
     return { id, status: row.status };
@@ -109,6 +131,7 @@ export class SchoolAiModelService {
   private async authorize(user: AuthenticatedUser, organizationId: string) {
     this.requireActive(user);
     if (!this.isManager(user, organizationId)) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
   }
   private async own(organizationId: string, id: string): Promise<Row> {
     const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE id=$1::uuid AND organization_id=$2::uuid`, id, organizationId);

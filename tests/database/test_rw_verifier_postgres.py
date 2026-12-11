@@ -57,9 +57,9 @@ class StaticTests(unittest.TestCase):
         (this is the defect that made R-V and W unplannable together). Scopes earlier than the manifest tail are released history and are checked by the release-flow tests."""
         scopes = json.loads((ROOT / "database/release-scopes.json").read_text())["scopes"]
         manifest = [e["version"] for e in json.loads((ROOT / "database/migrations/manifest.json").read_text())["migrations"]]
-        s = scopes["AA"]                                      # the pending scope at the manifest tail: this is what the planner will be asked about
+        s = scopes["AB"]                                      # the pending scope at the manifest tail: this is what the planner will be asked about
         self.assertEqual(s["requiresApplied"] + s["versions"], manifest)
-        self.assertEqual(s["requiresApplied"], scopes["Y"]["requiresApplied"] + scopes["Y"]["versions"])
+        self.assertEqual(s["requiresApplied"], scopes["AA"]["requiresApplied"] + scopes["AA"]["versions"])
 
     def test_the_sql_is_additive_idempotent_transaction_free_and_never_destructive(self):
         for path in (R_SQL, V_SQL, W_SQL):

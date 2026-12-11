@@ -13,6 +13,7 @@ import { SchoolAiModelService } from "./school-ai-model.service";
 export class SchoolAiModelController {
   constructor(private readonly models: SchoolAiModelService) {}
   @Get("ai-model-catalog") catalog(@CurrentUser() user: AuthenticatedUser) { return this.models.catalog(user); }
+  @Get("ai-models/capability") capability(@CurrentUser() user: AuthenticatedUser) { return this.models.capability(user); }
   @Get("organizations/:organizationId/ai-models") list(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string) { return this.models.list(user, o); }
   @Post("organizations/:organizationId/ai-models") register(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Body() dto: RegisterSchoolAiModelDto) { return this.models.register(user, o, dto); }
   @Post("organizations/:organizationId/ai-models/:id/validate") @HttpCode(200) validate(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) o: string, @Param("id", ParseUUIDPipe) id: string, @Body() dto: ValidateSchoolAiModelDto) { return this.models.validate(user, o, id, dto); }

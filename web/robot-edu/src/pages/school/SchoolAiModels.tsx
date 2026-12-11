@@ -23,8 +23,11 @@ export function SchoolAiModels() {
   const token = session?.access_token ?? '';
   const orgId = useMemo(() => memberships.find((m) => m.status === 'active' && m.roleCode === 'school_admin')?.organizationId ?? null, [memberships]);
   const queryClient = useQueryClient();
-  const list = useQuery({ queryKey: ['school-admin', 'ai-models', orgId], queryFn: () => schoolAiModelApi.list(orgId!, token), enabled: Boolean(token && orgId) });
-  const catalog = useQuery({ queryKey: ['school-admin', 'ai-model-catalog'], queryFn: () => schoolAiModelApi.catalog(token), enabled: Boolean(token && orgId) });
+  // Release readiness: until the database release has been applied the server answers available:false and every other AI Models call would be refused (503).
+  const capability = useQuery({ queryKey: ['school-admin', 'ai-models-capability'], queryFn: () => schoolAiModelApi.capability(token), enabled: Boolean(token && orgId) });
+  const ready = capability.data?.available === true;
+  const list = useQuery({ queryKey: ['school-admin', 'ai-models', orgId], queryFn: () => schoolAiModelApi.list(orgId!, token), enabled: Boolean(token && orgId && ready) });
+  const catalog = useQuery({ queryKey: ['school-admin', 'ai-model-catalog'], queryFn: () => schoolAiModelApi.catalog(token), enabled: Boolean(token && orgId && ready) });
   const [importing, setImporting] = useState(false);
   const [catalogKey, setCatalogKey] = useState('');
   const [validating, setValidating] = useState<ApiSchoolAiModel | null>(null);
@@ -38,6 +41,7 @@ export function SchoolAiModels() {
   const error = [list, catalog, activate, disable].map((q) => q.error).find(Boolean);
 
   if (!orgId) return <div className="mx-auto max-w-5xl p-6"><EmptyState title="No school to manage" description="Your account has no active School Admin membership." /></div>;
+  if (capability.isSuccess && !capability.data.available) return <div className="mx-auto max-w-5xl p-6"><EmptyState title="AI Models are not available yet" description="This feature is waiting for a database update on the server. Nothing is wrong with your account; please try again after the update." /></div>;
   return (
     <div className="mx-auto w-full min-w-0 max-w-[1240px] space-y-6 px-4 py-6 md:px-8 md:py-9">
       <PageHeader title="AI Models" description="VLA models your school may use, chosen from the system catalogue. Registering or activating a model never runs it and never moves a robot; every robot run still needs Instructor approval and an Operator." actions={<Button onClick={() => { register.reset(); setImporting(true); }}>Import model</Button>} />

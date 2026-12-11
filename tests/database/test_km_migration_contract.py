@@ -70,7 +70,7 @@ class KmMigrationContractTests(unittest.TestCase):
         self.assertEqual(versions[-7:-5], ["20261203_r_device_provisioning", "20261203_v_python_lab_jobs"])
         self.assertEqual(versions[-5], "20261204_w_support_and_learning_questions")
         self.assertEqual(versions[-4], "20261204_x_revoke_exposed_privileges")
-        self.assertEqual(versions[-3:], ["20261205_y_course_versions", "20261205_z_course_description_edits", "20261206_aa_python_robot_executions"])
+        self.assertEqual(versions[-4:], ["20261205_y_course_versions", "20261205_z_course_description_edits", "20261206_aa_python_robot_executions", "20261210_ab_school_ai_models"])
         self.assertNotIn("20261116_m_revoke_public_temp_privilege", versions)
         self.assertFalse((ROOT / "database/migrations/20261116_m_revoke_public_temp_privilege.sql").exists())  # not in the manifest directory either
         staged = (ROOT / "database/staged-migrations/20261116_m_revoke_public_temp_privilege.sql").read_bytes()
