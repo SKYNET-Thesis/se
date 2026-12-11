@@ -9,13 +9,13 @@ const TICK_MS = 50;
 const HOME = SO101_NAMES.map(() => 0);
 
 /** SO-101 Digital Twin replaying a recorded MuJoCo run. It only reads the trajectory: it has no way to command a robot. */
-export function SimulationPlayback({ trajectory, emptyText, fill = false }: { trajectory: Trajectory | null; emptyText: string; /** Size the model to its panel instead of a fixed height. */ fill?: boolean }) {
+export function SimulationPlayback({ trajectory, emptyText, fill = false, runId = '', workspace = false }: { /** Python Lab: light backdrop and the joint angles of the frame on screen. */ workspace?: boolean; trajectory: Trajectory | null; emptyText: string; /** The run the samples belong to: an identical program run again replays again. */ runId?: string; /** Size the model to its panel instead of a fixed height. */ fill?: boolean }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const duration = trajectory?.durationS ?? 0;
 
   // A new run starts playing from its first sample.
-  const identity = trajectory ? `${trajectory.durationS}:${trajectory.samples.length}:${trajectory.samples[trajectory.samples.length - 1].jointsDeg.join()}` : '';
+  const identity = trajectory ? `${runId}:${trajectory.durationS}:${trajectory.samples.length}:${trajectory.samples[trajectory.samples.length - 1].jointsDeg.join()}` : '';
   useEffect(() => { setTime(0); setPlaying(Boolean(identity)); }, [identity]);
   useEffect(() => {
     if (!playing) return undefined;
@@ -32,9 +32,9 @@ export function SimulationPlayback({ trajectory, emptyText, fill = false }: { tr
   const step = trajectory ? stepAt(trajectory, time) : null;
 
   const badge = <span className="rounded-md bg-warn-soft px-2 py-1 text-xs font-semibold text-warn">SIMULATION REPLAY · not live robot data</span>;
-  const viewer = <So101DigitalTwinViewer frame={frame} fresh calibrated heightClass={fill ? 'h-full' : 'h-[300px] sm:h-[360px]'} poseReset={false} />;
+  const viewer = <So101DigitalTwinViewer frame={frame} fresh calibrated heightClass={fill ? 'h-full' : 'h-[300px] sm:h-[360px]'} poseReset={false} light={workspace} />;
   return (
-    <section aria-label="SO-101 Digital Twin" className={`min-w-0 ${fill ? 'flex h-full flex-col gap-1.5' : 'space-y-2'}`} data-testid="simulation-playback">
+    <section aria-label="SO-101 Digital Twin" className={`min-w-0 ${fill ? `flex h-full flex-col gap-1.5 ${workspace ? 'overflow-y-auto' : ''}` : 'space-y-2'}`} data-testid="simulation-playback">
       {fill ? (
         <div className="relative min-h-[130px] flex-1">{viewer}<div className="pointer-events-none absolute left-2 top-2">{badge}</div></div>
       ) : (<>
@@ -53,6 +53,12 @@ export function SimulationPlayback({ trajectory, emptyText, fill = false }: { tr
               onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }} />
             <span className="text-xs tabular-nums text-ink-muted" data-testid="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} s{step !== null ? ` · command ${step + 1}` : ''}</span>
           </div>
+          {workspace && (
+            <details className="shrink-0 rounded-md border border-line text-xs" data-testid="joint-states">
+              <summary className="cursor-pointer select-none px-2 py-1 font-medium text-ink">Joint states at this moment</summary>
+              <table className="w-full tabular-nums"><tbody>{order.map((name, i) => (
+                <tr key={name} className="border-t border-line"><th scope="row" className="px-2 py-0.5 text-left font-normal text-ink-muted">{name}</th><td className="px-2 py-0.5 text-right text-ink">{pose[i]!.toFixed(1)}°</td></tr>))}</tbody></table>
+            </details>)}
           {trajectory.partial && <p className="text-xs text-danger">The simulation failed: the replay stops where the run stopped.</p>}
           {trajectory.truncated && <p className="text-xs text-ink-muted">This run is long: only its first {duration.toFixed(0)} seconds can be replayed.</p>}
         </>

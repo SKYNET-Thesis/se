@@ -59,7 +59,7 @@ test('Journey: System Admin -> School Admin -> Instructor -> Student -> grade ->
   await studentDialog.getByLabel('First name').fill('Journey'); await studentDialog.getByLabel('Last name').fill(`Student${run}`);
   await studentDialog.getByLabel('Student code').fill(studentCode); await studentDialog.getByLabel('Grade').fill('9');
   await studentDialog.getByRole('button', { name: 'Create student' }).click();
-  await expect(studentDialog.getByText('Temporary password')).toBeVisible();
+  await expect(studentDialog.getByText('Temporary password', { exact: true })).toBeVisible();
   await studentDialog.getByRole('button', { name: /Done|Close/ }).first().click();
   await page.screenshot({ path: path.join(shots, 'journey-school-admin-people.png'), fullPage: true });
   // This journey drives the student through the API; first-login activation in the browser is covered by platform-from-scratch.spec.ts.

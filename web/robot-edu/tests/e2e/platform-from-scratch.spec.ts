@@ -111,7 +111,7 @@ test('Journey: a brand-new school teaches a brand-new course from creation to co
   await sd.getByLabel('First name').fill('Scratch'); await sd.getByLabel('Last name').fill(`Student${run}`);
   await sd.getByLabel('Student code').fill(studentCode); await sd.getByLabel('Grade').fill('9');
   await sd.getByRole('button', { name: 'Create student' }).click();
-  await expect(sd.getByText('Temporary password')).toBeVisible();
+  await expect(sd.getByText('Temporary password', { exact: true })).toBeVisible();
   const [schoolCode, shownCode, tempPassword] = await sd.locator('p.font-mono').allTextContents();
   expect(shownCode).toBe(studentCode); expect(tempPassword.length).toBeGreaterThanOrEqual(12);
   await sd.getByRole('button', { name: 'Done' }).click();

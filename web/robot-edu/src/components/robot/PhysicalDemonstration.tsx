@@ -29,10 +29,11 @@ const when = (value: string | null) => (value ? new Date(value).toLocaleString()
  * Student, READ ONLY: what happened on a robot with the program they handed in. Simulation results live in the Lab; this shows only the instructor-approved
  * demonstration. There is nothing here to start, approve, retry or configure.
  */
-export function PhysicalDemonstration({ submissionId, token }: { submissionId: string; token: string }) {
+export function PhysicalDemonstration({ submissionId, earlierSubmissionIds = [], token }: { submissionId: string; /** Other submitted attempts of the same assignment: the instructor may have approved one of those. */ earlierSubmissionIds?: string[]; token: string }) {
+  const ids = [submissionId, ...earlierSubmissionIds];
   const query = useQuery({
-    queryKey: ['physical-demonstration', submissionId],
-    queryFn: () => robotExecutionApi.forMySubmission(token, submissionId),
+    queryKey: ['physical-demonstration', ...ids],
+    queryFn: async () => (await Promise.all(ids.map((id) => robotExecutionApi.forMySubmission(token, id)))).flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     retry: false,
     refetchInterval: (q) => (q.state.data?.some((e) => OPEN.has(e.state)) ? 5000 : false),
   });
@@ -53,7 +54,7 @@ function NotRequested() {
   return (
     <div data-testid="physical-none" className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
       <Badge tone="neutral" dot>Not requested</Badge>
-      <span className="text-ink-muted">No robot demonstration has been approved for this submission.</span>
+      <span className="text-ink-muted">No robot demonstration has been approved for your submitted work.</span>
     </div>
   );
 }

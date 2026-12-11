@@ -32,7 +32,7 @@ function SidePanel({ items, children }: { items: Array<{ id: SideTab; label: str
   const [tab, setTab] = useState<SideTab>('description');
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Tabs<SideTab> label="Practice information" size="sm" value={tab} onChange={setTab} className="shrink-0 px-2" items={items} />
+      <Tabs<SideTab> label="Practice information" size="sm" value={tab} onChange={setTab} className="shrink-0 flex-wrap px-2" items={items} />
       {items.map((item) => <div key={item.id} role="tabpanel" id={`panel-${item.id}`} aria-labelledby={`tab-${item.id}`} hidden={tab !== item.id} className={tab === item.id ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'hidden'}>{children[item.id]}</div>)}
     </div>
   );

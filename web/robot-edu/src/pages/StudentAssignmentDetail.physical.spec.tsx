@@ -17,11 +17,11 @@ const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.
 const attempt = (over: Record<string, unknown> = {}) => ({ id: 'a1', classroom_assignment_id: 'ca1', attempt_number: 1, status: 'submitted', started_at: '2026-12-09T09:00:00Z', submitted_at: '2026-12-09T09:30:00Z', score: null, passed: null, has_draft: false, draft_saved_at: null, grading_released: false, grading_released_at: null, submission_id: 'sub-1', submission_origin: 'original', file_count: 0, ...over });
 const exec = { id: 'e1', submissionId: 'sub-1', state: 'RUNNING', engine: 'so101-follower', physical: true, startBefore: '2026-12-09T10:10:00Z', stepsDone: null, createdAt: '2026-12-09T10:00:00Z', finishedAt: null, note: null };
 let root: Root; let container: HTMLDivElement; let calls: string[];
-const open = async (constraints: Record<string, unknown>, attempts: unknown[], executions: unknown[] | number = [exec]) => {
+const open = async (constraints: Record<string, unknown>, attempts: unknown[], executions: unknown[] | number | ((url: string) => unknown[]) = [exec]) => {
   calls = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const u = String(url); calls.push(`${init?.method ?? 'GET'} ${u}`);
-    if (u.includes('/robot-executions')) return typeof executions === 'number' ? json({ message: 'x' }, executions) : json(executions);
+    if (u.includes('/robot-executions')) return typeof executions === 'number' ? json({ message: 'x' }, executions) : json(typeof executions === 'function' ? executions(u) : executions);
     if (u.includes('/attempts')) return json(attempts);
     return json({ id: 'ca1', title: 'Wave', lesson_title: 'Module 2', available_from: null, close_at: null, due_at: null, max_attempts: 3, status: 'published', constraints });
   }));
@@ -47,10 +47,11 @@ describe('StudentAssignmentDetail: Physical demonstration', () => {
     await open({ language: 'blockly' }, [attempt()], []);
     expect(section()?.textContent).toContain('Not requested');
   });
-  it('uses the newest submitted attempt', async () => {
-    await open({ language: 'python' }, [attempt({ id: 'a1', attempt_number: 1, submission_id: 'sub-1' }), attempt({ id: 'a2', attempt_number: 2, submission_id: 'sub-2' })]);
-    expect(calls.some((c) => /submissions\/sub-2\/robot-executions/.test(c))).toBe(true);
-    expect(calls.some((c) => /submissions\/sub-1\/robot-executions/.test(c))).toBe(false);
+  it('shows a demonstration approved on an earlier submitted attempt, even after a newer one was handed in', async () => {
+    await open({ language: 'python' }, [attempt({ id: 'a1', attempt_number: 1, submission_id: 'sub-1' }), attempt({ id: 'a2', attempt_number: 2, submission_id: 'sub-2' })],
+      (url: string) => (url.includes('/sub-1/') ? [{ ...exec, state: 'COMPLETED' }] : []));
+    expect(section()?.textContent).toContain('Completed');
+    expect(section()?.textContent).not.toContain('Not requested');
   });
   it('not shown before anything is handed in, nor for quizzes', async () => {
     await open({ language: 'python' }, [attempt({ status: 'in_progress', submission_id: null, submitted_at: null })]);

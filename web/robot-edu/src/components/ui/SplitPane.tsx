@@ -18,8 +18,13 @@ export function useMediaQuery(query: string): boolean {
 
 interface Props {
   direction: 'horizontal' | 'vertical';
-  /** When false the two panels simply stack, each at its natural size. */
+  /** When false there is no divider and the panels stack. */
   split: boolean;
+  /** A hidden panel stays mounted (no lost editor history, no new WebGL context) and the other one takes the space. */
+  hideFirst?: boolean;
+  hideSecond?: boolean;
+  /** The second panel takes only its own size (a closed drawer). */
+  autoSecond?: boolean;
   first: ReactNode;
   second: ReactNode;
   label: string;
@@ -32,7 +37,7 @@ interface Props {
 const STEP = 2;
 
 /** Two panels with a draggable divider. Sizes are the first panel's share in percent, kept between `min` and `max`. Also works from the keyboard. */
-export function SplitPane({ direction, split, first, second, label, initial, min, max, storageKey }: Props) {
+export function SplitPane({ direction, split, first, second, label, initial, min, max, storageKey, hideFirst = false, hideSecond = false, autoSecond = false }: Props) {
   const row = direction === 'horizontal';
   const clamp = useCallback((value: number) => Math.min(max, Math.max(min, value)), [min, max]);
   const [size, setSize] = useState(() => {
@@ -62,19 +67,24 @@ export function SplitPane({ direction, split, first, second, label, initial, min
     event.preventDefault();
   };
 
-  if (!split) return <div className="flex min-w-0 flex-col gap-3">{first}{second}</div>;
+  // The element tree is the same in every mode, so switching mode, hiding a panel or crossing a breakpoint never remounts a panel.
+  const both = !hideFirst && !hideSecond;
+  const divider = split && both && !autoSecond;
+  const sized = divider ? { flex: `0 0 ${size}%` } : undefined;
   return (
-    <div ref={box} className={cn('flex h-full min-h-0 w-full min-w-0', row ? 'flex-row' : 'flex-col', dragging && 'select-none')}>
-      <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: `0 0 ${size}%` }}>{first}</div>
-      <div role="separator" tabIndex={0} aria-label={label} aria-orientation={row ? 'vertical' : 'horizontal'} aria-valuenow={Math.round(size)} aria-valuemin={min} aria-valuemax={max}
-        title="Drag to resize. Double-click to reset."
-        onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture?.(event.pointerId); setDragging(true); }}
-        onPointerMove={onMove} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}
-        onDoubleClick={() => set(initial)} onKeyDown={onKey}
-        className={cn('group flex shrink-0 touch-none items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', row ? 'w-2.5 cursor-col-resize' : 'h-2.5 cursor-row-resize')}>
-        <span aria-hidden className={cn('rounded-full bg-line-strong transition-colors group-hover:bg-accent', dragging && 'bg-accent', row ? 'h-10 w-1' : 'h-1 w-10')} />
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{second}</div>
+    <div ref={box} className={cn('flex h-full min-h-0 w-full min-w-0', split && row ? 'flex-row' : 'flex-col', !divider && both && 'gap-2', dragging && 'select-none')}>
+      <div className={cn('flex min-h-0 min-w-0 flex-col', hideFirst ? 'hidden' : !divider && (split ? 'flex-1' : hideSecond ? 'flex-1' : 'shrink-0'))} style={sized}>{first}</div>
+      {divider ? (
+        <div role="separator" tabIndex={0} aria-label={label} aria-orientation={row ? 'vertical' : 'horizontal'} aria-valuenow={Math.round(size)} aria-valuemin={min} aria-valuemax={max}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture?.(event.pointerId); setDragging(true); }}
+          onPointerMove={onMove} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}
+          onDoubleClick={() => set(initial)} onKeyDown={onKey}
+          className={cn('group flex shrink-0 touch-none items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', row ? 'w-2.5 cursor-col-resize' : 'h-2.5 cursor-row-resize')}>
+          <span aria-hidden className={cn('rounded-full bg-line-strong transition-colors group-hover:bg-accent', dragging && 'bg-accent', row ? 'h-10 w-1' : 'h-1 w-10')} />
+        </div>
+      ) : null}
+      <div className={cn('flex min-h-0 min-w-0 flex-col', hideSecond ? 'hidden' : autoSecond ? 'shrink-0' : 'flex-1')}>{second}</div>
     </div>
   );
 }
