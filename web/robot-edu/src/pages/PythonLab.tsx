@@ -9,6 +9,7 @@ import { AssignmentPanel, PracticePanel } from '../components/learning/PythonLab
 import { EvaluationCard } from '../components/learning/SimulationRunPanel';
 import { SimulationPlayback } from '../components/learning/SimulationPlayback';
 import { EditorStatusBar } from '../components/learning/EditorStatusBar';
+import { IdeFullscreenButton, IdeNavButton } from '../components/layout/ideChrome';
 import type { PythonEditorHandle } from '../components/learning/PythonEditor';
 import type { FormatResult } from '../lib/pythonFormat';
 import { useRole } from '../contexts/RoleContext';
@@ -149,6 +150,8 @@ export function PythonLab() {
   const failure = current ? describeFailure(current) : null;
   const sim = current?.result?.simulation ?? null;
   const edited = Boolean(current?.source && current.source !== source);
+  // The shown run is of older code: it is reported as a previous result, never as the state of what is in the editor now.
+  const previous = edited && !simRun.starting && Boolean(current && isTerminal(current.state));
   const history = linkedAssignmentId ? jobs.filter((j) => j.assignmentContext?.classroomAssignmentId === linkedAssignmentId) : jobs;
   // A run belongs to this practical only if it was started for it (or is the attempt's own submission).
   const ownRun = Boolean(current && linked && (current.assignmentContext?.classroomAssignmentId === linked.classroomAssignmentId || (linkedAttemptId && current.submission?.attemptId === linkedAttemptId)));
@@ -215,7 +218,6 @@ export function PythonLab() {
     <section aria-label="Program editor" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-[#F9F9F9]">
       <div className="flex items-center gap-2 border-b border-line bg-sunken">
         <h2 className="border-r border-t-2 border-line border-t-accent bg-[#F9F9F9] px-3 py-1 text-xs font-medium text-ink">Python program</h2>
-        {saved !== 'none' && <span data-testid="save-state" className={`min-w-0 truncate text-xs ${saved === 'saved' ? 'text-ink-muted' : 'text-danger'}`}>{saved === 'saved' ? 'Draft saved in this browser' : 'This browser could not save the draft'}</span>}
       </div>
       {formatNote && (
         <p role={formatNote.ok ? 'status' : 'alert'} data-testid="format-note" className={`border-b border-line bg-surface px-3 py-1 text-xs ${formatNote.ok ? 'text-ok' : 'text-danger'}`}>
@@ -258,18 +260,20 @@ export function PythonLab() {
     <section aria-label="Simulation workspace" data-testid="results-drawer" data-open={drawerShown} className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface ${drawerShown ? 'flex-1' : ''}`}>
       <div className="flex items-center gap-x-2 border-b border-line px-2">
         <Tabs<DrawerTab> label="Run results" size="sm" value={tab} onChange={(next) => { setTab(next); setDrawerOpen(true); }} className="mr-auto min-w-0 shadow-none"
-          items={[{ id: 'console', label: 'Console', count: failure ? 1 : 0, tone: 'danger' }, { id: 'result', label: 'Evaluation' }, { id: 'history', label: 'Run History' }]} />
+          items={[{ id: 'console', label: 'Console', count: failure && !previous ? 1 : 0, tone: 'danger' }, { id: 'result', label: 'Evaluation' }, { id: 'history', label: 'Run History' }]} />
         {wide && <Button size="sm" variant="ghost" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(!drawerOpen)}>{drawerOpen ? 'Hide results' : 'Show results'}</Button>}
       </div>
       <div className={drawerShown ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         {panel('console', <div className="space-y-2">
-          {failure && <p role="alert" className="break-words text-sm text-danger">{failure}</p>}
+          {previous && <p className="text-xs font-semibold text-warn">Previous result — Code modified</p>}
+          {failure && <p role={previous ? undefined : 'alert'} className={`break-words text-sm ${previous ? 'text-ink-muted' : 'text-danger'}`}>{failure}</p>}
           <pre className="whitespace-pre-wrap break-words rounded-md border border-line bg-sunken p-3 text-xs text-ink" data-testid="console">{current ? current.stdout || (isTerminal(current.state) ? '(no output)' : '…') : 'Run your program to see its output.'}</pre>
         </div>)}
         {panel('result', <div className="space-y-3">
+          {previous && <p className="text-xs font-semibold text-warn">Previous result — Code modified</p>}
           {current && <EvaluationCard job={current} />}
           {sim && <div className="rounded-md bg-sunken p-3 text-sm text-ink" data-testid="sim-result">{sim.engine === 'mujoco' ? `MuJoCo simulation finished — ${sim.duration_s ?? sim.simTime}s, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `Run on a test engine (${sim.engine ?? 'unknown'}), not the MuJoCo simulator`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
-          {failure && <p className="break-words text-sm text-danger">{failure}</p>}
+          {failure && <p className={`break-words text-sm ${previous ? 'text-ink-muted' : 'text-danger'}`}>{failure}</p>}
           {current?.plan && <details><summary className="cursor-pointer text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</summary><ol className="mt-1 list-decimal rounded-md border border-line bg-surface py-2 pl-8 pr-3 text-xs text-ink">{current.plan.steps.map((s, i) => <li key={i}><code className="break-all">{JSON.stringify(s)}</code></li>)}</ol></details>}
           {!sim && !failure && !current?.plan && <p className="text-sm text-ink-muted">The evaluation and robot plan appear here after a run.</p>}
         </div>)}
@@ -290,13 +294,15 @@ export function PythonLab() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1.5 p-2">
+    <div className="flex h-full min-h-0 flex-col gap-1.5 p-1.5">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
-        {linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={`/my-learning/${linkedAssignmentId}`}>← Back to the assignment</Link>}
+        <IdeNavButton />
+        <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
         <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Python Lab'}</h1>
         <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge>
         {current?.submission?.submissionId && ownRun && <Badge tone="ok">Submitted</Badge>}
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
+        {saved !== 'none' && <span data-testid="save-state" className={`text-xs ${saved === 'saved' ? 'text-ink-muted' : 'text-danger'}`}>{saved === 'saved' ? 'Draft saved in this browser' : 'This browser could not save the draft'}</span>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {!wide && <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} onClick={() => setSidebarChoice(!sidebarOpen)}>{sidebarOpen ? 'Hide description' : 'Description & Robot API'}</Button>}
           {wide && !twinOpen && trajectory && <Button size="sm" variant="secondary" onClick={() => setTwinOpen(true)}>Show Digital Twin</Button>}
@@ -306,6 +312,7 @@ export function PythonLab() {
           <Button size="sm" variant="ghost" onClick={() => edit(starter)} aria-label="Reset to starter code" title="Reset to starter code">Reset</Button>
           {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
           <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
+          <IdeFullscreenButton />
         </div>
       </header>
       {fromBlocks && <div role="status" data-testid="from-blocks-note" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This program was generated from your blocks. Edit it, then Run &amp; Evaluate. Nothing has been run or submitted.</div>}
@@ -320,8 +327,8 @@ export function PythonLab() {
         </div>)}
       {(edited || failure) && (
         <div className="flex flex-wrap items-center gap-x-3 text-xs">
-          {edited && <span className="text-warn">The code was changed after this run. Run &amp; Evaluate again to update the result.</span>}
-          {failure && <span className="min-w-0 max-w-full truncate text-danger" title={failure}>{failure}</span>}
+          {edited && <span className="text-warn" data-testid="previous-note">Previous result — Code modified. Run &amp; Evaluate again; earlier runs stay in Run History.</span>}
+          {failure && !edited && <span className="min-w-0 max-w-full truncate text-danger" title={failure}>{failure}</span>}
         </div>)}
       {!wide && <Tabs<NarrowView> label="Lab view" value={view} onChange={setView} items={[{ id: 'code', label: 'Code' }, { id: 'sim', label: 'Simulation' }, { id: 'results', label: 'Results' }]} />}
       <div className="flex min-h-0 flex-1 gap-1.5">
@@ -357,8 +364,8 @@ export function PythonLab() {
         </div>
       )}
       <EditorStatusBar report={cursorReport}>
-        <span data-testid="sim-status"><Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge></span>
-        <span data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? STATE_LABEL[current.state] : 'Not run yet'}</span>
+        <span data-testid="sim-status">{previous ? <Badge tone="warn" dot>Previous result — Code modified</Badge> : <Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge>}</span>
+        <span data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? `${previous ? 'Previous run: ' : ''}${STATE_LABEL[current.state]}` : 'Not run yet'}</span>
         {current && current.attempts > 1 && <span>attempt {current.attempts}</span>}
       </EditorStatusBar>
     </div>);

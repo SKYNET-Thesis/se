@@ -91,7 +91,7 @@ describe('PythonLab opened from an assignment', () => {
   it('practice without an assignment offers no submission and invents no task', async () => {
     mocks.list.mockResolvedValue([job('free', { assignmentContext: null })]);
     await open('/python-lab');
-    expect(text('sim-status')).toBe('NOT EVALUATED');
+    expect(text('sim-status')).toBe('Previous result — Code modified'); // the editor holds the starter, not the code of that run
     expect(text('submit-panel')).toBeUndefined();
     expect(button('Submit to assignment')).toBeUndefined();
     expect(text('assignment-description')).toBeUndefined();

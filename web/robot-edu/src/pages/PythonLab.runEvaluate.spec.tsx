@@ -33,11 +33,26 @@ describe('PythonLab: Run & Evaluate', () => {
   beforeEach(() => {
     vi.useFakeTimers(); localStorage.clear();
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-    mocks.assignments.mockResolvedValue([assignment]); mocks.list.mockResolvedValue([]); mocks.detail.mockResolvedValue(null); mocks.history.mockResolvedValue([]);
+    mocks.assignments.mockResolvedValue([assignment]); mocks.list.mockResolvedValue([]); mocks.detail.mockResolvedValue({ constraints: { starterCode: 'robot.home()' } }); // the editor holds the code the mocked jobs ran
+    mocks.history.mockResolvedValue([]);
     mocks.create.mockResolvedValue(job('CREATED')); mocks.get.mockResolvedValue(job('CREATED')); mocks.cancel.mockResolvedValue(job('CANCELLED', { finishedAt: '2026-12-07T00:00:05Z' }));
     mocks.simulationStatus.mockResolvedValue({ edgeOnline: true, lastSeenAt: null, windowSeconds: 60 });
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.clearAllMocks(); });
+
+  it('a run of older code is a previous result: no old ERROR or PASS is claimed for the code in the editor', async () => {
+    mocks.list.mockResolvedValue([job('FAILED', { diagnostic: 'elbow_flex target 500 is outside the limits', finishedAt: '2026-12-07T00:00:09Z' })]);
+    await open();
+    expect(text('sim-status')).toBe('ERROR'); // the editor holds exactly the code that ran
+    await type('robot.home()\nrobot.wait(1)\n');
+    expect(text('sim-status')).toBe('Previous result — Code modified');
+    expect(text('run-phase')).toMatch(/^Previous run: /);
+    expect(text('previous-note')).toContain('Previous result — Code modified');
+    expect(container.querySelector('#panel-console [role="alert"]')).toBeNull();
+    expect(text('results-drawer')).toContain('Runtime error'); // the old error is still there to read
+    await type('robot.home()');
+    expect(text('sim-status')).toBe('ERROR');
+  });
 
   it('the button is "Run & Evaluate" and there is no Preview anywhere: the twin does not wait for a second click', async () => {
     await open();

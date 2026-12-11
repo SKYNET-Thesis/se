@@ -17,6 +17,10 @@ export interface SimulationRunPanelProps {
   starting: boolean;
   notice: RunNotice | null;
   onCancel?: () => void;
+  /** The program changed after this run: its state is history, not a statement about the current program. */
+  previous?: boolean;
+  /** The workspace shows the evaluation in its own results panel. */
+  hideEvaluation?: boolean;
 }
 
 function emptyText(job: PythonJob | null, starting: boolean): string {
@@ -54,15 +58,15 @@ export function EvaluationCard({ job }: { job: PythonJob }) {
   );
 }
 
-export function SimulationRunPanel({ job, starting, notice, onCancel }: SimulationRunPanelProps) {
+export function SimulationRunPanel({ job, starting, notice, onCancel, previous = false, hideEvaluation = false }: SimulationRunPanelProps) {
   const trajectory = useMemo(() => parseTrajectory(job), [job]);
   const active = job ? isActive(job.state) : false;
   const phase = starting ? 'Starting…' : job ? STATE_LABEL[job.state] : 'Not run yet';
   return (
     <section aria-label="Simulation run" data-testid="simulation-run-panel" className="flex h-full min-h-0 flex-col gap-2">
       <div className="flex shrink-0 flex-wrap items-center gap-2" role="status" aria-live="polite">
-        {job && !starting ? <Badge tone={stateTone(job.state)} dot>{job.state}</Badge> : <Badge tone="neutral" dot>{starting ? 'STARTING' : 'IDLE'}</Badge>}
-        <span className="text-sm text-ink" data-testid="run-phase">{phase}</span>
+        {previous ? <Badge tone="warn" dot>Previous result — Code modified</Badge> : job && !starting ? <Badge tone={stateTone(job.state)} dot>{job.state}</Badge> : <Badge tone="neutral" dot>{starting ? 'STARTING' : 'IDLE'}</Badge>}
+        <span className="text-sm text-ink" data-testid="run-phase">{previous ? `Previous run: ${phase}` : phase}</span>
       </div>
       {notice && (
         <div role="status" data-testid="run-notice" data-kind={notice.kind} className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-line bg-warn-soft px-3 py-2 text-sm text-warn">
@@ -71,9 +75,9 @@ export function SimulationRunPanel({ job, starting, notice, onCancel }: Simulati
         </div>
       )}
       <div className="min-h-[260px] flex-1">
-        <SimulationPlayback fill trajectory={trajectory} emptyText={emptyText(job, starting)} />
+        <SimulationPlayback fill workspace runId={job?.id} trajectory={trajectory} emptyText={emptyText(job, starting)} />
       </div>
-      {job && <EvaluationCard job={job} />}
+      {job && !hideEvaluation && <EvaluationCard job={job} />}
     </section>
   );
 }

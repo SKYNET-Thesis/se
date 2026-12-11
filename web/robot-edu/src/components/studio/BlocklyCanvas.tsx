@@ -58,10 +58,18 @@ export function BlocklyCanvas({ initialState, toolbox, readOnly = false, onReady
     workspace.addChangeListener(listener);
     callbacks.current.onReady?.(workspace);
 
+    // A block measured before the web font arrived is narrower than its text: measure the labels again once the fonts are in.
+    let disposed = false;
+    void document.fonts?.load('500 11pt Inter').then(() => document.fonts.ready).then(() => {
+      if (disposed) return;
+      for (const block of workspace.getAllBlocks(false)) for (const input of block.inputList) for (const field of input.fieldRow) field.forceRerender();
+    }).catch(() => undefined);
+
     const observer = new ResizeObserver(() => Blockly.svgResize(workspace));
     observer.observe(host);
 
     return () => {
+      disposed = true;
       observer.disconnect();
       callbacks.current.onBeforeDispose?.(workspace);
       workspace.removeChangeListener(listener);

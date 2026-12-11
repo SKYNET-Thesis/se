@@ -34,13 +34,38 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   const editor = page.locator('[data-testid="python-editor"]');
   await expect(editor.locator('.cm-content')).toContainText('robot.', { timeout: 30_000 });
 
+  // Focus mode: no LMS sidebar or header, navigation one click away, full viewport height.
+  await expect(page.getByRole('link', { name: 'Course Catalog' })).toHaveCount(0);
+  expect((await page.getByRole('toolbar', { name: 'Program toolbar' }).boundingBox())!.y).toBeLessThan(12);
+  const bar = (await page.getByTestId('status-bar').boundingBox())!;
+  expect(bar.y + bar.height).toBeGreaterThan(880);
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(900);
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Course Catalog' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Enter full screen' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Back to the assignment and return: the draft is still there.
+  await setCode(page, '# my draft\nrobot.home()\n');
+  await page.getByRole('link', { name: '← Back to the assignment' }).click();
+  await expect(page).toHaveURL(new RegExp(`/my-learning/${assignment.classroomAssignmentId}`));
+  await expect(page.getByRole('link', { name: 'Course Catalog' })).toBeVisible();
+  await page.goBack();
+  await expect(editor.locator('.cm-content')).toContainText('# my draft', { timeout: 30_000 });
+  await expect(page.getByTestId('save-state')).toContainText('Draft saved');
+  await page.reload();
+  await expect(editor.locator('.cm-content')).toContainText('# my draft', { timeout: 30_000 });
+
   // Before the first run: editor only.
   await expect(page.getByTestId('twin-panel')).toBeHidden();
   await expect(page.locator('canvas')).toHaveCount(0);
   await expect(page.getByTestId('results-drawer')).toHaveAttribute('data-open', 'false');
   expect((await editor.boundingBox())!.width).toBeGreaterThan(600);
   await noSideScroll(page);
-  await expect(page.getByTestId('status-bar')).toContainText('Ln 1, Col 1');
+  await expect(page.getByTestId('cursor-position')).toHaveText('Ln 1, Col 1');
   await expect(page.getByRole('button', { name: 'Open the Digital Twin' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /real robot/i })).toHaveCount(0);
   // The sidebar collapses and comes back without touching the code.
@@ -134,7 +159,10 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await expect.poll(async () => (await side()).editor.width).toBeGreaterThan(grip.x - before.editor.x + 80);
   await expect.poll(() => canvasFits(page)).toBe(true);
   await noSideScroll(page);
+  const drawerHeight = async () => (await page.getByTestId('results-drawer').boundingBox())!.height;
+  const low = await drawerHeight();
   await page.getByRole('separator', { name: 'Resize editor and results' }).focus(); await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect.poll(drawerHeight).toBeGreaterThan(low + 20);
   await expect.poll(() => canvasFits(page)).toBe(true);
 
   // Replay and fullscreen on the same canvas; Escape returns.
@@ -173,6 +201,15 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await expect(page.getByTestId('replay-note')).toContainText('earlier run');
   await shot(page, '02c-python-failed-run');
 
+  // Editing after a failure: the old ERROR is a previous result, not the state of the new code; history keeps it.
+  await setCode(page, 'robot.home()\n');
+  await expect(page.getByTestId('sim-status')).toHaveText('Previous result — Code modified');
+  await expect(page.getByTestId('previous-note')).toContainText('Previous result — Code modified');
+  await expect(page.getByTestId('status-bar')).not.toContainText('ERROR');
+  await shot(page, '02d-python-previous-result');
+  await page.getByRole('tab', { name: 'Run History' }).click();
+  await expect(page.getByRole('region', { name: 'My runs' }).getByRole('button').first()).toContainText('FAILED');
+
   // Running never submitted; submitting the completed run still works.
   await setCode(page, 'robot.home()\nrobot.move_joint("shoulder_pan", 30, 2)\n');
   await run(page);
@@ -183,6 +220,12 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
 
   // Tablet and phone: one panel at a time, nothing lost, no sideways scroll.
   const code = await editorText(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await noSideScroll(page);
+  await expect.poll(() => canvasFits(page)).toBe(true);
+  expect(await editorText(page)).toBe(code);
+  await page.waitForTimeout(600);
+  await shot(page, '06-python-1920');
   for (const [width, height] of [[768, 1024], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await page.getByRole('tab', { name: 'Code' }).click();
@@ -233,6 +276,15 @@ test('Blockly: a closed flyout leaves nothing behind; drag, scroll, pan, zoom, c
   const open = async (name: string) => { await category(name).click(); await expect(flyout).toBeVisible(); await expect.poll(() => flyoutScrollbars(page)).toBeLessThanOrEqual(1); };
   const close = async (name: string) => { await category(name).click(); await expect(flyout).toBeHidden(); await expect.poll(() => flyoutScrollbars(page)).toBe(0); };
 
+  await expect(page.getByRole('link', { name: 'Course Catalog' })).toHaveCount(0); // focus mode
+  expect((await page.locator('.vista-blockly').boundingBox())!.width).toBeGreaterThan(850);
+  expect((await page.locator('.vista-blockly').boundingBox())!.height).toBeGreaterThan(520);
+  await shot(page, '11-blockly-focus-1440');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await noSideScroll(page);
+  await page.waitForTimeout(400);
+  await shot(page, '11-blockly-focus-1920');
+  await page.setViewportSize({ width: 1440, height: 900 });
   // The Lab's categories fit their flyout, so Blockly shows no scrollbar there at all: open or closed.
   expect(await flyoutScrollbars(page)).toBe(0);
   await open('Movement');
@@ -277,7 +329,8 @@ test('Blockly: a closed flyout leaves nothing behind; drag, scroll, pan, zoom, c
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Leave and come back.
-  await page.getByRole('link', { name: 'Python Lab' }).click();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Python Lab' }).click();
   await expect(page.getByRole('button', { name: 'Format Code' })).toBeVisible();
   await page.goto('/blockly-lab');
   await expect(category('Movement')).toBeVisible({ timeout: 40_000 });
@@ -289,10 +342,27 @@ test('Blockly: a closed flyout leaves nothing behind; drag, scroll, pan, zoom, c
   await run(page);
   await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 90_000 });
   await expect(page.getByTestId('playback-time')).toBeVisible();
+  await expect(page.getByTestId('results-drawer')).toHaveAttribute('data-open', 'true');
+  await page.waitForTimeout(2500);
+  await noSideScroll(page);
+  await shot(page, '12-blockly-after-run');
+  const sizes = async () => (await page.locator('.vista-blockly').boundingBox())!;
+  const wideBlocks = (await sizes()).width;
+  await page.getByRole('separator', { name: 'Resize blocks and side panel' }).focus(); await page.keyboard.press('Home');
+  await expect.poll(async () => (await sizes()).width).toBeLessThan(wideBlocks - 100);
+  await page.getByRole('button', { name: 'Hide side panel' }).click();
+  await expect.poll(async () => (await sizes()).width).toBeGreaterThan(wideBlocks + 200);
+  await page.getByRole('button', { name: 'Show side panel' }).click();
   for (const [width, height] of [[768, 1024], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
-    await noSideScroll(page);
-    expect(await flyoutScrollbars(page)).toBe(0);
+    for (const tab of ['Blocks', 'Python', 'Simulation', 'Results']) {
+      await page.getByRole('tablist', { name: 'Lab view' }).getByRole('tab', { name: tab }).click();
+      await noSideScroll(page);
+      await page.waitForTimeout(500);
+      await shot(page, `13-blockly-${width}-${tab.toLowerCase()}`);
+    }
+    await page.getByRole('tablist', { name: 'Lab view' }).getByRole('tab', { name: 'Blocks' }).click();
+    await open('Movement'); await close('Movement');
   }
   expect(errors).toEqual([]);
 });
