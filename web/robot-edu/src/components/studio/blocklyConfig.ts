@@ -143,6 +143,38 @@ const BLOCKS = [
   tooltip: 'Experimental. Requires an AI planning service that is not connected.'
 }];
 
+/**
+ * SO-101 practical blocks (Level 1). They generate the same `robot.*` Python as the Python Lab (lib/blocklyToPython.ts) and nothing else; they are separate from the
+ * dual-arm studio blocks above, whose commands are not part of the SO-101 simulation plan.
+ */
+const SO101_JOINT_OPTIONS = [['shoulder pan', 'shoulder_pan'], ['shoulder lift', 'shoulder_lift'], ['elbow flex', 'elbow_flex'], ['wrist flex', 'wrist_flex'], ['wrist roll', 'wrist_roll']];
+const SO101_BLOCKS = [
+{ type: 'so101_start', message0: 'when program starts', nextStatement: null, style: 'start_blocks', tooltip: 'Every program begins here. Attached blocks run from top to bottom.' },
+{ type: 'so101_home', message0: 'go to home position', previousStatement: null, nextStatement: null, style: 'movement_blocks', tooltip: 'Return all joints to the safe home pose.' },
+{
+  type: 'so101_move_joint',
+  message0: 'move %1 to %2 ° in %3 s',
+  args0: [{ type: 'field_dropdown', name: 'JOINT', options: SO101_JOINT_OPTIONS }, num('ANGLE', 30, { min: -150, max: 150, precision: 1 }), num('SECONDS', 2, { min: 0.5, max: 10, precision: 0.1 })],
+  previousStatement: null,
+  nextStatement: null,
+  style: 'movement_blocks',
+  tooltip: 'Move one joint to an angle. Limits: wrist roll ±150°, every other joint ±90°. A move takes 0.5–10 s and may not exceed 60° per second.'
+},
+{ type: 'so101_gripper_open', message0: 'open gripper', previousStatement: null, nextStatement: null, style: 'gripper_blocks', tooltip: 'Open the gripper.' },
+{ type: 'so101_gripper_close', message0: 'close gripper', previousStatement: null, nextStatement: null, style: 'gripper_blocks', tooltip: 'Close the gripper.' },
+{ type: 'so101_wait', message0: 'wait %1 seconds', args0: [num('SECONDS', 1, { min: 0.1, max: 30, precision: 0.1 })], previousStatement: null, nextStatement: null, style: 'timing_blocks', tooltip: 'Pause the program (up to 30 s).' },
+{
+  type: 'so101_repeat',
+  message0: 'repeat %1 times',
+  args0: [num('TIMES', 3, { min: 1, max: 50, precision: 1 })],
+  message1: '%1',
+  args1: [{ type: 'input_statement', name: 'DO' }],
+  previousStatement: null,
+  nextStatement: null,
+  style: 'control_blocks',
+  tooltip: 'Run the blocks inside a fixed number of times (1–50). A whole program may have at most 200 commands.'
+}];
+
 
 const PALETTE = {
   start: '#2B2F35',
@@ -159,7 +191,7 @@ let theme: Blockly.Theme | null = null;
 
 export function registerVistaBlocks(): void {
   if (registered) return;
-  Blockly.common.defineBlocksWithJsonArray(BLOCKS);
+  Blockly.common.defineBlocksWithJsonArray([...BLOCKS, ...SO101_BLOCKS]);
   registered = true;
 }
 
@@ -325,3 +357,17 @@ export function assertLoadable(state: Record<string, unknown>): void {
     probe.dispose();
   }
 }
+
+/** Toolbox of the Blockly Lab: only blocks that become SO-101 simulation commands. */
+export const practicalToolbox = {
+  kind: 'categoryToolbox',
+  contents: [
+  { kind: 'category', name: 'Program', categorystyle: 'start_category', contents: [{ kind: 'block', type: 'so101_start' }] },
+  { kind: 'category', name: 'Movement', categorystyle: 'movement_category', contents: [{ kind: 'block', type: 'so101_home' }, { kind: 'block', type: 'so101_move_joint' }] },
+  { kind: 'category', name: 'Gripper', categorystyle: 'gripper_category', contents: [{ kind: 'block', type: 'so101_gripper_open' }, { kind: 'block', type: 'so101_gripper_close' }] },
+  { kind: 'category', name: 'Timing', categorystyle: 'timing_category', contents: [{ kind: 'block', type: 'so101_wait' }] },
+  { kind: 'category', name: 'Control', categorystyle: 'control_category', contents: [{ kind: 'block', type: 'so101_repeat' }] }]
+};
+
+export const PRACTICAL_BLOCK_TYPES: ReadonlySet<string> = new Set(SO101_BLOCKS.map((b) => b.type));
+export const PRACTICAL_START_STATE = { blocks: { languageVersion: 0, blocks: [{ type: 'so101_start', x: 24, y: 24 }] } };

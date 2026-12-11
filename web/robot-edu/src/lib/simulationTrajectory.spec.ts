@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTrajectory, poseAt, replayFrame, simulationStatus, stepAt } from './simulationTrajectory';
-import { isPythonAssignment, pythonLabAssignmentPath, type PythonJob } from './pythonLabModel';
+import { evaluationOf, isPythonAssignment, pythonLabAssignmentPath, type PythonJob } from './pythonLabModel';
 import { assignmentKind } from '../components/submission/submissionState';
 import { parseTwinFrame } from '../components/digital-twin/twinTelemetry';
 import { SO101_NAMES, toUrdfRadians } from '../components/digital-twin/so101Model';
@@ -42,13 +42,29 @@ describe('MuJoCo trajectory playback', () => {
     expect(parseTrajectory(job({ result: { simulation: { trajectory: [{ t: 0, jointsDeg: [1] }] } } }))).toBeNull();
     expect(parseTrajectory(null)).toBeNull();
   });
-  it('maps job states to IDLE/RUNNING/PASS/FAIL/ERROR', () => {
+  it('maps job states to IDLE/RUNNING/PASS/FAIL/NOT_EVALUATED/ERROR and never turns COMPLETED alone into PASS', () => {
+    const evaluated = (verdict: string, engine = 'mujoco') => job({ result: { simulation: { engine, trajectory: samples }, evaluation: { verdict, reason: verdict === 'FAIL' ? 'CRITERIA_NOT_MET' : null, engine, criteriaVersion: 1, checks: [] } } as PythonJob['result'] });
     expect(simulationStatus(null)).toBe('IDLE');
+    expect(simulationStatus(job({ state: 'CREATED' }))).toBe('RUNNING');
     expect(simulationStatus(job({ state: 'SIMULATING' }))).toBe('RUNNING');
-    expect(simulationStatus(job({}))).toBe('PASS');
-    expect(simulationStatus(job({ state: 'FAILED', diagnostic: { kind: 'simulation' } }))).toBe('FAIL');
+    expect(simulationStatus(evaluated('PASS'))).toBe('PASS');
+    expect(simulationStatus(evaluated('FAIL'))).toBe('FAIL');
+    expect(simulationStatus(evaluated('NOT_EVALUATED'))).toBe('NOT_EVALUATED');
+    // a run without a server verdict (made before evaluation existed, or practice) is not a pass
+    expect(simulationStatus(job({}))).toBe('NOT_EVALUATED');
+    // FAIL is reserved for a failed evaluation; a run that did not complete is an ERROR, whatever the failure kind
+    for (const state of ['FAILED', 'TIMED_OUT', 'CANCELLED'] as const) expect(simulationStatus(job({ state, diagnostic: { kind: 'simulation' } }))).toBe('ERROR');
     expect(simulationStatus(job({ state: 'FAILED', diagnostic: { kind: 'syntax' } }))).toBe('ERROR');
-    expect(simulationStatus(job({ state: 'TIMED_OUT' }))).toBe('ERROR');
+  });
+  it('never shows PASS for a mock engine, even if a verdict says PASS', () => {
+    const forged = job({ result: { simulation: { engine: 'mock' }, evaluation: { verdict: 'PASS', reason: null, engine: 'mock', criteriaVersion: 1, checks: [] } } as PythonJob['result'] });
+    expect(simulationStatus(forged)).toBe('NOT_EVALUATED');
+    expect(evaluationOf(forged)).toMatchObject({ verdict: 'NOT_EVALUATED', reason: 'ENGINE_NOT_MUJOCO' });
+  });
+  it('evaluationOf: only a COMPLETED run has one, and a legacy run says so honestly', () => {
+    expect(evaluationOf(null)).toBeNull();
+    expect(evaluationOf(job({ state: 'FAILED' }))).toBeNull();
+    expect(evaluationOf(job({}))).toMatchObject({ verdict: 'NOT_EVALUATED', reason: 'NO_EVALUATION', checks: [] });
   });
 });
 

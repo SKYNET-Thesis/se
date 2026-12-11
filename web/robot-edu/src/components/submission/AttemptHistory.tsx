@@ -5,6 +5,7 @@ import { AttachmentUploader } from './AttachmentUploader';
 import { GradingFeedbackPanel } from './GradingFeedbackPanel';
 import { ReflectionPanel } from './ReflectionPanel';
 import { attemptPresentation, type AssignmentKind } from './submissionState';
+import { formatPercent } from '../../utils/format';
 
 /** Every attempt with ITS OWN status, submission time, attachments and released result; previous attempts are read-only. */
 export function AttemptHistory({ attempts, kind, token, onOpen }: { attempts: ApiAttemptHistoryItem[]; kind: AssignmentKind; token: string; onOpen: (attemptId: string) => void }) {
@@ -21,7 +22,7 @@ export function AttemptHistory({ attempts, kind, token, onOpen }: { attempts: Ap
               {attempt.submission_origin === 'reconstructed' && <Badge tone="outline" className="ml-2">Rebuilt from history</Badge>}</p>
             <p className="mt-1 text-xs text-ink-subtle">Started {new Date(attempt.started_at).toLocaleString()}{attempt.submitted_at ? ` · Submitted ${new Date(attempt.submitted_at).toLocaleString()}` : ''}
               {attempt.has_draft && !view.final ? ' · Draft saved' : ''}{attempt.file_count > 0 ? ` · ${attempt.file_count} file${attempt.file_count === 1 ? '' : 's'}` : ''}
-              {kind === 'quiz' && attempt.score !== null && attempt.status === 'evaluated' ? ` · Score ${Number(attempt.score)}%` : ''}</p>
+              {kind === 'quiz' && attempt.score !== null && attempt.status === 'evaluated' ? ` · Score ${formatPercent(attempt.score)}` : ''}</p>
           </div>
           <div className="flex gap-2">
             {!view.final && <button type="button" className="inline-flex min-h-8 items-center px-1 text-sm font-medium text-accent hover:text-accent-hover" onClick={() => onOpen(attempt.id)}>Continue</button>}

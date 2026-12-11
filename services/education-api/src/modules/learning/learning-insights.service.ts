@@ -1,9 +1,29 @@
-import { summarizeRubric } from "./rubric-score";
+import { summarizeRubric, type RubricCriterionInput } from "./rubric-score";
+import { latestSubmissionState, newestFirst, officialRubricGrade, quizResult, type PolicyAttempt } from "./grading-policy";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { LearningScopeService } from "./learning-scope.service";
 import { visibleConstraints } from "./assignment-hints";
+
+type ClassroomAttempt = PolicyAttempt & {
+  deliveryId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null;
+  releaseOrigin: string | null; submittedAt: Date | null; criteria: RubricCriterionInput[];
+};
+type ApplicableDelivery = { learnerUserId: string; deliveryId: string; assignmentId: string; lessonId: string; title: string; kind: string | null; hasRubric: boolean };
+
+const byLearnerDelivery = (attempts: ClassroomAttempt[]) => {
+  const groups = new Map<string, ClassroomAttempt[]>();
+  for (const attempt of attempts) {
+    const key = `${attempt.learnerUserId}:${attempt.deliveryId}`;
+    groups.set(key, [...(groups.get(key) ?? []), attempt]);
+  }
+  return groups;
+};
+const officialView = (attempts: PolicyAttempt[]) => {
+  const grade = officialRubricGrade(attempts);
+  return grade && { attemptId: grade.attemptId, attemptNumber: grade.attemptNumber, releasedAt: grade.releasedAt, percentage: grade.summary.percentage, awarded: grade.summary.awarded, max: grade.summary.max };
+};
 
 /** Read models composed from authoritative learning records; no derived grades. */
 @Injectable()
@@ -60,7 +80,9 @@ export class LearningInsightsService {
   }
   /**
    * Per-student progress for the instructor: course progress computed with the same rule as the student's course path
-   * (completed lessons / lessons, rounded), plus attempt evidence. Only active enrollments of this classroom.
+   * (completed lessons / lessons, rounded; completion is shared across classes of the course version), plus this
+   * classroom's own quiz and rubric indicators (D1 v2: never a score aggregated across assignments).
+   * Only active enrollments of this classroom.
    */
   async learnerProgress(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomPermission(user, classroomId, ["learning.work.review"]);
@@ -71,13 +93,35 @@ export class LearningInsightsService {
           WHERE l.course_id=e.course_id AND lp.learner_user_id=e.learner_user_id AND lp.status='completed') AS "lessonsCompleted",
         (SELECT COUNT(*)::int FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id AND att.status IN ('submitted','evaluated')) AS "attemptsSubmitted",
+        -- Backward compatible (deprecated): same meaning as before D1 v2 - the highest evaluated attempt score of this class across its assignments. Prefer quizzesPassed / latestOfficialGrade.
         (SELECT MAX(att.score)::float FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id AND att.status='evaluated') AS "bestScore",
         (SELECT MAX(COALESCE(att.submitted_at,att.started_at)) FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           WHERE ca.classroom_id=e.classroom_id AND att.learner_user_id=e.learner_user_id) AS "lastActivityAt"
       FROM public.learning_enrollments e JOIN public.users u ON u.id=e.learner_user_id
       WHERE e.classroom_id=${classroomId}::uuid AND e.status='active' ORDER BY u.full_name NULLS LAST,u.id`;
-    return rows.map((r) => ({ ...r, progressPercent: r.lessonCount ? Math.round(r.lessonsCompleted / r.lessonCount * 100) : 0 }));
+    const deliveries = await this.applicableDeliveries(classroomId);
+    const attempts = byLearnerDelivery(await this.classroomAttempts(classroomId));
+    return rows.map((r) => {
+      const mine = deliveries.filter((d) => d.learnerUserId === r.learnerUserId);
+      const attemptsOf = (d: ApplicableDelivery) => attempts.get(`${r.learnerUserId}:${d.deliveryId}`) ?? [];
+      const quizzes = mine.filter((d) => d.kind === "knowledge_check");
+      const rubrics = mine.filter((d) => d.kind !== "knowledge_check" && d.hasRubric);
+      const grades = rubrics.flatMap((d) => {
+        const grade = officialView(attemptsOf(d));
+        return grade ? [{ ...grade, assignmentId: d.assignmentId, title: d.title }] : [];
+      });
+      const latestGrade = grades.sort((a, b) => new Date(b.releasedAt).getTime() - new Date(a.releasedAt).getTime())[0] ?? null;
+      return {
+        ...r,
+        progressPercent: r.lessonCount ? Math.round(r.lessonsCompleted / r.lessonCount * 100) : 0,
+        quizzesPassed: quizzes.filter((d) => quizResult(attemptsOf(d)).passed === true).length,
+        quizzesApplicable: quizzes.length,
+        rubricsGraded: grades.length,
+        rubricsApplicable: rubrics.length,
+        latestOfficialGrade: latestGrade,
+      };
+    });
   }
   /**
    * Per-lesson progress of ONE learner of this classroom (drill-down of `learnerProgress`). The learner must hold an
@@ -91,6 +135,7 @@ export class LearningInsightsService {
     if (!enrolled[0]) throw new NotFoundException("Learner was not found in this classroom.");
     const lessons = await this.prisma.$queryRaw<Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: Date | null; bestQuizScore: number | null; attempts: number }>>`
       SELECT l.id AS "lessonId",l.ordinal,l.title,COALESCE(lp.status,'not_started') AS status,lp.completed_at AS "completedAt",
+        -- Backward compatible (deprecated): the highest evaluated attempt score of this lesson in this class. Prefer assignments[].quiz.
         (SELECT MAX(att.score)::float FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
           JOIN public.learning_assignments a ON a.id=ca.assignment_id
           WHERE ca.classroom_id=${classroomId}::uuid AND a.lesson_id=l.id AND att.learner_user_id=${learnerUserId}::uuid AND att.status='evaluated') AS "bestQuizScore",
@@ -99,47 +144,52 @@ export class LearningInsightsService {
           WHERE ca.classroom_id=${classroomId}::uuid AND a.lesson_id=l.id AND att.learner_user_id=${learnerUserId}::uuid) AS attempts
       FROM public.learning_lessons l LEFT JOIN public.learning_lesson_progress lp ON lp.lesson_id=l.id AND lp.learner_user_id=${learnerUserId}::uuid
       WHERE l.course_id=${enrolled[0].course_id}::uuid ORDER BY l.ordinal`;
-    return { learnerUserId, fullName: enrolled[0].full_name, lessons };
+    const deliveries = await this.applicableDeliveries(classroomId, learnerUserId);
+    const attempts = byLearnerDelivery(await this.classroomAttempts(classroomId, learnerUserId));
+    return {
+      learnerUserId,
+      fullName: enrolled[0].full_name,
+      lessons: lessons.map((lesson) => ({
+        ...lesson,
+        assignments: deliveries
+          .filter((d) => d.lessonId === lesson.lessonId && (d.kind === "knowledge_check" || d.hasRubric))
+          .map((d) => {
+            const mine = attempts.get(`${learnerUserId}:${d.deliveryId}`) ?? [];
+            const isQuiz = d.kind === "knowledge_check";
+            return {
+              assignmentId: d.assignmentId,
+              title: d.title,
+              type: isQuiz ? ("quiz" as const) : ("rubric" as const),
+              quiz: isQuiz ? quizResult(mine) : null,
+              rubric: isQuiz ? null : { official: officialView(mine), latestSubmission: latestSubmissionState(mine) },
+            };
+          }),
+      })),
+    };
   }
 
   /**
-   * Gradebook (read-only): the latest submitted attempt of every learner for every assignment of this classroom. Quizzes show their stored auto-graded
-   * percentage; rubric assignments show the canonical summary (`rubric-score.ts`: ungraded criteria count in the maximum). Nothing is written and
-   * `attempt.score` is never derived from a rubric, so the two result kinds are never mixed or double counted.
+   * Gradebook (read-only): one row per learner and delivery with submitted work. Quizzes show the best and latest stored
+   * auto-graded percentage and whether any attempt passed; rubric assignments show the latest submission and, separately,
+   * the official (currently released) grade through the canonical summary (`rubric-score.ts`: ungraded criteria count in
+   * the maximum). Nothing is written and `attempt.score` is never derived from a rubric.
    */
   async gradebook(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomPermission(user, classroomId, ["learning.work.review"]);
-    const attempts = await this.prisma.$queryRaw<Array<{ attemptId: string; learnerUserId: string; fullName: string | null; assignmentId: string; title: string; kind: string | null; status: string; score: number | null; passed: boolean | null; releasedAt: Date | null; releaseOrigin: string | null; submittedAt: Date | null }>>`
-      SELECT DISTINCT ON (att.learner_user_id,ca.id)
-        att.id AS "attemptId",att.learner_user_id AS "learnerUserId",u.full_name AS "fullName",a.id AS "assignmentId",a.title,a.constraints->>'kind' AS kind,
-        att.status,att.score::float AS score,(att.result_snapshot->>'passed')::boolean AS passed,att.grading_released_at AS "releasedAt",att.grading_release_origin AS "releaseOrigin",att.submitted_at AS "submittedAt"
-      FROM public.learning_assignment_attempts att
-      JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
-      JOIN public.learning_assignments a ON a.id=ca.assignment_id
-      JOIN public.learning_enrollments e ON e.classroom_id=ca.classroom_id AND e.learner_user_id=att.learner_user_id AND e.status='active'
-      JOIN public.users u ON u.id=att.learner_user_id
-      WHERE ca.classroom_id=${classroomId}::uuid AND att.status IN ('submitted','evaluated')
-      ORDER BY att.learner_user_id,ca.id,att.attempt_number DESC`;
-    const rubricIds = attempts.filter((row) => row.kind !== "knowledge_check").map((row) => row.attemptId);
-    const criteria = rubricIds.length === 0 ? [] : await this.prisma.$queryRaw<Array<{ attemptId: string; maxPoints: string | number; awardedPoints: string | number | null }>>`
-      SELECT att.id AS "attemptId",c.max_points AS "maxPoints",sc.awarded_points AS "awardedPoints"
-      FROM public.learning_assignment_attempts att
-      JOIN public.learning_submissions s ON s.attempt_id=att.id
-      JOIN public.learning_rubric_criteria c ON c.assignment_id=s.assignment_id
-      LEFT JOIN public.learning_assessments ass ON ass.submission_id=s.id
-      LEFT JOIN public.learning_assessment_scores sc ON sc.assessment_id=ass.id AND sc.criterion_id=c.id
-      WHERE att.id=ANY(${rubricIds}::uuid[]) ORDER BY att.id,c.ordinal`;
-    const byAttempt = new Map<string, Array<{ maxPoints: string | number; awardedPoints: string | number | null }>>();
-    for (const row of criteria) byAttempt.set(row.attemptId, [...(byAttempt.get(row.attemptId) ?? []), { maxPoints: row.maxPoints, awardedPoints: row.awardedPoints }]);
-    return attempts.map((row) => {
+    const attempts = await this.classroomAttempts(classroomId);
+    return [...byLearnerDelivery(attempts).values()].map((group) => {
+      const ordered = newestFirst(group);
+      const quiz = ordered[0].kind === "knowledge_check" ? quizResult(ordered) : null;
+      // A quiz row points at the latest evaluated attempt; any other row at the latest submission.
+      const { deliveryId: _delivery, criteria, attemptNumber, ...row } = (quiz && ordered.find((a) => a.status === "evaluated")) || ordered[0];
       const released = row.releasedAt !== null;
-      if (row.kind === "knowledge_check") {
-        return { ...row, resultKind: "quiz" as const, released, percentage: row.score, passed: row.passed, rubric: null, graded: row.status === "evaluated" };
+      if (quiz) {
+        return { ...row, resultKind: "quiz" as const, released, percentage: quiz.latestScore, bestScore: quiz.bestScore, latestScore: quiz.latestScore, passed: quiz.passed, rubric: null, official: null, graded: quiz.evaluatedAttempts > 0 };
       }
-      const list = byAttempt.get(row.attemptId) ?? [];
-      const rubric = list.length > 0 ? summarizeRubric(list) : null;
+      const rubric = criteria.length > 0 ? summarizeRubric(criteria) : null;
       const graded = rubric ? (rubric.complete ? "complete" : rubric.gradedCriteria > 0 ? "partial" : "none") : "no_rubric";
-      return { ...row, resultKind: rubric ? ("rubric" as const) : ("other" as const), released, percentage: rubric && rubric.gradedCriteria > 0 ? rubric.percentage : null, passed: null, rubric, graded };
+      const hasRubric = ordered.some((a) => a.criteria.length > 0);
+      return { ...row, resultKind: hasRubric ? ("rubric" as const) : ("other" as const), released, percentage: rubric && rubric.gradedCriteria > 0 ? rubric.percentage : null, bestScore: null, latestScore: null, passed: null, rubric, official: officialView(ordered), graded };
     });
   }
 
@@ -171,6 +221,47 @@ export class LearningInsightsService {
     if (!rows[0]) throw new NotFoundException("Attempt was not found.");
     await this.scope.assertStudentClassroomAccess(user, rows[0].classroom_id);
     return this.one(this.prisma.$queryRaw`SELECT a.id,a.attempt_number,a.status,a.workspace_snapshot,a.program_snapshot,a.result_snapshot,a.started_at,a.submitted_at,ca.id AS classroom_assignment_id,la.title AS assignment_title,lp.id AS program_id,lp.workspace_json,lp.robot_program FROM public.learning_assignment_attempts a JOIN public.learning_classroom_assignments ca ON ca.id=a.classroom_assignment_id JOIN public.learning_assignments la ON la.id=ca.assignment_id LEFT JOIN public.learning_programs lp ON lp.id=a.program_id WHERE a.id=${attemptId}::uuid AND a.learner_user_id=${user.vistaUserId}::uuid`, "Attempt was not found.");
+  }
+  /**
+   * Deliveries that count for each active learner of the classroom: published or closed, except those whose closing time
+   * had already passed when the learner was enrolled. A closed delivery without a closing time has no verifiable
+   * closure moment, so it stays counted.
+   */
+  private applicableDeliveries(classroomId: string, learnerUserId?: string) {
+    return this.prisma.$queryRaw<ApplicableDelivery[]>`
+      SELECT e.learner_user_id AS "learnerUserId",ca.id AS "deliveryId",a.id AS "assignmentId",a.lesson_id AS "lessonId",a.title,a.constraints->>'kind' AS kind,
+        EXISTS (SELECT 1 FROM public.learning_rubric_criteria c WHERE c.assignment_id=a.id) AS "hasRubric"
+      FROM public.learning_enrollments e
+      JOIN public.learning_classroom_assignments ca ON ca.classroom_id=e.classroom_id AND ca.status IN ('published','closed')
+        AND (ca.close_at IS NULL OR ca.close_at > e.enrolled_at)
+      JOIN public.learning_assignments a ON a.id=ca.assignment_id
+      WHERE e.classroom_id=${classroomId}::uuid AND e.status='active' AND (${learnerUserId ?? null}::uuid IS NULL OR e.learner_user_id=${learnerUserId ?? null}::uuid)
+      ORDER BY a.title,ca.id`;
+  }
+  /** Submitted and evaluated attempts of this classroom's active learners, each with the rubric criteria of its own submission. */
+  private async classroomAttempts(classroomId: string, learnerUserId?: string): Promise<ClassroomAttempt[]> {
+    const attempts = await this.prisma.$queryRaw<Array<Omit<ClassroomAttempt, "criteria">>>`
+      SELECT att.id AS "attemptId",att.attempt_number AS "attemptNumber",ca.id AS "deliveryId",att.learner_user_id AS "learnerUserId",u.full_name AS "fullName",a.id AS "assignmentId",a.title,a.constraints->>'kind' AS kind,
+        att.status,att.score::float AS score,(att.result_snapshot->>'passed')::boolean AS passed,att.grading_released_at AS "releasedAt",att.grading_release_origin AS "releaseOrigin",att.submitted_at AS "submittedAt"
+      FROM public.learning_assignment_attempts att
+      JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
+      JOIN public.learning_assignments a ON a.id=ca.assignment_id
+      JOIN public.learning_enrollments e ON e.classroom_id=ca.classroom_id AND e.learner_user_id=att.learner_user_id AND e.status='active'
+      JOIN public.users u ON u.id=att.learner_user_id
+      WHERE ca.classroom_id=${classroomId}::uuid AND att.status IN ('submitted','evaluated') AND (${learnerUserId ?? null}::uuid IS NULL OR att.learner_user_id=${learnerUserId ?? null}::uuid)
+      ORDER BY att.learner_user_id,ca.id,att.attempt_number DESC`;
+    const rubricIds = attempts.filter((row) => row.kind !== "knowledge_check").map((row) => row.attemptId);
+    const criteria = rubricIds.length === 0 ? [] : await this.prisma.$queryRaw<Array<{ attemptId: string; maxPoints: string | number; awardedPoints: string | number | null }>>`
+      SELECT att.id AS "attemptId",c.max_points AS "maxPoints",sc.awarded_points AS "awardedPoints"
+      FROM public.learning_assignment_attempts att
+      JOIN public.learning_submissions s ON s.attempt_id=att.id
+      JOIN public.learning_rubric_criteria c ON c.assignment_id=s.assignment_id
+      LEFT JOIN public.learning_assessments ass ON ass.submission_id=s.id
+      LEFT JOIN public.learning_assessment_scores sc ON sc.assessment_id=ass.id AND sc.criterion_id=c.id
+      WHERE att.id=ANY(${rubricIds}::uuid[]) ORDER BY att.id,c.ordinal`;
+    const byAttempt = new Map<string, RubricCriterionInput[]>();
+    for (const row of criteria) byAttempt.set(row.attemptId, [...(byAttempt.get(row.attemptId) ?? []), { maxPoints: row.maxPoints, awardedPoints: row.awardedPoints }]);
+    return attempts.map((row) => ({ ...row, criteria: byAttempt.get(row.attemptId) ?? [] }));
   }
   private async assertOrganization(user: AuthenticatedUser, organizationId: string) { if (this.scope.isSystemAdministrator(user)) return; if (!user.memberships.some(m => m.organizationId === organizationId && m.status === "active")) throw new NotFoundException("Organization was not found."); }
   private async one(value: Promise<unknown>, message: string): Promise<any> { const rows = await value as any[]; if (!rows[0]) throw new NotFoundException(message); return rows[0]; }

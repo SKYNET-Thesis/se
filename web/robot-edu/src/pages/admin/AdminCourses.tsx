@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpenIcon,
+  DownloadIcon,
   FolderOpenIcon,
   PlusIcon,
+  UploadIcon,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -15,6 +17,11 @@ import { CourseManagementList } from '../../components/authoring/CourseManagemen
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { publishNotice } from '../../lib/publishNotice';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
+import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
+import { ImportCourseDialog } from '../../components/authoring/ImportCourseDialog';
+import { importTargets, useCourseTemplateDownload } from '../../lib/courseImport';
+import { ActionMenu } from '../../components/ui/ActionMenu';
+import { useOptionalRole } from '../../contexts/RoleContext';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not update course.');
 
@@ -29,6 +36,17 @@ export function AdminCourses() {
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
   const canPublish = useCanPublishCourses();
+  const canExport = useCanExportCourses();
+  const roleCtx = useOptionalRole();
+  const targets = roleCtx ? importTargets(roleCtx.role, roleCtx.memberships) : { global: true, schools: [] as string[] };
+  const canImport = targets.global || targets.schools.length > 0;
+  const [importOpen, setImportOpen] = useState(false);
+  const downloadTemplate = useCourseTemplateDownload({ onSuccess: (name) => { setError(null); setNotice(`${name} downloaded. Fill it in, then use Import Course.`); }, onError: (message) => { setNotice(null); setError(message); } });
+  // Export is read-only: it downloads the saved course as a file and changes nothing.
+  const exportCourse = useCourseExport({
+    onSuccess: (fileName) => { setError(null); setNotice(`Exported ${fileName}. The course was not changed.`); },
+    onError: (message) => { setNotice(null); setError(message); },
+  });
   // Create / edit / curriculum all live in the full-page Course Builder; this page only lists and navigates.
   const openBuilder = (courseId: string | 'new', tab?: 'details' | 'curriculum') =>
     navigate(courseId === 'new' ? '/admin/courses/new' : `/admin/courses/${courseId}?tab=${tab ?? 'curriculum'}`);
@@ -74,13 +92,17 @@ export function AdminCourses() {
         title="Course Management"
         description="Manage courses and curriculum across the VISTA platform."
         actions={
-          <Button
-            variant="primary"
-            icon={<PlusIcon className="h-4 w-4" />}
-            onClick={() => openBuilder('new')}
-          >
-            Create Course
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canImport && <Button variant="secondary" icon={<UploadIcon className="h-4 w-4" />} onClick={() => { setError(null); setNotice(null); setImportOpen(true); }}>Import Course</Button>}
+            {canImport && <ActionMenu label="More course actions" items={[{ kind: 'button', label: 'Download Course Template', icon: <DownloadIcon className="h-4 w-4" />, disabled: downloadTemplate.isPending, onSelect: () => { setError(null); setNotice(null); downloadTemplate.mutate(); } }]} />}
+            <Button
+              variant="primary"
+              icon={<PlusIcon className="h-4 w-4" />}
+              onClick={() => openBuilder('new')}
+            >
+              Create Course
+            </Button>
+          </div>
         }
       />
 
@@ -193,6 +215,18 @@ export function AdminCourses() {
             </Button>
             <Button
               size="sm"
+              variant="secondary"
+              icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
+              aria-label={`Export ${course.title}`}
+              onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
+              disabled={!canExport || exportCourse.isPending}
+              title={!canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'}
+              loading={exportCourse.isPending && exportCourse.variables === course.id}
+            >
+              Export
+            </Button>
+            <Button
+              size="sm"
               onClick={() => publish.mutate(course.id)}
               disabled={course.status !== 'draft' || !canPublish}
               title={!canPublish ? PUBLISH_DENIED_MESSAGE : undefined}
@@ -234,6 +268,19 @@ export function AdminCourses() {
           token={token}
         />
       )}
+
+      <ImportCourseDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        token={token}
+        schools={targets.schools}
+        isGlobal={targets.global}
+        onImported={(result) => {
+          setImportOpen(false);
+          void qc.invalidateQueries({ queryKey: ['admin', 'courses'] });
+          navigate(`/admin/courses/${result.courseId}?tab=curriculum`);
+        }}
+      />
     </main>
   );
 }

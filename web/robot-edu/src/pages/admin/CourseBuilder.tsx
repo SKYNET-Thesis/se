@@ -5,7 +5,7 @@ import { isAcademicLevel } from '../../components/academic/LevelBadge';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRightIcon, EyeIcon, LockIcon, MenuIcon, RocketIcon } from 'lucide-react';
+import { ChevronRightIcon, DownloadIcon, EyeIcon, LockIcon, MenuIcon, RocketIcon } from 'lucide-react';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -17,6 +17,7 @@ import { useOptionalRole } from '../../contexts/RoleContext';
 import { ApiError, catalogApi, type ApiCourse } from '../../lib/api';
 import { PUBLISH_DENIED_MESSAGE, useCanPublishCourses } from '../../lib/coursePublishing';
 import { schoolAdminKeys } from '../../queries/schoolAdminQueries';
+import { EXPORT_DENIED_MESSAGE, useCanExportCourses, useCourseExport } from '../../lib/courseExport';
 import { CanonicalCurriculumEditor, type CurriculumEditorActions } from './CanonicalCurriculumEditor';
 
 export type CourseBuilderTab = 'details' | 'curriculum' | 'media' | 'settings';
@@ -53,6 +54,7 @@ export function CourseBuilder() {
   const schoolOrganizationId = isSchoolAdmin
     ? role.memberships.find(item => item.roleCode === 'school_admin' && item.status === 'active')?.organizationId
     : undefined;
+  const canExport = useCanExportCourses();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedOrganizationId = searchParams.get('organizationId') || undefined;
   const navigate = useNavigate();
@@ -207,6 +209,11 @@ export function CourseBuilder() {
       setBanner({ tone: 'error', text: errorText(e, 'Could not save course details.') });
     },
   });
+  // Read-only download of the SAVED course; unsaved edits on this page are not part of the file, and the message says so.
+  const exportCourse = useCourseExport({
+    onSuccess: (fileName) => setBanner({ tone: 'ok', text: `Exported ${fileName}. The course was not changed.${dirty ? ' Unsaved edits are not included.' : ''}` }),
+    onError: (message) => setBanner({ tone: 'error', text: message }),
+  });
   const newVersion = useMutation({
     mutationFn: (_tab: CourseBuilderTab) => catalogApi.createCourseVersion(courseId, token),
     onSuccess: async (draft, editingTab) => {
@@ -348,6 +355,10 @@ export function CourseBuilder() {
         <Badge tone={STATUS_TONE[status] ?? 'neutral'} dot className="capitalize">{isNew ? 'New draft' : status === 'published' ? 'Published' : status === 'draft' ? 'Draft' : status}</Badge>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           <span role="status" aria-live="polite" className={`hidden text-xs sm:inline ${saveState.tone}`} data-testid="save-status">{saveState.text}</span>
+          <Button size="sm" variant="secondary" aria-label="Export course" icon={<DownloadIcon className="h-4 w-4" />} loading={exportCourse.isPending} disabled={isNew || !canExport || exportCourse.isPending}
+            title={isNew ? 'Create the draft first' : !canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'} onClick={() => { setBanner(null); exportCourse.mutate(courseId); }}>
+            <span className="hidden sm:inline">Export</span>
+          </Button>
           <Button size="sm" variant="secondary" aria-label="Preview" icon={<EyeIcon className="h-4 w-4" />} disabled={isNew} title={isNew ? 'Create the draft first' : 'View as Learner'} onClick={openPreview}>
             <span className="hidden sm:inline">Preview</span>
           </Button>

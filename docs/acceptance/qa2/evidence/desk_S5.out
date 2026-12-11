@@ -1,0 +1,3 @@
+EVIDENCE {"step":"login","ok":true}
+EVIDENCE {"step":"S5 device revoked: list","ok":false,"error":"station_inconsistent:edge_identity_rejected"}
+EVIDENCE {"step":"S5 device revoked: start","ok":false,"error":"station_inconsistent:edge_identity_rejected","last":null,"db":"APPROVED|-|-|false|-"}

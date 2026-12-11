@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.."
 H=/tmp/vista-sa-harness; GOTRUE_IMAGE=public.ecr.aws/supabase/gotrue:v2.197.0; NAME=vista-sa-gotrue
 DB_URL="postgresql://vista_test:intpw@127.0.0.1:55497/vista_test_int?sslmode=disable"
 down() {
+  # Stops ONLY what this script started: the container by name, the processes by the PIDs recorded in $H. Nothing is matched by process name or port.
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  for pat in "[l]ocal-gotrue-proxy.mjs" "[P]ORT=3012" ; do pkill -f "$pat" 2>/dev/null || true; done
-  for port in 3012 3013 54323 9999; do pid=$(ss -ltnp 2>/dev/null | grep ":$port " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true); [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true; done
+  for f in "$H"/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || true; done
   rm -rf "$H"
 }
 [ "${1:-}" = down ] && { down; echo "harness down"; exit 0; }
@@ -43,7 +43,7 @@ curl -fsS http://127.0.0.1:9999/health >/dev/null || { docker logs --tail 20 "$N
 # it needs the service-role key, a fixture password and the ES256 signing key generated above (private files under $H, never in the repository).
 node -e 'const c=require("crypto"),fs=require("fs");const k=JSON.parse(fs.readFileSync(process.argv[1]+"/jwt-keys.json","utf8"))[0];fs.writeFileSync(process.argv[1]+"/signing.pem",c.createPrivateKey({key:k,format:"jwk"}).export({type:"pkcs8",format:"pem"}),{mode:0o600})' "$H"
 VISTA_E2E_GOTRUE_SERVICE_ROLE_KEY="$(cat "$H/service.txt")" VISTA_E2E_GOTRUE_FIXTURE_PASSWORD='LocalFixturePass-spec1!' VISTA_E2E_GOTRUE_SIGNING_KID=vista-sa-es256 VISTA_E2E_GOTRUE_SIGNING_KEY="$H/signing.pem" \
-  nohup node web/robot-edu/tests/e2e/local-gotrue-proxy.mjs 54323 9999 >"$H/proxy.log" 2>&1 &
+  nohup node web/robot-edu/tests/e2e/local-gotrue-proxy.mjs 54323 9999 >"$H/proxy.log" 2>&1 & echo $! > "$H/proxy.pid"
 sleep 1
 # GoTrue users with the fixture auth UUIDs, so the fixture accounts can sign in with a password.
 SERVICE=$(cat "$H/service.txt")
@@ -56,9 +56,9 @@ if(!r.ok)throw new Error("create "+who+" "+r.status+" "+(await r.text()).slice(0
 ' "$H"
 start_api() { # port flag
   ( set -a; . /tmp/vista-int-api.env; set +a
-    export PORT=$1 STUDENT_TEMP_PASSWORD_ENABLED=$2 TRUST_PROXY=1 SUPABASE_URL=http://127.0.0.1:54323 SUPABASE_JWT_ISSUER=http://127.0.0.1:54323/auth/v1 \
+    export PORT=$1 STUDENT_TEMP_PASSWORD_ENABLED=$2 STAFF_TEMP_PASSWORD_ENABLED=$2 TRUST_PROXY=1 SUPABASE_URL=http://127.0.0.1:54323 SUPABASE_JWT_ISSUER=http://127.0.0.1:54323/auth/v1 \
       SUPABASE_SERVICE_ROLE_KEY="$SERVICE" SUPABASE_ANON_KEY="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).anon' "$H/anon.json")"
-    cd services/education-api && nohup node dist/main.js >"$H/api-$1.log" 2>&1 & )
+    cd services/education-api; exec node dist/main.js >"$H/api-$1.log" 2>&1 ) </dev/null & echo $! > "$H/api-$1.pid"
 }
 start_api 3012 true; start_api 3013 false
 for port in 3012 3013; do for _ in $(seq 1 40); do curl -fsS "http://127.0.0.1:$port/api/v1/health" >/dev/null 2>&1 && break; sleep 1; done; curl -fsS "http://127.0.0.1:$port/api/v1/health" >/dev/null || { echo "API :$port did not start" >&2; exit 1; }; done

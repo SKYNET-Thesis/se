@@ -1,0 +1,2 @@
+EVIDENCE {"step":"5 membership revoked","guardedCall":"operator_required:missing_robot_control","authorized":false,"reason":"missing_robot_control","stopsStillOk":true}
+EVIDENCE {"step":"5b re-login after restore","ok":true}

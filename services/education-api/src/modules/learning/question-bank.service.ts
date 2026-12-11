@@ -10,6 +10,18 @@ import { DEFAULT_POINTS_BY_DIFFICULTY, ImportFileError, ParsedRow, normalizeStem
 
 const cognitiveLevels = ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'];
 type Content = VersionContentDto;
+
+/** The one question-content rule set (type, options, answer key, explanation before publishing). Exported so Course Import applies exactly what authoring applies. */
+export function validateQuestionContent(input: Content, publishing = false): void {
+  if (!['single_choice', 'multiple_choice', 'true_false'].includes(input.type) || !['easy', 'medium', 'hard'].includes(input.difficulty) || !cognitiveLevels.includes(input.cognitiveLevel)) throw new BadRequestException('Question classification is invalid.');
+  if (!input.stem?.trim() || !Array.isArray(input.options) || input.options.length < 2 || !Array.isArray(input.answerKey)) throw new BadRequestException('Question content is incomplete.');
+  const ids = input.options.map((o) => o?.id);
+  if (input.options.some((o) => !o || typeof o.id !== 'string' || !o.id.trim() || typeof o.text !== 'string' || !o.text.trim()) || new Set(ids).size !== ids.length) throw new BadRequestException('Option IDs and text must be unique and nonempty.');
+  if (!input.answerKey.length || new Set(input.answerKey).size !== input.answerKey.length || input.answerKey.some((id) => !ids.includes(id))) throw new BadRequestException('Answer key references invalid options.');
+  if (input.type === 'multiple_choice' ? input.answerKey.length < 2 : input.answerKey.length !== 1) throw new BadRequestException('Answer count does not match question type.');
+  if (input.type === 'true_false' && (input.options.length !== 2 || new Set(ids).size !== 2 || !ids.includes('true') || !ids.includes('false'))) throw new BadRequestException('True/False requires options with IDs true and false.');
+  if (publishing && !input.explanation?.trim()) throw new BadRequestException('Explanation is required before publishing.');
+}
 export type ImportRowResult = { rowNumber: number; status: 'created' | 'failed'; message?: string; versionId?: string; points?: number };
 
 @Injectable()
@@ -541,16 +553,7 @@ export class QuestionBankService {
       explanation: v.explanation ?? undefined, sourceReference: v.source_reference ?? undefined };
   }
 
-  private validateContent(input: Content, publishing = false) {
-    if (!['single_choice', 'multiple_choice', 'true_false'].includes(input.type) || !['easy', 'medium', 'hard'].includes(input.difficulty) || !cognitiveLevels.includes(input.cognitiveLevel)) throw new BadRequestException('Question classification is invalid.');
-    if (!input.stem?.trim() || !Array.isArray(input.options) || input.options.length < 2 || !Array.isArray(input.answerKey)) throw new BadRequestException('Question content is incomplete.');
-    const ids = input.options.map((o) => o?.id);
-    if (input.options.some((o) => !o || typeof o.id !== 'string' || !o.id.trim() || typeof o.text !== 'string' || !o.text.trim()) || new Set(ids).size !== ids.length) throw new BadRequestException('Option IDs and text must be unique and nonempty.');
-    if (!input.answerKey.length || new Set(input.answerKey).size !== input.answerKey.length || input.answerKey.some((id) => !ids.includes(id))) throw new BadRequestException('Answer key references invalid options.');
-    if (input.type === 'multiple_choice' ? input.answerKey.length < 2 : input.answerKey.length !== 1) throw new BadRequestException('Answer count does not match question type.');
-    if (input.type === 'true_false' && (input.options.length !== 2 || new Set(ids).size !== 2 || !ids.includes('true') || !ids.includes('false'))) throw new BadRequestException('True/False requires options with IDs true and false.');
-    if (publishing && !input.explanation?.trim()) throw new BadRequestException('Explanation is required before publishing.');
-  }
+  private validateContent(input: Content, publishing = false) { validateQuestionContent(input, publishing); }
 
   private unique(error: unknown): boolean { return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'; }
 }

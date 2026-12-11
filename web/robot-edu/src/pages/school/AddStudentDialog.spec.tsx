@@ -24,7 +24,7 @@ describe('AddStudentDialog', () => {
     expect(mocks.importUsers).toHaveBeenCalledWith('org-1', 'tok', { kind: 'students', rows: [{ firstName: 'Bao', lastName: 'Ngoc', studentCode: 'S-001', gradeLevel: '7' }] });
     expect(document.body.textContent).toContain('TempPassw0rd-abcdefghijklmnopqrstuvw');
     expect(document.body.textContent).toContain('SCH1'); expect(document.body.textContent).toMatch(/expires/i);
-    expect(document.body.textContent).toContain('Copy credentials');
+    expect(document.body.textContent).toContain('Copy Temporary Password');
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
@@ -37,7 +37,7 @@ describe('AddStudentDialog', () => {
   it('handles a duplicate student without issuing a credential', async () => {
     mocks.importUsers.mockResolvedValue({ processed: 1, created: 0, unchanged: 1, failed: 0, schoolCode: 'SCH1', results: [{ row: 2, status: 'unchanged', studentCode: 'S-001' }] });
     await render(); await fill(); await submit();
-    expect(document.body.textContent).toContain('already exists'); expect(document.body.textContent).not.toContain('Copy credentials');
+    expect(document.body.textContent).toContain('already exists'); expect(document.body.textContent).not.toContain('Copy Temporary Password');
   });
 
   it('shows validation and server errors and stays on the form', async () => {

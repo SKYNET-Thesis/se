@@ -19,6 +19,15 @@ describe('role-based course navigation', () => {
     expect(items.find(entry => entry.label === 'Quizzes')?.to).toBe('/teacher/quizzes');
   });
 
+  it('labels the Student robot page for a Student Web Only product (no "Control"), keeps its route and telemetry page, and leaves staff wording alone (P2-2)', () => {
+    const labels = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items);
+    const student = labels('student');
+    expect(student.map(entry => entry.label)).not.toContain('Robot Control & Practice');
+    expect(student.some(entry => /control/i.test(entry.label))).toBe(false);
+    expect(student.find(entry => entry.label === 'Robotics Practice')?.to).toBe('/lab');
+    for (const role of ['teacher', 'admin', 'school_admin'] as const) expect(labels(role).find(entry => entry.to === '/lab')?.label).toBe('Robot Control & Practice');
+  });
+
   it('gives School Admins a Quizzes entry under Learning, so classroom quiz delivery is reachable without typing a URL', () => {
     const learning = navigationByRole.school_admin.find(section => section.title === 'Learning');
     expect(learning?.items.find(entry => entry.label === 'Quizzes')?.to).toBe('/school/quizzes');

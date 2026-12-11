@@ -1,0 +1,5 @@
+EVIDENCE {"step":"login","ok":true}
+EVIDENCE {"step":"S6 operator revoked mid-run","revokedAfterSeconds":13.067,"operator":{"signedIn":false,"authorized":false,"reason":"missing_robot_control","scope":null,"expiresAt":null},"programStillRunning":false,"stopAvailable":true}
+EVIDENCE {"step":"S6 list after revoke","ok":false,"error":"operator_required:missing_robot_control"}
+EVIDENCE {"step":"S6 final","last":{"state":"COMPLETED","code":null,"stepsDone":4,"physical":false,"detail":""},"db":"COMPLETED|-|4|false|fake-follower"}
+EVIDENCE {"step":"S6 re-login after restore","ok":true}

@@ -1,2 +1,2 @@
 cryptography>=42
-mujoco>=3.2        # real physics engine for `--engine mujoco` (the default); `--engine mock` needs nothing
+mujoco==3.17.0      # accepted engine (matches the Desktop requirements-edge.txt pin); 4.x was never accepted: web-closure expects engineVersion 3.x. `--engine mock` needs nothing

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { RobotExecutionService } from './robot-execution.service';
+import { createSubmissionWithSimulation } from './robot-execution-seed';
 
 /** Real PostgreSQL, fake follower: five students of one classroom share one robot. */
 describeDb('real PostgreSQL WF-03 one classroom, five students, one robot', () => {
@@ -39,12 +40,12 @@ describeDb('real PostgreSQL WF-03 one classroom, five students, one robot', () =
       await joinClassroom(db, student, x.room.id);
       const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
       const steps = [{ op: 'move_joint', joint: 'shoulder_pan', degrees: 10 + i, duration_s: 2 }];
-      const submission = await db.learning_submissions.create({ data: { assignment_id: assignment.id, learner_user_id: student.user.id, attempt_id: attempt.id, status: 'submitted', submitted_program: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps } } });
+      const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps } });
       students.push({ id: student.user.id, submissionId: submission.id, degrees: 10 + i });
     }
     const device = async () => {
-      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,created_by_user_id) VALUES(${x.org.id}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${teacher.id}::uuid) RETURNING id`;
-      return { id: d!.id, organizationId: x.org.id, name: 'edge', deviceKind: 'edge_runtime', robotId: null };
+      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,robot_id,created_by_user_id) VALUES(${x.org.id}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${robot.id}::uuid,${teacher.id}::uuid) RETURNING id`;   // both devices are bound to the robot (SEC-1): they compete for ONE execution
+      return { id: d!.id, organizationId: x.org.id, name: 'edge', deviceKind: 'edge_runtime', robotId: robot.id };
     };
     const station = await device(); const intruder = await device();
     await db.$executeRaw`INSERT INTO public.classroom_lab_sessions(organization_id,classroom_id,robot_id,instructor_user_id,state,expires_at) VALUES(${x.org.id}::uuid,${x.room.id}::uuid,${robot.id}::uuid,${teacher.id}::uuid,'active',now()+interval '1 hour')`;

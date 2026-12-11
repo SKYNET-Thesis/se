@@ -2,7 +2,7 @@
  * Playback model for the MuJoCo trajectory an Edge device reports (`vista.so101.trajectory.v1`): samples of the six joint angles in degrees against
  * simulation time. Everything shown comes from those samples; nothing is derived from the student's commands. Pure: no React, no network.
  */
-import type { PythonJob } from './pythonLabModel';
+import { evaluationOf, isTerminal, type PythonJob } from './pythonLabModel';
 import { SO101_JOINTS, SO101_NAMES, type So101JointName } from '../components/digital-twin/so101Model';
 import type { JointState } from '../components/digital-twin/twinTelemetry';
 
@@ -15,16 +15,16 @@ export interface Trajectory {
   truncated: boolean;
   stepEnds: Array<{ step: number; op: string; endT: number }>;
 }
-export type SimulationStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'ERROR';
+/**
+ * What the run badge shows. FAIL means "evaluated and the criteria were not met"; a run that did not complete is an ERROR; a run that completed
+ * but cannot be judged is NOT_EVALUATED. COMPLETED alone is never PASS.
+ */
+export type SimulationStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'NOT_EVALUATED' | 'ERROR';
 
-const FAIL_KINDS = new Set(['simulation', 'server_validation', 'validation']);
-
-export function simulationStatus(job: Pick<PythonJob, 'state' | 'diagnostic'> | null): SimulationStatus {
+export function simulationStatus(job: Pick<PythonJob, 'state' | 'result'> | null): SimulationStatus {
   if (!job) return 'IDLE';
-  if (job.state === 'COMPLETED') return 'PASS';
-  if (job.state === 'FAILED') return FAIL_KINDS.has(job.diagnostic?.kind ?? '') ? 'FAIL' : 'ERROR';
-  if (job.state === 'CANCELLED' || job.state === 'TIMED_OUT') return 'ERROR';
-  return 'RUNNING';
+  if (job.state === 'COMPLETED') return evaluationOf(job)?.verdict ?? 'NOT_EVALUATED';
+  return isTerminal(job.state) ? 'ERROR' : 'RUNNING';
 }
 
 function parseOrder(raw: unknown): So101JointName[] | null {

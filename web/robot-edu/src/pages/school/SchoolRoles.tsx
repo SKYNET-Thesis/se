@@ -89,7 +89,7 @@ function CompareRoles({ roles }: { roles: ApiSchoolRole[] }) {
     <section aria-labelledby="compare-roles" className="mt-8 rounded-lg border border-line bg-surface p-5">
       <h2 id="compare-roles" className="text-lg font-semibold text-ink">Compare roles</h2>
       <p className="mt-1 text-sm text-ink-muted">The main tasks in a school and which role can do them, from the permissions each role holds.</p>
-      <div className="mt-4 overflow-x-auto">
+      <div className="relative mt-4 overflow-x-auto">
         <table className="w-full min-w-[480px] text-left text-sm">
           <thead><tr className="border-b border-line text-ink-muted"><th scope="col" className="py-2 pr-3 font-medium">Task</th>{roles.map((role) => <th key={role.code} scope="col" className="px-3 py-2 text-center font-medium">{roleName(role)}</th>)}</tr></thead>
           <tbody>

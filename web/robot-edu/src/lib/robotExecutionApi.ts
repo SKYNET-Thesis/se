@@ -4,10 +4,20 @@ export interface RobotExecution {
   id: string; submissionId: string; classroomId: string; robotId: string; state: 'APPROVED' | 'CLAIMED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'TIMED_OUT' | 'CANCELLED';
   startBefore: string; stopRequested: boolean; engine: string | null; physical: boolean; resultCode: string | null; stepsDone: number | null; createdAt: string; finishedAt: string | null;
 }
+/** What a Student gets for their OWN submission: no robot, device, classroom or plan hash, and `note` is already worded for them by the server. */
+export interface StudentRobotExecution {
+  id: string; submissionId: string; state: RobotExecution['state']; engine: string | null; physical: boolean; startBefore: string; stepsDone: number | null; createdAt: string; finishedAt: string | null; note: string | null;
+}
+export interface ApprovalEligibility {
+  eligible: boolean; problems: Array<{ code: string; message: string }>; simulation: { engine: string | null; state: string | null; verdict: string | null };
+}
 export const robotExecutionApi = {
+  eligibility: (token: string, submissionId: string) => apiGet<ApprovalEligibility>(`/submissions/${submissionId}/robot-executions/eligibility`, token),
   forSubmission: (token: string, submissionId: string) => apiGet<RobotExecution[]>(`/submissions/${submissionId}/robot-executions`, token),
+  /** Student, read only: the same endpoint the Instructor panel uses; the server answers the owner with the sanitized shape. */
+  forMySubmission: (token: string, submissionId: string) => apiGet<StudentRobotExecution[]>(`/submissions/${submissionId}/robot-executions`, token),
   capabilities: (token: string) => apiGet<{ physicalEnabled: boolean }>('/robot-execution-capabilities', token),
   approve: (token: string, submissionId: string, robotId: string, physical = false) => apiRequest<RobotExecution>(`/submissions/${submissionId}/robot-executions`, token, 'POST', physical ? { robotId, physical: true } : { robotId }),
   stop: (token: string, id: string) => apiRequest<RobotExecution>(`/robot-executions/${id}/stop`, token, 'POST', {}),
-  mine: (token: string) => apiGet<RobotExecution[]>('/me/robot-executions', token),
+  mine: (token: string) => apiGet<StudentRobotExecution[]>('/me/robot-executions', token),
 };

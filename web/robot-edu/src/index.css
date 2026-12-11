@@ -29,6 +29,10 @@
   --warn-soft: 253 240 220;
   --danger: 180 35 24;
   --danger-soft: 253 236 234;
+  /* Informational (neutral-blue, distinct from the navy accent): text 7.3:1 on info-soft. */
+  --info: 16 82 140;
+  --info-soft: 230 241 251;
+  --on-accent: 255 255 255;
   --highlight: 243 107 46;
   --highlight-ink: 199 74 18;
   --highlight-soft: 254 236 226;
@@ -77,8 +81,16 @@ table {
 :where(input, select, textarea):is(.border-line, .border-line-strong) {
   border-color: rgb(var(--line-input));
 }
+.text-page-title { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; }
+.text-section-title { font-size: 15px; line-height: 1.4; font-weight: 600; }
+.text-label { font-size: 13px; line-height: 1.4; font-weight: 500; }
+.text-helper { font-size: 12px; line-height: 1.4; }
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+/* Disabled controls never look clickable. */
+:where(button, [role='button'], select, input[type='checkbox'], input[type='radio']):disabled {
+  cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

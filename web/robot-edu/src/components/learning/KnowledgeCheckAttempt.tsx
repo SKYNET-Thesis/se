@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { ApiDraftAnswer, KnowledgeCheckSubmissionResult } from '../../lib/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { QuestionMap } from './QuestionMap';
+import { formatPercent } from '../../utils/format';
 
 export interface PublicQuizSnapshot {
   kind: 'question_bank_quiz';
@@ -203,7 +204,7 @@ export function KnowledgeCheckAttempt({
     </fieldset>)}</div>
     {error && <p role="alert" className="mt-4 rounded bg-danger-soft p-3 text-sm text-danger">{error}</p>}
     {submitted && <section aria-label="Quiz result" className="mt-6 rounded-xl border border-line bg-sunken/40 p-5">
-      <h2 className="font-semibold">{submitted.passed ? 'Passed' : 'Not passed yet'}</h2><p className="mt-1">Score: {submitted.score}% · Required: {snapshot.passPercent}%</p>
+      <h2 className="font-semibold">{submitted.passed ? 'Passed' : 'Not passed yet'}</h2><p className="mt-1">Score: {formatPercent(submitted.score)} · Required: {snapshot.passPercent}%</p>
       {typeof submitted.earnedPoints === 'number' && typeof submitted.possiblePoints === 'number' && <p className="mt-1 text-sm" data-testid="quiz-earned-points">{submitted.earnedPoints} of {pointsLabel(submitted.possiblePoints)} earned</p>}
       {submitted.feedback && <ul className="mt-3 space-y-1 text-sm" aria-label="Points per question">{submitted.feedback.map((item, index) => <li key={item.questionVersionId} data-testid="question-result">Question {index + 1}: {item.correct ? 'correct' : 'not correct'} · {item.earnedPoints} / {item.possiblePoints}{item.explanation ? <span className="block text-ink-muted">{item.explanation}</span> : null}</li>)}</ul>}
       {analytics}

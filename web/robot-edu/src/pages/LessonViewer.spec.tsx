@@ -115,7 +115,7 @@ describe('LessonViewer activity-map boundary', () => {
     expect(container.textContent).not.toContain('Practice in Python Lab');
   });
   const row = (over: Record<string, unknown>) => ({ classroom_assignment_id: '11111111-1111-4111-8111-111111111111', lesson_id: 'lesson-2', title: 'Python practical', classroom_name: 'Class A', constraints: { language: 'python', requiresDesktop: true }, status: 'submitted', ...over });
-  it('lists the practical assignments of this module with their status, and the Desktop button only where required', async () => {
+  it('lists the practical assignments of this module with their status, and never a Desktop button', async () => {
     mocks.myLearning.mockResolvedValue([row({}), row({ classroom_assignment_id: '22222222-2222-4222-8222-222222222222', title: 'Web practical', constraints: { language: 'python' }, status: 'evaluated' }), row({ classroom_assignment_id: 'q', title: 'A quiz', constraints: { kind: 'knowledge_check' } }), row({ classroom_assignment_id: 'o', title: 'Other module', lesson_id: 'lesson-9' })]);
     await render();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
@@ -124,7 +124,9 @@ describe('LessonViewer activity-map boundary', () => {
     expect(section.textContent).toContain('Reviewed');
     expect(section.textContent).not.toContain('A quiz');
     expect(section.textContent).not.toContain('Other module');
-    expect(section.querySelectorAll('section[aria-label="VISTA Lab Station"]')).toHaveLength(1);
+    expect(section.querySelectorAll('section[aria-label="VISTA Lab Station"]')).toHaveLength(0);
+    expect(section.textContent).not.toMatch(/Desktop|vista-lab/i);
+    expect(section.querySelector('a[href^="vista-lab:"]')).toBeNull();
   });
   it('shows no practical section for a locked module', async () => {
     mocks.lessonDetail.mockResolvedValueOnce({ ...lesson, status: 'locked', lockReason: { code: 'PREREQUISITE_NOT_COMPLETED', message: 'Complete Meet Your Robot first.' } });

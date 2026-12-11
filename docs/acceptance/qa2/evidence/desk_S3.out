@@ -1,0 +1,2 @@
+EVIDENCE {"step":"login","ok":true}
+EVIDENCE {"step":"S3 Desktop STOP","stopCall":{"stopping":true},"last":{"state":"STOPPED","code":"STOP_REQUESTED","stepsDone":0,"physical":false,"detail":""},"db":"STOPPED|STOP_REQUESTED|0|false|fake-follower"}

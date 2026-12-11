@@ -1,0 +1,8 @@
+EVIDENCE {"step":"1 valid Operator login","ok":true,"authorized":true,"scope":"organization","listCall":"ok"}
+EVIDENCE {"step":"10a switch attempt with a bad password","ok":false,"error":"operator_login_denied","previousStillAuthorized":true}
+EVIDENCE {"step":"6/10b switch to a wrong-school Operator","ok":false,"error":"operator_access_denied:wrong_organization_or_inactive","authorizedAfter":false,"guardedCall":"denied"}
+EVIDENCE {"step":"7 Student account used for Operator login","ok":false,"error":"operator_access_denied:missing_robot_control","authorized":false}
+EVIDENCE {"step":"7b Instructor without robot.control","ok":false,"error":"operator_access_denied:missing_robot_control"}
+EVIDENCE {"step":"10c switch to another school_admin of the same school","ok":true,"authorized":true}
+EVIDENCE {"step":"10d switch back","ok":true}
+EVIDENCE {"step":"9 logout","authorized":false,"signedIn":false,"guardedCall":"operator_required:not_signed_in","stopsStillOk":true,"startsDenied":true}

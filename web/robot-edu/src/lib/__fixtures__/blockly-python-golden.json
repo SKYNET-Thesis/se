@@ -1,0 +1,586 @@
+{
+ "_about": "Golden vectors shared by web/robot-edu/src/lib/blocklyToPython.ts and services/education-api/src/modules/python-lab/blockly-program.ts. Both generators must produce exactly these results.",
+ "vectors": [
+  {
+   "name": "every block kind",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_home",
+         "next": {
+          "block": {
+           "type": "so101_move_joint",
+           "fields": {
+            "JOINT": "shoulder_pan",
+            "ANGLE": 30,
+            "SECONDS": 2
+           },
+           "next": {
+            "block": {
+             "type": "so101_move_joint",
+             "fields": {
+              "JOINT": "wrist_roll",
+              "ANGLE": -90,
+              "SECONDS": 3
+             },
+             "next": {
+              "block": {
+               "type": "so101_gripper_open",
+               "next": {
+                "block": {
+                 "type": "so101_wait",
+                 "fields": {
+                  "SECONDS": 1.5
+                 },
+                 "next": {
+                  "block": {
+                   "type": "so101_gripper_close",
+                   "next": {
+                    "block": {
+                     "type": "so101_home"
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.home()\nrobot.move_joint(\"shoulder_pan\", 30, 2)\nrobot.move_joint(\"wrist_roll\", -90, 3)\nrobot.open_gripper()\nrobot.wait(1.5)\nrobot.close_gripper()\nrobot.home()\n",
+   "durationS": 14.5
+  },
+  {
+   "name": "fractional numbers",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_move_joint",
+         "fields": {
+          "JOINT": "shoulder_lift",
+          "ANGLE": -45.25,
+          "SECONDS": 2.5
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.move_joint(\"shoulder_lift\", -45.25, 2.5)\n",
+   "durationS": 2.5
+  },
+  {
+   "name": "repeat is unrolled",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_repeat",
+         "fields": {
+          "TIMES": 3
+         },
+         "inputs": {
+          "DO": {
+           "block": {
+            "type": "so101_move_joint",
+            "fields": {
+             "JOINT": "elbow_flex",
+             "ANGLE": 20,
+             "SECONDS": 1
+            },
+            "next": {
+             "block": {
+              "type": "so101_home"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.move_joint(\"elbow_flex\", 20, 1)\nrobot.home()\nrobot.move_joint(\"elbow_flex\", 20, 1)\nrobot.home()\nrobot.move_joint(\"elbow_flex\", 20, 1)\nrobot.home()\n",
+   "durationS": 12
+  },
+  {
+   "name": "nested repeat",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_repeat",
+         "fields": {
+          "TIMES": 2
+         },
+         "inputs": {
+          "DO": {
+           "block": {
+            "type": "so101_repeat",
+            "fields": {
+             "TIMES": 3
+            },
+            "inputs": {
+             "DO": {
+              "block": {
+               "type": "so101_wait",
+               "fields": {
+                "SECONDS": 1
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.wait(1)\nrobot.wait(1)\nrobot.wait(1)\nrobot.wait(1)\nrobot.wait(1)\nrobot.wait(1)\n",
+   "durationS": 6
+  },
+  {
+   "name": "disabled block skipped, detached stack ignored",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_home",
+         "disabled": true,
+         "next": {
+          "block": {
+           "type": "so101_gripper_open"
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "so101_move_joint",
+       "fields": {
+        "JOINT": "elbow_flex",
+        "ANGLE": 10,
+        "SECONDS": 2
+       }
+      }
+     ]
+    }
+   },
+   "python": "# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.open_gripper()\n",
+   "durationS": 1
+  },
+  {
+   "name": "empty program",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "EMPTY_PROGRAM"
+   ]
+  },
+  {
+   "name": "no start block",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_home"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "NO_START_BLOCK"
+   ]
+  },
+  {
+   "name": "angle out of range",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_move_joint",
+         "fields": {
+          "JOINT": "shoulder_pan",
+          "ANGLE": 91,
+          "SECONDS": 2
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "ANGLE_OUT_OF_RANGE"
+   ]
+  },
+  {
+   "name": "unknown joint",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_move_joint",
+         "fields": {
+          "JOINT": "base",
+          "ANGLE": 10,
+          "SECONDS": 2
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "UNKNOWN_JOINT"
+   ]
+  },
+  {
+   "name": "unsupported block",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "robot_move_to",
+         "fields": {
+          "X": 1,
+          "Y": 1,
+          "Z": 1,
+          "SPEED": 50
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "UNSUPPORTED_BLOCK"
+   ]
+  },
+  {
+   "name": "longer than 120 s",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_home",
+         "next": {
+          "block": {
+           "type": "so101_home",
+           "next": {
+            "block": {
+             "type": "so101_home",
+             "next": {
+              "block": {
+               "type": "so101_home",
+               "next": {
+                "block": {
+                 "type": "so101_home",
+                 "next": {
+                  "block": {
+                   "type": "so101_home",
+                   "next": {
+                    "block": {
+                     "type": "so101_home",
+                     "next": {
+                      "block": {
+                       "type": "so101_home",
+                       "next": {
+                        "block": {
+                         "type": "so101_home",
+                         "next": {
+                          "block": {
+                           "type": "so101_home",
+                           "next": {
+                            "block": {
+                             "type": "so101_home",
+                             "next": {
+                              "block": {
+                               "type": "so101_home",
+                               "next": {
+                                "block": {
+                                 "type": "so101_home",
+                                 "next": {
+                                  "block": {
+                                   "type": "so101_home",
+                                   "next": {
+                                    "block": {
+                                     "type": "so101_home",
+                                     "next": {
+                                      "block": {
+                                       "type": "so101_home",
+                                       "next": {
+                                        "block": {
+                                         "type": "so101_home",
+                                         "next": {
+                                          "block": {
+                                           "type": "so101_home",
+                                           "next": {
+                                            "block": {
+                                             "type": "so101_home",
+                                             "next": {
+                                              "block": {
+                                               "type": "so101_home",
+                                               "next": {
+                                                "block": {
+                                                 "type": "so101_home",
+                                                 "next": {
+                                                  "block": {
+                                                   "type": "so101_home",
+                                                   "next": {
+                                                    "block": {
+                                                     "type": "so101_home",
+                                                     "next": {
+                                                      "block": {
+                                                       "type": "so101_home",
+                                                       "next": {
+                                                        "block": {
+                                                         "type": "so101_home",
+                                                         "next": {
+                                                          "block": {
+                                                           "type": "so101_home",
+                                                           "next": {
+                                                            "block": {
+                                                             "type": "so101_home",
+                                                             "next": {
+                                                              "block": {
+                                                               "type": "so101_home",
+                                                               "next": {
+                                                                "block": {
+                                                                 "type": "so101_home",
+                                                                 "next": {
+                                                                  "block": {
+                                                                   "type": "so101_home",
+                                                                   "next": {
+                                                                    "block": {
+                                                                     "type": "so101_home",
+                                                                     "next": {
+                                                                      "block": {
+                                                                       "type": "so101_home",
+                                                                       "next": {
+                                                                        "block": {
+                                                                         "type": "so101_home",
+                                                                         "next": {
+                                                                          "block": {
+                                                                           "type": "so101_home",
+                                                                           "next": {
+                                                                            "block": {
+                                                                             "type": "so101_home",
+                                                                             "next": {
+                                                                              "block": {
+                                                                               "type": "so101_home",
+                                                                               "next": {
+                                                                                "block": {
+                                                                                 "type": "so101_home",
+                                                                                 "next": {
+                                                                                  "block": {
+                                                                                   "type": "so101_home",
+                                                                                   "next": {
+                                                                                    "block": {
+                                                                                     "type": "so101_home",
+                                                                                     "next": {
+                                                                                      "block": {
+                                                                                       "type": "so101_home",
+                                                                                       "next": {
+                                                                                        "block": {
+                                                                                         "type": "so101_home"
+                                                                                        }
+                                                                                       }
+                                                                                      }
+                                                                                     }
+                                                                                    }
+                                                                                   }
+                                                                                  }
+                                                                                 }
+                                                                                }
+                                                                               }
+                                                                              }
+                                                                             }
+                                                                            }
+                                                                           }
+                                                                          }
+                                                                         }
+                                                                        }
+                                                                       }
+                                                                      }
+                                                                     }
+                                                                    }
+                                                                   }
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "TOO_LONG"
+   ]
+  },
+  {
+   "name": "more than 200 steps",
+   "state": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "so101_start",
+       "next": {
+        "block": {
+         "type": "so101_repeat",
+         "fields": {
+          "TIMES": 50
+         },
+         "inputs": {
+          "DO": {
+           "block": {
+            "type": "so101_repeat",
+            "fields": {
+             "TIMES": 5
+            },
+            "inputs": {
+             "DO": {
+              "block": {
+               "type": "so101_wait",
+               "fields": {
+                "SECONDS": 0.1
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "TOO_MANY_STEPS"
+   ]
+  }
+ ]
+}
