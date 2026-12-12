@@ -22,11 +22,22 @@ CREATE TABLE IF NOT EXISTS public.notifications (
 );
 CREATE INDEX IF NOT EXISTS ix_notifications_recipient_recent ON public.notifications(recipient_user_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS ix_notifications_recipient_unread ON public.notifications(recipient_user_id) WHERE read_at IS NULL;
+-- What the notification sweeper last saw of each staff membership (role, effective status, permission fingerprint). A membership notification is created only when this
+-- snapshot really differs from the current state; `updated_at`-only or unrelated column updates never match, so they never notify. `version` makes each change a distinct event.
+CREATE TABLE IF NOT EXISTS public.notification_membership_state (
+  membership_id    uuid PRIMARY KEY REFERENCES public.memberships(id) ON DELETE CASCADE,
+  role_code        text NOT NULL,
+  status           text NOT NULL,
+  permissions_hash text NOT NULL,
+  version          integer NOT NULL DEFAULT 0 CHECK (version >= 0),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notification_membership_state ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['notifications'] LOOP
+  FOREACH t IN ARRAY ARRAY['notifications','notification_membership_state'] LOOP
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', t);
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', t); END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated', t); END IF;

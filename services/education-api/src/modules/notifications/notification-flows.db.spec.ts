@@ -127,22 +127,59 @@ describeDb('real PostgreSQL notification flows through the real domain services'
   it('School admin: members registered and access changed (sweeper), device registered (real service), AI model registered / failed / activated (real service); once each, only admins of that school', async () => {
     if (!present) return;
     const w = await school(); const org = w.x.org.id; const other = await school();
-    const newcomer = await staff(w.x, 'instructor');
+    const newcomer = await staff(w.x, 'instructor'); const foreign = await staff(other.x, 'instructor');
     await sweeper.members(); await sweeper.members();
-    const joined = (await mine(w.head.user.id)).filter((n) => n.event_type === 'member.registered');
-    expect(joined.length).toBeGreaterThanOrEqual(1);
-    expect(joined.some((n) => n.message.includes('instructor person') && n.severity === 'info' && n.action_url === '/school/users' && n.organization_id === org)).toBe(true);
-    await db.$executeRaw`UPDATE public.memberships SET status='suspended', created_at=now()-interval '1 hour' WHERE id=${newcomer.membership.id}::uuid`;
-    await sweeper.members(); await sweeper.members();
-    const changed = (await mine(w.head.user.id)).filter((n) => n.event_type === 'member.access_changed');
-    expect(changed).toHaveLength(1); expect(changed[0]).toMatchObject({ severity: 'warning', action_url: '/school/users', organization_id: org }); expect(changed[0]!.message).toContain('suspended');
+    const heard = async () => (await mine(w.head.user.id)).filter((n) => n.event_type.startsWith('member.'));
+    const joined = (await heard()).filter((n) => n.event_type === 'member.registered');
+    expect(joined.filter((n) => n.message.includes('instructor person'))).toHaveLength(2);          // the classroom teacher and the newcomer, each announced once even though swept twice
+    expect(joined[0]).toMatchObject({ severity: 'info', action_url: '/school/users', organization_id: org });
     expect((await mine(other.head.user.id)).filter((n) => n.organization_id === org)).toHaveLength(0);   // another school's admin hears nothing about this school
+    const baseline = (await heard()).length;
+
+    // ordinary updates are NOT access changes: touching the row, rewriting the same values, unrelated columns
+    await db.$executeRaw`UPDATE public.memberships SET updated_at=now()+interval '1 hour' WHERE id=${newcomer.membership.id}::uuid`;
+    await db.$executeRaw`UPDATE public.memberships SET status='active', role_id=role_id WHERE id=${newcomer.membership.id}::uuid`;
+    await db.$executeRaw`UPDATE public.memberships SET created_at=created_at - interval '2 days' WHERE id=${newcomer.membership.id}::uuid`;
+    await sweeper.members(); await sweeper.members();
+    expect(await heard()).toHaveLength(baseline);
+
+    // suspension and reactivation through the real service: one notification each, in order, no duplicates
+    const profile = new (await import('../education-admin/school-profile.service')).SchoolProfileService(db as never, new LearningScopeService(db as never), undefined as never);
+    const manager = caller(w.head.user.id, org, 'school_admin', ['education.members.provision']);
+    await profile.setMemberStatus(manager, org, newcomer.user.id, 'suspended');
+    await sweeper.members(); await sweeper.members();
+    let changes = (await heard()).filter((n) => n.event_type === 'member.access_changed');
+    expect(changes).toHaveLength(1); expect(changes[0]).toMatchObject({ severity: 'warning', action_url: '/school/users', organization_id: org }); expect(changes[0]!.message).toContain('now suspended');
+    await profile.setMemberStatus(manager, org, newcomer.user.id, 'active');
+    await sweeper.members(); await sweeper.members();
+    changes = (await heard()).filter((n) => n.event_type === 'member.access_changed');
+    expect(changes.map((n) => n.message.includes('reactivated'))).toContain(true); expect(changes).toHaveLength(2);
+    await profile.setMemberStatus(manager, org, newcomer.user.id, 'suspended');                   // the same transition again is a new event, not a duplicate of the first
+    await sweeper.members();
+    expect((await heard()).filter((n) => n.event_type === 'member.access_changed')).toHaveLength(3);
+
+    // a role change (no domain service changes roles in this codebase: detected from the data) and a change to the role's permissions
+    const teachingAssistant = (await db.roles.findFirst({ where: { code: 'teaching_assistant', scope: 'organization' } })) ?? await db.roles.create({ data: { code: 'teaching_assistant', name: 'TA', scope: 'organization' } });
+    await db.memberships.update({ where: { id: newcomer.membership.id }, data: { role_id: teachingAssistant.id } });
+    await sweeper.members(); await sweeper.members();
+    const roleChange = (await heard()).filter((n) => n.event_type === 'member.access_changed' && n.message.includes('role changed'));
+    expect(roleChange).toHaveLength(1); expect(roleChange[0]!.message).toContain('from instructor to teaching assistant');
+    const perm = await db.permissions.upsert({ where: { code: `education.test.${randomUUID().slice(0, 6)}` }, create: { code: `education.test.${randomUUID().slice(0, 6)}` }, update: {} });
+    await db.role_permissions.create({ data: { role_id: teachingAssistant.id, permission_id: perm.id } });
+    await sweeper.members(); await sweeper.members();
+    expect((await heard()).filter((n) => n.message.includes('permissions of the role changed')).length).toBeGreaterThanOrEqual(1);   // possibly one per holder of that shared role
+    // the other school: its own staff member was announced to its own admin only, and none of the above reached it
+    expect((await mine(other.head.user.id)).filter((n) => n.organization_id === org)).toHaveLength(0);
+    expect((await mine(other.head.user.id)).filter((n) => n.event_type === 'member.registered' && n.message.includes('instructor person'))).toHaveLength(2);
+    expect(foreign.user.id).toBeTruthy();
+    // a change nobody else could hear: the member themself is never told about their own change
+    expect((await mine(newcomer.user.id)).filter((n) => n.event_type.startsWith('member.'))).toHaveLength(0);
 
     const adminUser = caller(w.head.user.id, org, 'school_admin', ['org.devices.manage', 'education.ai_model.manage', 'education.ai_model.view']);
     (adminUser as { systemPermissions: string[] }).systemPermissions = ['org.manage'];
     const devices = new DeviceProvisioningService(db as never, events);
     const registered = await devices.register(adminUser, org, { name: `Lab PC ${randomUUID().slice(0, 4)}`, deviceKind: 'edge_runtime' } as never);
-    const device = (await settle(w.head.user.id, changed.length + joined.length + 1)).filter((n) => n.event_type === 'device.registered');
+    const device = (await settle(w.head.user.id, (await heard()).length + 1)).filter((n) => n.event_type === 'device.registered');
     expect(device).toHaveLength(1); expect(device[0]).toMatchObject({ severity: 'info', action_url: '/school/devices', organization_id: org });
     expect((registered as { device: { id: string } }).device.id).toBeTruthy();
     expect((await mine(other.head.user.id)).filter((n) => n.organization_id === org)).toHaveLength(0);

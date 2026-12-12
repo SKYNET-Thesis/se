@@ -114,22 +114,42 @@ export class NotificationSweeper implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** New staff members and changes to a staff member's access, for the school's administrators. Students are not announced one by one (imports add hundreds). */
+  /**
+   * New staff members and REAL changes to a staff member's access, for the administrators of that school only. Students are not announced one by one (imports add hundreds).
+   * A change is a difference between what this sweeper last saw (notification_membership_state: role, effective status, fingerprint of the role's permissions) and what is true now.
+   * Touching a row (updated_at, unrelated columns) changes none of those, so it notifies nobody. Each change has its own version in the dedup key: two API instances, or two sweeps,
+   * announce it once; suspend -> reactivate -> suspend again are three distinct events.
+   */
   async members() {
-    type Row = { id: string; organization_id: string; user_id: string; full_name: string | null; role: string; status: string; created_at: Date; updated_at: Date };
-    const select = `SELECT m.id, m.organization_id, m.user_id, u.full_name, r.code AS role, m.status, m.created_at, m.updated_at FROM public.memberships m JOIN public.users u ON u.id=m.user_id JOIN public.roles r ON r.id=m.role_id
-                     WHERE r.code = ANY($1::text[])`;
-    const fresh = await this.prisma.$queryRawUnsafe<Row[]>(`${select} AND m.status='active' AND m.created_at > now() - interval '24 hours' LIMIT 200`, STAFF_ROLES);
-    for (const m of fresh) {
+    type Row = { id: string; organization_id: string; user_id: string; full_name: string | null; role: string; status: string; perms: string; created_at: Date;
+                 s_role: string | null; s_status: string | null; s_perms: string | null; s_version: number | null };
+    const rows = await this.prisma.$queryRawUnsafe<Row[]>(
+      `SELECT m.id, m.organization_id, m.user_id, u.full_name, r.code AS role, m.created_at,
+              CASE WHEN m.status='active' AND m.ends_at IS NOT NULL AND m.ends_at <= now() THEN 'expired'
+                   WHEN m.status='active' AND m.starts_at IS NOT NULL AND m.starts_at > now() THEN 'scheduled' ELSE m.status END AS status,
+              COALESCE((SELECT md5(string_agg(p.code, ',' ORDER BY p.code)) FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=r.id), '') AS perms,
+              s.role_code AS s_role, s.status AS s_status, s.permissions_hash AS s_perms, s.version AS s_version
+         FROM public.memberships m JOIN public.users u ON u.id=m.user_id JOIN public.roles r ON r.id=m.role_id
+         LEFT JOIN public.notification_membership_state s ON s.membership_id=m.id
+        WHERE r.code = ANY($1::text[]) OR s.role_code = ANY($1::text[]) LIMIT 2000`, STAFF_ROLES);
+    for (const m of rows) {
       const admins = (await this.notifications.schoolAdmins(m.organization_id)).filter((id) => id !== m.user_id);
-      await this.notifications.emitTo(admins, { organizationId: m.organization_id, eventType: "member.registered", severity: "info", title: "New member registered", message: `${m.full_name ?? "A new member"} joined as ${m.role.replace("_", " ")}.`,
-        resourceType: "membership", resourceId: m.id, actionUrl: "/school/users", metadata: { member: m.full_name ?? "", role: m.role }, dedupKey: `member_new:${m.id}` });
-    }
-    const changed = await this.prisma.$queryRawUnsafe<Row[]>(`${select} AND m.updated_at > m.created_at + interval '5 seconds' AND m.updated_at > now() - interval '24 hours' LIMIT 200`, STAFF_ROLES);
-    for (const m of changed) {
-      const admins = (await this.notifications.schoolAdmins(m.organization_id)).filter((id) => id !== m.user_id);
-      await this.notifications.emitTo(admins, { organizationId: m.organization_id, eventType: "member.access_changed", severity: "warning", title: "Account access changed", message: `${m.full_name ?? "A member"} (${m.role.replace("_", " ")}) is now ${m.status}.`,
-        resourceType: "membership", resourceId: m.id, actionUrl: "/school/users", metadata: { member: m.full_name ?? "", role: m.role, status: m.status }, dedupKey: `member_changed:${m.id}:${Math.floor(m.updated_at.getTime() / 1000)}` });
+      const name = m.full_name ?? "A member"; const base = { organizationId: m.organization_id, resourceType: "membership", resourceId: m.id, actionUrl: "/school/users" };
+      if (m.s_version === null) {                                                       // first sight: remember it; a brand-new membership is also announced
+        const stored = await this.prisma.$executeRaw`INSERT INTO public.notification_membership_state(membership_id, role_code, status, permissions_hash) VALUES(${m.id}::uuid, ${m.role}, ${m.status}, ${m.perms}) ON CONFLICT (membership_id) DO NOTHING`;
+        if (stored > 0 && m.status === "active" && Date.now() - m.created_at.getTime() < 24 * 3600_000 && STAFF_ROLES.includes(m.role))
+          await this.notifications.emitTo(admins, { ...base, eventType: "member.registered", severity: "info", title: "New member registered", message: `${name} joined as ${m.role.replace("_", " ")}.`, metadata: { member: name, role: m.role }, dedupKey: `member_new:${m.id}` });
+        continue;
+      }
+      const roleChanged = m.s_role !== m.role; const statusChanged = m.s_status !== m.status; const permsChanged = !roleChanged && m.s_perms !== m.perms;
+      if (!roleChanged && !statusChanged && !permsChanged) continue;                   // nothing meaningful differs: no notification, whatever else was updated
+      const next = m.s_version + 1; const parts: string[] = [];
+      if (roleChanged) parts.push(`role changed from ${m.s_role!.replace("_", " ")} to ${m.role.replace("_", " ")}`);
+      if (statusChanged) parts.push(m.status === "active" ? "access was reactivated" : `access is now ${m.status}`);
+      if (permsChanged) parts.push("the permissions of the role changed");
+      await this.notifications.emitTo(admins, { ...base, eventType: "member.access_changed", severity: "warning", title: "Account access changed", message: `${name}: ${parts.join("; ")}.`,
+        metadata: { member: name, role: m.role, status: m.status, ...(roleChanged ? { previousRole: m.s_role! } : {}) }, dedupKey: `member_changed:${m.id}:${next}` });
+      await this.prisma.$executeRaw`UPDATE public.notification_membership_state SET role_code=${m.role}, status=${m.status}, permissions_hash=${m.perms}, version=${next}, updated_at=now() WHERE membership_id=${m.id}::uuid AND version=${m.s_version}`;
     }
   }
 }
