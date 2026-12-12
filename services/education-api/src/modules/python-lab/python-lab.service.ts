@@ -88,6 +88,7 @@ export class PythonLabService {
     const sha = createHash("sha256").update(dto.source, "utf8").digest("hex");
     const storedResult = assignmentContext ? JSON.stringify({ assignmentContext }) : null;
     return this.prisma.$transaction(async (tx) => {
+      await this.expireQueued(tx, user.vistaUserId);
       const existing = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
       if (existing[0]) {
         const priorAssignmentId = (existing[0].result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
@@ -111,12 +112,22 @@ export class PythonLabService {
     });
   }
 
+  /** A queued run past its lifetime is over even when no Edge ever polls (reap() only runs on a claim). Without this it stayed "queued" and held one of the learner's active-run slots. */
+  private async expireQueued(db: Tx | PrismaService, learnerUserId: string): Promise<void> {
+    await db.$executeRaw`
+      WITH t AS (UPDATE public.python_lab_jobs SET state='TIMED_OUT', finished_at=now(), updated_at=now()
+                 WHERE learner_user_id=${learnerUserId}::uuid AND state='CREATED' AND expires_at <= now() RETURNING id)
+      INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, detail) SELECT id,'CREATED','TIMED_OUT','system','{"reason":"expired_before_claim"}'::jsonb FROM t`;
+  }
+
   async listMine(user: AuthenticatedUser) {
+    await this.expireQueued(this.prisma, user.vistaUserId);
     const rows = await this.prisma.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid ORDER BY created_at DESC LIMIT 50`, user.vistaUserId);
     return rows.map(project);
   }
 
   async getMine(user: AuthenticatedUser, id: string) {
+    await this.expireQueued(this.prisma, user.vistaUserId);
     const rows = await this.prisma.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid LIMIT 1`, id, user.vistaUserId);
     if (!rows[0]) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
     return project(rows[0]);

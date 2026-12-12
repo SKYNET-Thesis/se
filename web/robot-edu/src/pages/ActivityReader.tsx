@@ -1171,7 +1171,7 @@ export function ActivityReader() {
                     onClick={() => void openPracticeWorkspace()}
                     className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
+                    {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                   </button>
                 </div>
               </section>
@@ -1217,7 +1217,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1261,7 +1261,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Review workspace'}
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Review workspace'}
                     </button>
                   </div>
                 </section>
@@ -1283,7 +1283,7 @@ export function ActivityReader() {
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Blockly Lab' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Python Lab' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
+                      {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
                 </section>

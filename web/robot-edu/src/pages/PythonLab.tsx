@@ -19,6 +19,7 @@ import { pythonLabApi } from '../lib/pythonLabApi';
 import { MyRobotExecutions } from '../components/robot/RobotExecutionPanel';
 import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { CodingStudioModes } from '../components/learning/CodingStudioModes';
 import { pythonDraftKey } from '../lib/pythonDraft';
 import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
@@ -298,7 +299,8 @@ export function PythonLab() {
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         <IdeNavButton />
         <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
-        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Python Lab'}</h1>
+        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Coding Studio'}</h1>
+        <CodingStudioModes mode="python" />
         <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge>
         {current?.submission?.submissionId && ownRun && <Badge tone="ok">Submitted</Badge>}
         {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}

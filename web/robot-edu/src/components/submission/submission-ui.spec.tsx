@@ -137,7 +137,7 @@ describe('D03 submission UI', () => {
       mocks.attemptHistory.mockResolvedValue([]);
       await open();
       expect(container.textContent).toContain('Python practical');
-      const start = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Open Python Lab') as HTMLButtonElement;
+      const start = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Open Coding Studio') as HTMLButtonElement;
       expect(start).toBeTruthy();
       await act(async () => { start.click(); });
       expect(mocks.createAttempt).not.toHaveBeenCalled();

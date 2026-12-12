@@ -32,14 +32,14 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 describe('StudentAssignmentDetail: practicals open on the Web', () => {
   it('a Blockly assignment opens the Blockly Lab', async () => {
     await open({ constraints: { language: 'blockly' } });
-    expect(button('Open Blockly Lab')).toBeDefined();
-    await act(async () => { button('Open Blockly Lab')!.click(); });
+    expect(button('Open Coding Studio')).toBeDefined();
+    await act(async () => { button('Open Coding Studio')!.click(); });
     expect(where()).toBe('/blockly-lab?assignment=ca1');
   });
 
   it('a Python assignment opens the Python Lab', async () => {
     await open({ constraints: { language: 'python' } });
-    await act(async () => { button('Open Python Lab')!.click(); });
+    await act(async () => { button('Open Coding Studio')!.click(); });
     expect(where()).toBe('/python-lab?assignment=ca1');
   });
 
@@ -48,7 +48,7 @@ describe('StudentAssignmentDetail: practicals open on the Web', () => {
     expect(container.textContent).not.toMatch(/Desktop|vista-lab|Lab Station/i);
     expect(container.querySelector('a[href^="vista-lab:"]')).toBeNull();
     expect(container.querySelector('a[href="/download"]')).toBeNull();
-    await act(async () => { button('Open Python Lab')!.click(); });
+    await act(async () => { button('Open Coding Studio')!.click(); });
     expect(where()).toBe('/python-lab?assignment=ca1');
   });
 

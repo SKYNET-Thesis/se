@@ -44,7 +44,7 @@ export interface SimulationRun {
 }
 
 export const NOTICE_TEXT: Record<RunNoticeKind, string> = {
-  'edge-offline': 'The Simulation Edge appears to be offline: none has reported in recently. Your program is waiting in the queue and will run when an Edge is back. You can cancel this run.',
+  'edge-offline': 'The Simulation Edge appears to be offline: none has reported in recently. Your program is waiting in the queue: it runs if an Edge comes back within one hour, otherwise it times out. You can cancel this run.',
   'queue-slow': 'Still waiting for a Simulation Edge to pick up your program.',
   'run-slow': 'This run is taking longer than expected. The Simulation Edge may have stopped. You can cancel it and run again.',
   'poll-failed': 'Lost contact with the server. Retrying…',

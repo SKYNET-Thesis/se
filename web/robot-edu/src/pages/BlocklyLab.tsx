@@ -20,6 +20,7 @@ import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
 import { starterWorkspaceOf, canSubmit, describeFailure, isActive, isTerminal, STATE_LABEL, stateTone, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { CodingStudioModes } from '../components/learning/CodingStudioModes';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const DRAFT_KEY = 'vista.blocklyLab.workspace.v1';
@@ -214,11 +215,13 @@ export function BlocklyLab() {
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         <IdeNavButton />
         <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
-        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Blockly Lab'}</h1>
+        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Coding Studio'}</h1>
+        <CodingStudioModes mode="blockly" />
         <Badge tone="outline">{linkedAssignmentId ? 'Blockly practical' : 'Practice'}</Badge>
         {lessonRef && <p className="text-sm text-ink-muted">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
         {saved !== 'none' && <span data-testid="save-state" className={`text-xs ${saved === 'saved' ? 'text-ink-muted' : 'text-danger'}`}>{saved === 'saved' ? 'Draft saved in this browser' : 'This browser could not save the draft'}</span>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          {!linkedAssignmentId && <Link className="text-xs text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/studio" title="Block programs saved in this browser, with the 2D preview">My saved programs</Link>}
           {wide && !sideOpen && <Button size="sm" variant="ghost" onClick={() => setSideOpen(true)}>Show side panel</Button>}
           {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
           <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || !generated.ok}>Run &amp; Evaluate</Button>
