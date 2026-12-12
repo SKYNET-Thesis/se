@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { acceptCompletion, closeCompletion, completionStatus, currentCompletions, moveCompletionSelection, selectedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { python } from '@codemirror/lang-python';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { highlightTree } from '@lezer/highlight';
@@ -98,7 +98,12 @@ describe('robot.* autocomplete', () => {
 describe('syntax highlighting', () => {
   const doc = '# Move robot\nfor i in range(3):\n    angle = 30.5\n    name = "shoulder_pan"\n    ok = True\n    robot.move_joint(name, angle)\n\ndef pick_and_place():\n    return None\n';
   function classes() {
-    const state = mount(doc).state; const tree = syntaxTree(state); const out: Array<{ text: string; cls: string }> = [];
+    const state = mount(doc).state;
+    // `syntaxTree` is the CURRENT, possibly incomplete parse: CodeMirror parses in time-boxed slices, so on a loaded runner the tail of the document
+    // (`True`, `None`) may not be parsed yet. Ask for the complete tree; the editor itself re-decorates whenever the tree grows.
+    const tree = ensureSyntaxTree(state, state.doc.length, 5000);
+    if (!tree) throw new Error('the Python parse did not complete');
+    expect(tree.length).toBe(state.doc.length); const out: Array<{ text: string; cls: string }> = [];
     highlightTree(tree, vistaHighlightStyle, (from, to, cls) => out.push({ text: state.sliceDoc(from, to), cls }));
     return out;
   }
