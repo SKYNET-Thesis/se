@@ -1,3 +1,4 @@
+import { NotificationsModule } from "../notifications/notifications.module";
 import { StaffAccountController } from "./staff-account.controller";
 import { StaffAccountService } from "./staff-account.service";
 import { MailService } from "./mail.service";
@@ -23,5 +24,5 @@ import { StudentAuthService } from "./student-auth.service";
 import { StudentAuthHttpsGuard } from "./student-auth-https.guard";
 import { StudentAuthRateLimitGuard } from "./student-auth-rate-limit.guard";
 
-@Module({ imports: [IdentityModule, LearningModule], controllers: [EducationAdminController, RobotResourceController, SchoolRobotController, SchoolAiModelController, StudentAuthController, StaffAccountController], providers: [MailService, StaffAccountService, RobotResourceService, SchoolRobotService, SchoolAiModelService, SchoolProfileService, OrganizationManagementService, EducationAdminService, SchoolAdminQueryService, SupabaseAdminService, StudentProvisioningService, ClassroomStudentImportService, StudentAuthService, StudentAuthHttpsGuard, StudentAuthRateLimitGuard] })
+@Module({ imports: [IdentityModule, LearningModule, NotificationsModule], controllers: [EducationAdminController, RobotResourceController, SchoolRobotController, SchoolAiModelController, StudentAuthController, StaffAccountController], providers: [MailService, StaffAccountService, RobotResourceService, SchoolRobotService, SchoolAiModelService, SchoolProfileService, OrganizationManagementService, EducationAdminService, SchoolAdminQueryService, SupabaseAdminService, StudentProvisioningService, ClassroomStudentImportService, StudentAuthService, StudentAuthHttpsGuard, StudentAuthRateLimitGuard] })
 export class EducationAdminModule {}

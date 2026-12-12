@@ -1,7 +1,8 @@
 import { evaluationReadinessIssue } from './assignment-evaluation';
 import { visibleConstraints } from "./assignment-hints";
 import { applyPatch, practicalConstraintPatch } from "./practical-content";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { lockCoursePrerequisites, prerequisiteCompletions, prerequisiteProblems, publishedDependents, publishedReplacementAssessmentSql, replacementAssessmentReady } from './course-prerequisites';
 import { assertLevel, LEVEL_LABELS, MAX_PREREQUISITES, normalizeTags, SUGGESTED_TAGS, type AcademicLevel } from './course-academic';
 import { PrismaService } from "../../common/database/prisma.service";
@@ -55,6 +56,7 @@ export class LearningService {
     private readonly scope: LearningScopeService,
     private readonly progression?: ProgressionService,
     private readonly enrollmentDelivery?: EnrollmentDeliveryService,
+    @Optional() private readonly events?: NotificationEvents,
   ) {}
 
   /**
@@ -1008,7 +1010,8 @@ export class LearningService {
 
   async publishAssignment(user:AuthenticatedUser,classroomId:string,assignmentId:string){
     await this.scope.assertTeacherClassroomAccess(user,classroomId);
-    return this.prisma.$transaction(async(tx)=>{
+    let newlyPublished=false;
+    const published=await this.prisma.$transaction(async(tx)=>{
       const deliveries=await tx.$queryRaw<{id:string;status:string;constraints:unknown;challenge_id:string|null;classroom_status:string;grading_method?:string|null;success_condition_count?:number|null}[]>`
         SELECT ca.id,ca.status,a.constraints,a.challenge_id,c.status AS classroom_status,a.grading_method,
           (SELECT count(*)::int FROM public.learning_challenge_conditions cc WHERE cc.challenge_id=a.challenge_id AND cc.condition_type='success') AS success_condition_count
@@ -1038,6 +1041,7 @@ export class LearningService {
           UPDATE public.learning_classroom_assignments
           SET status='published',published_by=${user.vistaUserId}::uuid
           WHERE id=${delivery.id}::uuid`;
+        newlyPublished=true;
       }
       const current=await tx.$queryRaw<Record<string,unknown>[]>`
         SELECT ca.id,ca.classroom_id,ca.assignment_id,ca.available_from,ca.due_at,ca.close_at,ca.max_attempts,ca.status,ca.published_by,
@@ -1049,6 +1053,8 @@ export class LearningService {
         WHERE ca.id=${delivery.id}::uuid`;
       return current[0];
     });
+    if(newlyPublished&&published?.id) this.events?.assignmentPublished(classroomId,String(published.id));   // students are told once, when the draft becomes published
+    return published;
   }
   async updateAssignment(user:AuthenticatedUser,classroomId:string,assignmentId:string,dto:UpdateAssignmentDto) {
     const deliveries=await this.prisma.$queryRaw<{classroom_id:string}[]>`SELECT classroom_id FROM public.learning_classroom_assignments WHERE assignment_id=${assignmentId}::uuid`;

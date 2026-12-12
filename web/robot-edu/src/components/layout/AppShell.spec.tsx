@@ -15,9 +15,10 @@ vi.mock('./VistaMark', () => ({
 vi.mock('../../contexts/SupabaseSessionContext', () => ({
   useSupabaseSession: () => ({
     client: { auth: { signOut: vi.fn() } },
-    session: { user: { email: 'student@example.com', user_metadata: { full_name: 'Student' } } },
+    session: { access_token: 't', user: { id: 'u1', email: 'student@example.com', user_metadata: { full_name: 'Student' } } },
   }),
 }));
+vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), notificationApi: { list: async () => ({ items: [], nextCursor: null, unreadCount: 0 }) } }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ role: 'student' }) }));
 
 describe('AppShell focused learning navigation', () => {

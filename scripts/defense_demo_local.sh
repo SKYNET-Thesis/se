@@ -23,6 +23,7 @@ sleep 8
 ADMIN_URL="postgresql://vista_test:defensepw@127.0.0.1:$PGPORT/$DB?sslmode=disable"
 export VISTA_DATABASE_PROJECT_REF=defense-local VISTA_DEV_DATABASE_URL="postgresql://vista_test:defensepw@127.0.0.1:$PGPORT/$DB"
 python3 scripts/bootstrap_dev_database.py --confirm-local-bootstrap >/dev/null
+python3 scripts/apply_staged_migration_to_test_database.py --database-url "$VISTA_DEV_DATABASE_URL" database/staged-migrations/20261212_ac_notifications.sql >/dev/null
 docker exec "$PG" psql -U vista_test -d $DB -c "ALTER ROLE vista_app_runtime WITH LOGIN PASSWORD 'rtpw_local'" >/dev/null
 export AWS_ACCESS_KEY_ID=vista_media_test AWS_SECRET_ACCESS_KEY=vista_media_test_only_password AWS_DEFAULT_REGION=us-east-1; unset AWS_PROFILE
 aws --endpoint-url http://127.0.0.1:$S3PORT s3 mb s3://vista-defense-demo >/dev/null

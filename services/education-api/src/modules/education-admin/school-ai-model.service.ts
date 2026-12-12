@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { findCatalogModel, MODEL_CATALOG } from "./ai-model-catalog";
@@ -19,7 +20,7 @@ type Row = { id: string; organizationId: string; status: string; active: boolean
  */
 @Injectable()
 export class SchoolAiModelService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly events?: NotificationEvents) {}
 
   /**
    * Schema readiness (release scope AB). The registry table and both permissions must exist before any AI-model request touches the database; until the
@@ -69,6 +70,7 @@ export class SchoolAiModelService {
       VALUES(${organizationId}::uuid,${entry.key},${entry.name},${entry.version},${entry.source},${entry.license},${entry.checksumSha256},${entry.robotType},${entry.runtime},${user.vistaUserId}::uuid,${user.vistaUserId}::uuid)
       RETURNING id, status, active`;
     await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key });
+    this.events?.aiModel(row!.id, "registered");
     return { id: row!.id, status: row!.status, active: row!.active };
   }
 
@@ -81,6 +83,7 @@ export class SchoolAiModelService {
     const status = ok ? "READY" : "FAILED";
     await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
     await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, {});
+    if (!ok) this.events?.aiModel(id, "activation_failed");
     return { id, status };
   }
 
@@ -90,6 +93,7 @@ export class SchoolAiModelService {
     if (row.status !== "READY") throw new ConflictException("MODEL_NOT_READY");
     await this.prisma.$executeRaw`UPDATE public.school_ai_models SET active=true, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
     await this.audit(user, organizationId, "ai_model.activated", id, {});
+    this.events?.aiModel(id, "activated");
     return { id, status: row.status, active: true };
   }
 
