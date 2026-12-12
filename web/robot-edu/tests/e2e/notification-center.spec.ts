@@ -17,6 +17,7 @@ const unreadOnServer = (userId: string) => Number(psql(`SELECT count(*) FROM pub
 
 let fixture: Fixture;
 test.beforeAll(async () => { fixture = await loadFixture(); });
+test.afterAll(() => { psql(`DELETE FROM public.notifications WHERE dedup_key LIKE 'e2e:${run}:%'`); });   // leave the shared stack as it was found
 
 test('student: four kinds, detail marks read on the server, deep link, persistence after reload, mark all read, and another person\'s notifications are never shown', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));

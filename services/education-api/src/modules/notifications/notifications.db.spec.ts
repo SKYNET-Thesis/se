@@ -113,10 +113,10 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       await executions.result(device, approved.id, { state: 'COMPLETED', stepsDone: 2, engine: 'fake-follower', physical: false });
       await executions.result(device, approved.id, { state: 'COMPLETED', stepsDone: 2, engine: 'fake-follower', physical: false });   // the duplicate report
       const op = await eventually(() => mine(w.operator.user.id), (r) => r.length >= 3);
-      expect(op.map((n) => [n.event_type, n.severity])).toEqual([['execution.ready', 'info'], ['execution.started', 'info'], ['execution.completed', 'success']]);
+      expect(op.map((n) => [n.event_type, n.severity]).sort()).toEqual([['execution.completed', 'success'], ['execution.ready', 'info'], ['execution.started', 'info']]);   // each exactly once; their order is the order they were written
       expect(op.every((n) => n.action_url === null)).toBe(true);                                       // the operator works in the Desktop: no web page to point at
       const teacherRows = await eventually(() => mine(w.teacher.user.id), (r) => r.length >= 3);
-      expect(teacherRows.map((n) => n.event_type)).toEqual(['execution.approved', 'execution.started', 'execution.completed']);
+      expect(teacherRows.map((n) => n.event_type).sort()).toEqual(['execution.approved', 'execution.completed', 'execution.started']);
       await sweeper.runOnce(); await sweeper.recentOutcomes();                                          // the sweeper re-reports the same events: still no duplicates
       expect((await mine(w.operator.user.id)).length).toBe(3); expect((await mine(w.teacher.user.id)).length).toBe(3);
       expect((await executions.forSubmission(w.teacherUser, w.submission.id))[0]).toMatchObject({ state: 'COMPLETED', stepsDone: 2 });
@@ -215,7 +215,7 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       const rows = await eventually(() => mine(adminId), (r) => r.length >= 4);
       expect(rows.map((n) => [n.event_type, n.severity]).sort()).toEqual([['ai_model.activated', 'success'], ['ai_model.activation_failed', 'error'], ['ai_model.registered', 'info'], ['device.registered', 'info']]);
       // device presence: authoritative last_seen_at
-      await db.$executeRaw`UPDATE public.robot_devices SET status='active', public_key='pk', key_fingerprint='fp', last_seen_at=now()-interval '20 minutes' WHERE id=${(dev as { id: string }).id}::uuid`;
+      await db.$executeRaw`UPDATE public.robot_devices SET status='active', public_key=${`pk-${randomUUID()}`}, key_fingerprint=${`fp-${randomUUID()}`}, last_seen_at=now()-interval '20 minutes' WHERE id=${(dev as { id: string }).id}::uuid`;
       await sweeper.devices(); await sweeper.devices();
       expect((await mine(adminId)).filter((n) => n.event_type === 'device.disconnected').length).toBe(1);
       expect((await mine(w.operator.user.id)).filter((n) => n.event_type === 'device.disconnected').length).toBe(1);

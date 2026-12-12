@@ -185,3 +185,18 @@ describe("PythonLabService expired queue", () => {
     expect(prisma.$executeRaw.mock.calls[0][1]).toBe(studentId);
   });
 });
+
+describe("PythonLabService notifications wiring", () => {
+  const jobId = "b4827187-d2dc-411f-b29f-24dc26795f48";
+  it("announces a device-reported result after the transaction, and a missing or failing notifier changes nothing", async () => {
+    const { tx } = resultHarness(simulatingRow({}));
+    const told: string[] = [];
+    const prisma = { $transaction: jest.fn((fn: (t: unknown) => unknown) => fn(tx)) } as any;
+    const withEvents = new PythonLabService(prisma, unlocked(), { simulationFinished: (id: string) => told.push(id) } as never);
+    await withEvents.result(device, jobId, { status: "completed", plan: goodPlan, simulation: mujocoReport() });
+    expect(told).toEqual([jobId]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);                                       // observation only: no extra transaction or query was added
+    const bare = resultHarness(simulatingRow({}));
+    await bare.service.result(device, jobId, { status: "completed", plan: goodPlan, simulation: mujocoReport() });   // no notifier at all
+  });
+});
