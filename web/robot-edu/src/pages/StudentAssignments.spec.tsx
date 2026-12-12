@@ -267,6 +267,12 @@ describe('Student Assignments Workspace (/assignments)', () => {
     expect(container.textContent).toContain('Robotics Fundamentals Class A');
   });
 
+  it('gives only one card the primary action: the work already started', async () => {
+    await renderRoute('/assignments');
+    const primary = Array.from(container.querySelectorAll('main button')).filter((b) => /(^|\s)bg-accent(\s|$)/.test(b.className));
+    expect(primary.map((b) => b.textContent)).toEqual(['Continue Assignment']);
+  });
+
   // 15. due date renders when available
   it('15. due date renders when available in formatted string', async () => {
     await renderRoute('/assignments');

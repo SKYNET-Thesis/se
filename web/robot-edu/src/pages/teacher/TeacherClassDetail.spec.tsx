@@ -45,6 +45,14 @@ describe('TeacherClassDetail', () => {
     expect(text).toContain('draft'); expect(text).toContain('published');
   });
 
+  it('counts active students, published assignments and submissions awaiting assessment', async () => {
+    mocks.students.mockResolvedValue([{ id: 'm1', full_name: 'A', status: 'active' }, { id: 'm2', full_name: 'B', status: 'left' }]);
+    mocks.submissions.mockResolvedValue([{ id: 's1', status: 'submitted', submitted_at: null }, { id: 's2', status: 'submitted', submitted_at: null, review_status: 'assessed' }]);
+    await mount();
+    const summary = container.querySelector('section[aria-label="Summary"]')?.textContent;
+    expect(summary).toBe('Active students1Published assignments1Awaiting your review1');
+  });
+
   it('offers Publish only for a draft, and never publishes by itself', async () => {
     await mount();
     const publish = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'Publish');

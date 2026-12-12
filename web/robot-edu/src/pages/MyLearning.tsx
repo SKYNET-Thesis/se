@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Badge, type BadgeTone } from '../components/ui/Badge';
+import { Badge } from '../components/ui/Badge';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Tabs } from '../components/ui/Tabs';
@@ -9,6 +10,7 @@ import { Alert } from '../components/ui/Alert';
 import { LoadingState } from '../components/ui/LoadingState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ProgressBar } from '../components/ui/ProgressBar';
+import { notPassedStatus, type StatusKey } from '../components/ui/statusTones';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { countLabel } from '../lib/terms';
 import { progressionApi, type ApiStudentQuiz, type CoursePathResponse } from '../lib/api';
@@ -42,17 +44,18 @@ export function isCourseCompleted(coursePath: CoursePathResponse): boolean {
 
 export function getQuizStatusBadge(
   status: ApiStudentQuiz['status']
-): { tone: BadgeTone; label: string } {
+): { status: StatusKey; label: string } {
   switch (status) {
     case 'passed':
-      return { tone: 'ok', label: 'Passed' };
+      return { status: 'passed', label: 'Passed' };
     case 'failed':
-      return { tone: 'danger', label: 'Failed' };
+      // The quiz list carries no attempt limit, so a failed quiz stays a warning.
+      return { status: notPassedStatus(), label: 'Failed' };
     case 'in_progress':
-      return { tone: 'accent', label: 'In Progress' };
+      return { status: 'inProgress', label: 'In Progress' };
     case 'not_started':
     default:
-      return { tone: 'neutral', label: 'Not Started' };
+      return { status: 'notStarted', label: 'Not Started' };
   }
 }
 
@@ -102,6 +105,13 @@ export function MyLearning() {
 
   const hasAnyLearning = courses.length > 0 || quizzes.length > 0;
 
+  // One primary action per list: what was started comes first; the other cards stay secondary.
+  const resumable = inProgressCourses.filter((cp) => cp.currentLessonId && cp.lessons.length > 0);
+  const primaryCourseId = (resumable.find((cp) => cp.progressPercent > 0) ?? resumable[0])?.course.id;
+  const primaryQuiz = quizzes.find((q) => q.retake_in_progress || q.status === 'in_progress')
+    ?? quizzes.find((q) => q.status === 'failed')
+    ?? quizzes.find((q) => q.status === 'not_started');
+
   return (
     <main className="mx-auto max-w-page px-5 py-8 sm:px-8">
       <PageHeader
@@ -145,6 +155,7 @@ export function MyLearning() {
       {!loading && !error && hasAnyLearning && (
         <div className="mt-6 space-y-5">
           <Tabs
+            plainCounts
             label="My Learning Sections"
             value={activeTab}
             onChange={setActiveTab}
@@ -187,8 +198,8 @@ export function MyLearning() {
                           aria-labelledby={`course-title-${coursePath.course.id}`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-4">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2 text-2xs font-semibold uppercase tracking-wide text-accent-ink">
+                            <div className="min-w-0 break-words">
+                              <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
                                 <span>Course Track</span>
                                 {coursePath.course.level && (
                                   <>
@@ -230,7 +241,7 @@ export function MyLearning() {
                           </div>
 
                           <div className="mt-4 rounded-md bg-sunken px-3 py-2.5">
-                            <span className="text-2xs font-semibold uppercase tracking-wide text-ink-muted">
+                            <span className="text-xs text-ink-muted">
                               Current module
                             </span>
                             {currentLesson ? (
@@ -248,7 +259,7 @@ export function MyLearning() {
                           <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             {totalLessons === 0 ? null : coursePath.currentLessonId ? (
                               <Button
-                                variant="primary"
+                                variant={coursePath.course.id === primaryCourseId ? 'primary' : 'secondary'}
                                 onClick={() =>
                                   navigate(
                                     `/courses/${coursePath.course.id}/lessons/${coursePath.currentLessonId}`
@@ -309,17 +320,14 @@ export function MyLearning() {
                         >
                           <div className="flex flex-wrap items-start justify-between gap-4">
                             <div>
-                              <span className="text-2xs font-semibold uppercase tracking-wide text-ok">
-                                Completed Track
-                              </span>
                               <h2
                                 id={`completed-course-title-${coursePath.course.id}`}
-                                className="mt-1 text-lg font-semibold leading-snug text-ink"
+                                className="text-lg font-semibold leading-snug text-ink"
                               >
                                 {coursePath.course.title}
                               </h2>
                             </div>
-                            <Badge tone="ok">✓ Completed</Badge>
+                            <StatusBadge status="completed">Completed</StatusBadge>
                           </div>
 
                           <div className="mt-5 space-y-2">
@@ -327,7 +335,7 @@ export function MyLearning() {
                               <span>
                                 {countLabel(totalLessons, 'module')} completed
                               </span>
-                              <span className="font-semibold text-ok">100%</span>
+                              <span className="font-semibold text-ink">100%</span>
                             </div>
                             <ProgressBar
                               value={100}
@@ -335,16 +343,7 @@ export function MyLearning() {
                             />
                           </div>
 
-                          {latestCompletedAt && (
-                            <div className="mt-4 rounded-md bg-sunken px-3 py-2.5">
-                              <span className="text-2xs font-semibold uppercase tracking-wide text-ink-muted">
-                                Completion Date
-                              </span>
-                              <p className="mt-1 text-sm font-semibold text-ink">
-                                Completed on {new Date(latestCompletedAt).toLocaleDateString()}
-                              </p>
-                            </div>
-                          )}
+                          {latestCompletedAt && <p className="mt-3 text-[13px] text-ink-muted">Completed on {new Date(latestCompletedAt).toLocaleDateString()}</p>}
 
                           <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             <Button
@@ -383,7 +382,7 @@ export function MyLearning() {
                           aria-labelledby={`quiz-title-${quiz.lesson_id}`}
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-                            <div>
+                            <div className="min-w-0 break-words">
                               <p className="text-sm text-ink-muted">
                                 {quiz.course_title} · {quiz.lesson_title}
                               </p>
@@ -394,7 +393,7 @@ export function MyLearning() {
                                 {quiz.quiz_title}
                               </h2>
                             </div>
-                            <Badge tone={badge.tone}>{badge.label}</Badge>
+                            <StatusBadge status={badge.status}>{badge.label}</StatusBadge>
                           </div>
 
                           {quiz.score !== null && quiz.score !== undefined && (
@@ -403,7 +402,7 @@ export function MyLearning() {
                               <span
                                 className={cn(
                                   'font-bold',
-                                  quiz.status === 'passed' ? 'text-ok' : 'text-danger'
+                                  quiz.status === 'passed' ? 'text-ink' : 'text-warn'
                                 )}
                               >
                                 {formatPercent(quiz.score)}
@@ -423,7 +422,7 @@ export function MyLearning() {
 
                           <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             <Button
-                              variant={cta.variant}
+                              variant={quiz === primaryQuiz ? cta.variant : 'secondary'}
                               onClick={() =>
                                 navigate(
                                   // Question Bank quizzes are classroom deliveries: open the delivery page (attempts, points, grading), not a lesson activity.

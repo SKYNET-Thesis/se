@@ -343,7 +343,8 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     });
 
     expect(container.textContent).toContain('Advanced Robot Kinematics');
-    expect(container.textContent).toContain('✓ Completed');
+    expect(container.textContent).toContain('Completed');
+    expect(container.textContent).not.toContain('Completed Track');
     expect(container.textContent).toContain('100%');
     expect(container.textContent).toContain('2 modules completed');
     expect(container.textContent).not.toContain('Robotics Fundamentals');
