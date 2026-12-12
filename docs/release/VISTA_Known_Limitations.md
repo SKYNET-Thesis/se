@@ -24,3 +24,15 @@
 * Desktop SO-101 onboarding: discovery is Linux `/dev/serial/by-id` only; LeLab (Python venv) is an external install, not bundled; calibration ownership cannot be proven from the file (the operator confirms, then SHA-256 is pinned); not tested on a second clean computer.
 * `DEVICE_TOKEN_SECRET` was not rotated by owner decision (`OWNER_ACCEPTED_RISK`).
 * R, V, W are released as one scope `R-W`; W cannot be rolled forward separately.
+
+## Added 2026-12-04
+* Production is deployed (`84aa30f3`) but **not accepted**: the Production E2E needs owner-approved test accounts/data and the Edge enrollment.
+* The Ubuntu Edge machine is still enrolled to the local stack until the owner enrolls it to Production.
+* Desktop PRs #14–#16 are unmerged and absent from the only published Desktop build (`v0.1.0`).
+* Physical SO-101 acceptance is `OWNER_REPORTED_PASS — EVIDENCE_INCOMPLETE`; Desktop Session Refresh needs the owner's interactive login.
+* Two releases were refused/failed on the way (R-W postflight on privileges; the first X attempt by the state-drift guard); both root causes are fixed and recorded in `docs/operations/INCIDENT_RW_POSTFLIGHT_20261203.md`.
+
+## Added 2026-12-04 (acceptance execution)
+* The Production acceptance harness was rehearsed locally only; Production E2E still needs six approved TEST accounts of one test school (+ another school), the Edge enrollment, and your sign-in for the manual rows (E2c, E7b, E8).
+* The Desktop release workflow (`desktop-release-draft.yml`) is hard-coded to 0.1.0 while the code is 0.1.1; Desktop PRs #13–#16 are unmerged; LeLab is an external install; no packaged Desktop build has been launched or tested on a clean computer.
+* Academic content (assignments, rubrics, labs, question banks) remains `PENDING_ACADEMIC_DECISION`; the warranty policy is a DRAFT.
