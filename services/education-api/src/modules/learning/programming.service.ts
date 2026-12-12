@@ -1,5 +1,6 @@
 import { DigitalTwinRevocationService } from "./digital-twin-revocation.service";
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { CreateProgramDto } from "./dto/create-program.dto";
@@ -25,7 +26,7 @@ export const SUBMIT_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as
 
 @Injectable()
 export class ProgrammingService {
-  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly progression?: ProgressionService, private readonly compat?: SchemaCompatibilityService, private readonly twinRevocation?: DigitalTwinRevocationService) {}
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, private readonly progression?: ProgressionService, private readonly compat?: SchemaCompatibilityService, private readonly twinRevocation?: DigitalTwinRevocationService, @Optional() private readonly events?: NotificationEvents) {}
 
   async programForAttempt(user: AuthenticatedUser, attemptId: string) {
     const attempt = await this.ownAttempt(user, attemptId);
@@ -190,6 +191,7 @@ export class ProgrammingService {
     // NOTE: a final submission must NOT revoke the attempt in the Digital Twin. The authorized robot experiment (WF-03) runs on the SUBMITTED attempt, so a
     // permanent Twin revocation here made the Twin reject every simulation/physical telemetry frame of that run (403) and refuse its viewer. Viewers are
     // revoked when access really ends (classroom archived, student removed/suspended, organization disabled, allocation replaced/removed).
+    this.events?.submissionReceived(attemptId);   // notifications observe the committed submission; they never delay or change it
     return result;
   }
 

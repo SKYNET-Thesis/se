@@ -1,13 +1,14 @@
-import { ArrowLeftIcon, BellIcon, SettingsIcon } from 'lucide-react';
+import { ArrowLeftIcon, BellIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { NotificationKind } from '../../queries/notificationModel';
+import { useNotificationDetailRequest } from '../../lib/notificationUi';
+import { CATEGORIES, type NotificationCategory } from '../../queries/notificationModel';
 import { cn } from '../../utils/cn';
 import { KIND_STYLE, KindIcon, whenOf } from './notificationParts';
 import { useNotificationFeed, type NotificationView } from './useNotificationFeed';
 
-type Filter = 'all' | NotificationKind;
-const FILTERS: Array<{ value: Filter; label: string }> = [{ value: 'all', label: 'All notifications' }, { value: 'success', label: 'Success' }, { value: 'error', label: 'Errors' }, { value: 'warning', label: 'Warnings' }, { value: 'info', label: 'Information' }];
+type Filter = 'all' | NotificationCategory;
+const FILTERS: Array<{ value: Filter; label: string }> = [{ value: 'all', label: 'All Notifications' }, ...CATEGORIES];
 
 export function NotificationBell() {
   const feed = useNotificationFeed();
@@ -26,9 +27,13 @@ export function NotificationBell() {
     return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
   }, [open]);
   useEffect(() => { if (!open) setDetailId(null); }, [open]);
-  const visible = useMemo(() => (feed.events ?? []).filter((event) => (tab === 'all' || !event.read) && (filter === 'all' || event.kind === filter)), [feed.events, tab, filter]);
-  if (!feed.events) return null;
-  const detail = detailId ? feed.events.find((event) => event.id === detailId) ?? null : null;
+  // A clicked toast asks for its notification: open the centre on that one (a request made before this bell mounted is not replayed).
+  const request = useNotificationDetailRequest(); const handled = useRef(request?.nonce ?? 0);
+  const { readOne } = feed;
+  useEffect(() => { if (request && request.nonce !== handled.current) { handled.current = request.nonce; setOpen(true); setDetailId(request.id); readOne(request.id); } }, [request, readOne]);
+  const visible = useMemo(() => feed.items.filter((event) => (tab === 'all' || !event.read) && (filter === 'all' || event.category === filter)), [feed.items, tab, filter]);
+  if (!feed.available) return null;
+  const detail = detailId ? feed.items.find((event) => event.id === detailId) ?? null : null;
   const label = feed.unread ? `Notifications, ${feed.unread} unread` : 'Notifications, none unread';
   const openDetail = (event: NotificationView) => { feed.readOne(event.id); setDetailId(event.id); };
 
@@ -48,14 +53,13 @@ export function NotificationBell() {
               <>
                 <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
                   <label className="relative min-w-0">
-                    <span className="sr-only">Filter by type</span>
+                    <span className="sr-only">Filter by category</span>
                     <select value={filter} onChange={(event) => setFilter(event.target.value as Filter)} data-testid="notification-filter"
                       className="max-w-full cursor-pointer appearance-none truncate rounded-md bg-transparent py-1 pr-6 text-base font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
                       {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                     </select>
                     <span aria-hidden className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-xs text-ink-muted">▾</span>
                   </label>
-                  <Link to="/settings" onClick={() => setOpen(false)} aria-label="Notification settings" title="Settings" className="rounded-md p-1.5 text-ink-muted hover:bg-sunken hover:text-ink"><SettingsIcon className="h-[18px] w-[18px]" aria-hidden /></Link>
                 </div>
                 <div className="flex items-center gap-2 px-5 py-3">
                   <div role="tablist" aria-label="Show" className="flex gap-1">
@@ -68,11 +72,12 @@ export function NotificationBell() {
                   <button type="button" onClick={feed.readAll} disabled={feed.unread === 0} data-testid="notification-read-all" className="ml-auto rounded-md px-2 py-1.5 text-sm font-medium text-accent hover:underline disabled:cursor-default disabled:text-ink-subtle disabled:no-underline">Mark all as read</button>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" data-testid="notification-list">
-                  {feed.loading && !feed.events.length ? <p role="status" className="px-4 py-10 text-center text-sm text-ink-muted">Loading notifications…</p>
-                    : feed.error && !feed.events.length ? <p role="alert" className="mx-3 my-6 rounded-md bg-danger-soft px-4 py-3 text-sm text-danger">Notifications could not be loaded. Check your connection; they refresh by themselves.</p>
-                    : visible.length === 0 ? <Empty text={tab === 'unread' ? 'You have read everything.' : filter !== 'all' ? 'Nothing of this type.' : feed.emptyText} />
+                  {feed.loading && !feed.items.length ? <p role="status" className="px-4 py-10 text-center text-sm text-ink-muted">Loading notifications…</p>
+                    : feed.error && !feed.items.length ? <p role="alert" className="mx-3 my-6 rounded-md bg-danger-soft px-4 py-3 text-sm text-danger">Notifications could not be loaded. Check your connection; they refresh by themselves.</p>
+                    : visible.length === 0 ? <Empty text={tab === 'unread' ? 'You have read everything.' : filter !== 'all' ? 'Nothing in this category.' : 'Updates about your work, results and devices will appear here.'} />
                     : <ul>{visible.map((event) => <Item key={event.id} event={event} onOpen={() => openDetail(event)} />)}</ul>}
-                  {feed.error && feed.events.length > 0 && <p role="alert" className="mx-3 my-2 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">Some notifications could not be refreshed.</p>}
+                  {feed.hasMore && <div className="px-3 py-2"><button type="button" onClick={feed.loadMore} disabled={feed.loadingMore} data-testid="notification-load-more" className="w-full rounded-md px-3 py-2 text-sm font-medium text-accent hover:bg-sunken disabled:text-ink-subtle">{feed.loadingMore ? 'Loading…' : 'Load earlier notifications'}</button></div>}
+                  {feed.error && feed.items.length > 0 && <p role="alert" className="mx-3 my-2 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">Some notifications could not be refreshed.</p>}
                 </div>
               </>)}
           </div>
@@ -91,7 +96,7 @@ function Empty({ text }: { text: string }) {
 }
 
 function Item({ event, onOpen }: { event: NotificationView; onOpen: () => void }) {
-  const when = whenOf(event);
+  const when = whenOf(event.createdAt);
   return (
     <li>
       <button type="button" onClick={onOpen} data-testid="notification-item" data-read={event.read} data-kind={event.kind}
@@ -100,7 +105,7 @@ function Item({ event, onOpen }: { event: NotificationView; onOpen: () => void }
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3"><span className={cn('truncate text-sm text-ink', event.read ? 'font-medium' : 'font-semibold')}>{event.source}</span><span className="shrink-0 text-xs text-ink-subtle">{when}</span></span>
           <span className={cn('mt-0.5 block text-sm text-ink', event.read ? 'font-normal' : 'font-medium')}>{event.title}</span>
-          <span className="mt-0.5 line-clamp-2 block text-sm text-ink-muted">{event.summary}</span>
+          <span className="mt-0.5 line-clamp-2 block text-sm text-ink-muted">{event.message}</span>
         </span>
         <span className="mt-1.5 grid h-2.5 w-2.5 shrink-0 place-items-center" aria-label={event.read ? undefined : 'Unread'}>{!event.read && <span className="h-2.5 w-2.5 rounded-full bg-accent" />}</span>
       </button>
@@ -110,7 +115,7 @@ function Item({ event, onOpen }: { event: NotificationView; onOpen: () => void }
 export function NotificationDetailView({ event, onBack, onNavigate }: { event: NotificationView; onBack: () => void; onNavigate: () => void }) {
   const style = KIND_STYLE[event.kind]; const backRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { backRef.current?.focus(); }, []);
-  const when = whenOf(event);
+  const when = whenOf(event.createdAt);
   return (
     <section aria-label="Notification detail" data-testid="notification-detail" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-line px-3 py-3">
@@ -122,10 +127,10 @@ export function NotificationDetailView({ event, onBack, onNavigate }: { event: N
           <div className="min-w-0">
             <span className={cn('inline-block rounded-full px-2.5 py-0.5 text-xs font-medium', style.tint, style.ink)}>{style.label}</span>
             <h2 className="mt-1.5 text-lg font-semibold leading-snug text-ink">{event.title}</h2>
-            <p className="mt-0.5 text-sm text-ink-muted">{event.source}{when ? ` · ${when}` : ''}</p>
+            <p className="mt-0.5 text-sm text-ink-muted"><time dateTime={event.createdAt} title={new Date(event.createdAt).toLocaleString()}>{event.source} · {when}</time></p>
           </div>
         </div>
-        <p className="mt-5 text-sm leading-relaxed text-ink">{event.summary}</p>
+        <p className="mt-5 text-sm leading-relaxed text-ink">{event.message}</p>
         {event.details.length > 0 && (
           <dl className="mt-5 divide-y divide-line rounded-lg border border-line text-sm" data-testid="notification-detail-fields">
             {event.details.map((row) => <div key={row.label} className="grid grid-cols-[8.5rem_1fr] gap-3 px-4 py-2.5"><dt className="text-ink-muted">{row.label}</dt><dd className="min-w-0 break-words text-ink">{row.value}</dd></div>)}

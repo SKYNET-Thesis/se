@@ -1,64 +1,69 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
-import { useRole } from '../../contexts/RoleContext';
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
-import { instructorApi, learnerApi } from '../../lib/api';
-import { baseline, markRead, markSeen, useNotificationRecord } from '../../lib/notificationStore';
-import { studentNotifications, teacherNotifications, type NotificationEvent } from '../../queries/notificationModel';
-import { studentLearningKeys } from '../../queries/studentLearningQueries';
-import { teacherLearningKeys } from '../../queries/teacherLearningQueries';
+import { ApiError, notificationApi, type ApiNotificationPage } from '../../lib/api';
+import { toItem, type NotificationItem } from '../../queries/notificationModel';
 
-export interface NotificationView extends NotificationEvent { read: boolean }
+export type NotificationView = NotificationItem;
 export interface NotificationState {
-  /** Null when this role has no notification source at all: no bell is shown. */
-  events: NotificationView[] | null;
+  /** False when the server has no notification store for this deployment (503): no bell is shown rather than an empty promise. */
+  available: boolean;
+  items: NotificationItem[];
   unread: number;
   loading: boolean;
+  /** True once the first page has really arrived (the baseline for toasts: what existed before is history, not news). */
+  ready: boolean;
   error: boolean;
-  emptyText: string;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
   readOne: (id: string) => void;
   readAll: () => void;
-  /** Ids the person has not yet been told about, for toasts. Empty until the inbox has been built once. */
-  fresh: NotificationView[];
-  acknowledge: (ids: string[]) => void;
 }
 
+const POLL_MS = 30_000;
+export const notificationKeys = { all: (userId: string | undefined) => ['notifications', userId ?? 'anonymous'] as const };
+type Cache = InfiniteData<ApiNotificationPage, string | null>;
+
 /**
- * One source of truth for the bell, the popover and the toasts. Students see their assignments, deadlines and grades; instructors see
- * submissions awaiting review. Roles without an existing API source (operator, school admin) get no bell rather than invented items.
+ * The one source for the bell, the popover and the toasts: the server's own notification list for this person. It refreshes every 30 s and when the
+ * window regains focus, so a second tab, or a notification written meanwhile, shows up without a reload. Reading is stored on the server first
+ * (the cache moves at once, and rolls back if the server refuses).
  */
 export function useNotificationFeed(): NotificationState {
-  const { session, sessionRevision } = useSupabaseSession() as ReturnType<typeof useSupabaseSession> & { sessionRevision?: number };
-  const { role } = useRole();
-  const token = session?.access_token ?? '';
-  const userId = session?.user.id;
-  const student = role === 'student';
-  const teacher = role === 'teacher' || role === 'teaching_assistant';
-  const learning = useQuery({ queryKey: studentLearningKeys.list(userId, sessionRevision ?? 0), queryFn: () => learnerApi.myLearning(token), enabled: Boolean(token && student), staleTime: 30_000, refetchInterval: 60_000 });
-  const rooms = useQuery({ queryKey: teacherLearningKeys.teachingClassrooms, queryFn: () => instructorApi.teachingClassrooms(token), enabled: Boolean(token && teacher), staleTime: 30_000 });
-  const roomList = useMemo(() => rooms.data ?? [], [rooms.data]);
-  const submissions = useQueries({ queries: roomList.map((room) => ({ queryKey: teacherLearningKeys.submissions(room.id), queryFn: () => instructorApi.submissions(room.id, token), enabled: Boolean(token && teacher), staleTime: 30_000, refetchInterval: 60_000, retry: false })) });
-  const record = useNotificationRecord(userId);
+  const { session } = useSupabaseSession();
+  const token = session?.access_token ?? ''; const userId = session?.user.id;
+  const queryClient = useQueryClient(); const key = notificationKeys.all(userId);
+  const query = useInfiniteQuery({
+    queryKey: key, enabled: Boolean(token && userId), initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => notificationApi.list(token, { cursor: pageParam }), getNextPageParam: (last) => last.nextCursor,
+    refetchInterval: POLL_MS, refetchOnWindowFocus: true, staleTime: 2_000,
+    retry: (count, error) => !(error instanceof ApiError && [401, 403, 503].includes(error.status)) && count < 2,
+  });
+  const patch = (update: (page: ApiNotificationPage) => ApiNotificationPage) => queryClient.setQueryData<Cache>(key, (data) => (data ? { ...data, pages: data.pages.map(update) } : data));
+  const readOneMutation = useMutation({
+    mutationFn: (id: string) => notificationApi.markRead(id, token),
+    onMutate: async (id) => { await queryClient.cancelQueries({ queryKey: key }); const before = queryClient.getQueryData<Cache>(key); const now = new Date().toISOString();
+      const wasUnread = before?.pages.some((page) => page.items.some((item) => item.id === id && item.readAt === null));
+      patch((page) => ({ ...page, unreadCount: wasUnread ? Math.max(0, page.unreadCount - 1) : page.unreadCount, items: page.items.map((item) => (item.id === id && !item.readAt ? { ...item, readAt: now } : item)) })); return { before }; },
+    onError: (_error, _id, context) => { if (context?.before) queryClient.setQueryData(key, context.before); },
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: key }); },
+  });
+  const readAllMutation = useMutation({
+    mutationFn: () => notificationApi.markAllRead(token),
+    onMutate: async () => { await queryClient.cancelQueries({ queryKey: key }); const before = queryClient.getQueryData<Cache>(key); const now = new Date().toISOString();
+      patch((page) => ({ ...page, unreadCount: 0, items: page.items.map((item) => (item.readAt ? item : { ...item, readAt: now })) })); return { before }; },
+    onError: (_error, _vars, context) => { if (context?.before) queryClient.setQueryData(key, context.before); },
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: key }); },
+  });
 
-  const feed = useMemo(() => {
-    if (student) return studentNotifications(learning.data);
-    if (teacher) return teacherNotifications(roomList, submissions.map((query) => query.data));
-    return null;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student, teacher, learning.data, roomList, ...submissions.map((query) => query.data)]);
-  const loaded = student ? learning.data !== undefined : teacher ? rooms.data !== undefined && submissions.every((query) => !query.isPending) : false;
-  const loading = student ? learning.isPending : teacher ? rooms.isPending || submissions.some((query) => query.isPending) : false;
-  const error = student ? learning.isError : teacher ? rooms.isError || submissions.some((query) => query.isError) : false;
-
-  useEffect(() => {
-    if (userId && feed && loaded) baseline(userId, feed.events.filter((event) => event.historic).map((event) => event.id), feed.events.map((event) => event.id));
-  }, [userId, feed, loaded]);
-
-  const events = useMemo<NotificationView[] | null>(() => (feed ? feed.events.map((event) => ({ ...event, read: record.read.includes(event.id) })) : null), [feed, record.read]);
-  const unread = events?.filter((event) => !event.read).length ?? 0;
-  const fresh = useMemo(() => (record.baselined && events ? events.filter((event) => !event.read && !record.seen.includes(event.id)) : []), [record, events]);
-  const readOne = useCallback((id: string) => { if (userId) markRead(userId, [id]); }, [userId]);
-  const readAll = useCallback(() => { if (userId && events) markRead(userId, events.map((event) => event.id)); }, [userId, events]);
-  const acknowledge = useCallback((ids: string[]) => { if (userId) markSeen(userId, ids); }, [userId]);
-  return { events, unread, loading, error, emptyText: feed?.emptyText ?? '', readOne, readAll, fresh, acknowledge };
+  const items = useMemo(() => (query.data?.pages ?? []).flatMap((page) => page.items).map(toItem), [query.data]);
+  const unread = query.data?.pages[0]?.unreadCount ?? 0;
+  const unavailable = query.error instanceof ApiError && query.error.status === 503;
+  const { mutate: readOneMutate } = readOneMutation; const { mutate: readAllMutate } = readAllMutation;
+  const readOne = useCallback((id: string) => readOneMutate(id), [readOneMutate]);
+  const readAll = useCallback(() => readAllMutate(), [readAllMutate]);
+  const { fetchNextPage } = query;
+  const loadMore = useCallback(() => { void fetchNextPage(); }, [fetchNextPage]);
+  return { available: Boolean(token) && !unavailable, items, unread, loading: query.isPending && query.fetchStatus !== 'idle', ready: query.isSuccess, error: query.isError && !unavailable, hasMore: Boolean(query.hasNextPage), loadingMore: query.isFetchingNextPage, loadMore, readOne, readAll };
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-/** Notification bell with real data in a real browser: a student sees open work, an instructor sees review work; an item opens its detail and only the action goes to a real page. */
+/** Notification bell with real data in a real browser: the person sees their own server-stored notifications; an item opens its detail and only the action goes to a real page. */
 const fixture = JSON.parse(await readFile(process.env.VISTA_E2E_FIXTURE_FILE!, 'utf8')) as { users: Record<string, { authUserId: string }> };
 const authPort = Number(process.env.VISTA_E2E_JWKS_PORT ?? 54321);
 
@@ -32,10 +32,12 @@ for (const who of ['student', 'instructor'] as const) {
       await expect(popover.getByTestId('notification-detail')).toBeVisible();
       expect(new URL(page.url()).pathname).toBe(before);
       const cta = popover.getByTestId('notification-cta');
-      const href = await cta.getAttribute('href');
-      await cta.click();                                                                     // only the action goes to the real page
-      await expect.poll(() => new URL(page.url()).pathname).toBe(href!.split('?')[0]);
-      await expect(page.getByRole('main').first()).toBeVisible();
+      if (await cta.count()) {                                                               // an action exists only when the server stored a valid in-app destination
+        const href = await cta.getAttribute('href');
+        await cta.click();                                                                   // only the action goes to the real page
+        await expect.poll(() => new URL(page.url()).pathname).toBe(href!.split('?')[0]);
+        await expect(page.getByRole('main').first()).toBeVisible();
+      }
     }
     await page.keyboard.press('Escape');
     expect(errors).toEqual([]);

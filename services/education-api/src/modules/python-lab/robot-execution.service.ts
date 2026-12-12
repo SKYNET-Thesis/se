@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
@@ -76,7 +77,7 @@ function canonical(value: unknown): string {
  */
 @Injectable()
 export class RobotExecutionService {
-  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService) {}
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, @Optional() private readonly events?: NotificationEvents) {}
 
   private async ready(): Promise<void> {
     const unavailable = () => new ServiceUnavailableException({ code: "ROBOT_EXECUTION_NOT_AVAILABLE", message: "Robot execution is not enabled on this server." });
@@ -161,6 +162,7 @@ export class RobotExecutionService {
         VALUES (${context.organization_id}::uuid,${context.classroom_id}::uuid,${submissionId}::uuid,${context.student_user_id}::uuid,${dto.robotId}::uuid,${sessionId}::uuid,${user.vistaUserId}::uuid,
                 ${JSON.stringify(plan)}::jsonb,${planSha256(plan)},now() + (${START_WINDOW_SECONDS}::int * interval '1 second'),${physical}::boolean)
         RETURNING *`;
+      this.events?.executionApproved(rows[0]!.id);   // observation only: the approval above is already committed
       return project(rows[0]!);
     } catch (error) {
       if (/ux_python_robot_executions_one_open_per_robot|23505/.test(String((error as Error).message))) throw new ConflictException({ code: "ROBOT_BUSY", message: "This robot already has an execution waiting or running." });
@@ -202,6 +204,7 @@ export class RobotExecutionService {
       UPDATE public.python_robot_executions SET stop_requested_at=COALESCE(stop_requested_at,now()), updated_at=now(),
         state=CASE WHEN state='APPROVED' THEN 'CANCELLED' ELSE state END, finished_at=CASE WHEN state='APPROVED' THEN now() ELSE finished_at END
       WHERE id=${executionId}::uuid RETURNING *`;
+    if (updated!.state === "CANCELLED") this.events?.executionFinished(executionId);   // a running execution is reported when the station sends its STOPPED result
     return project(updated!);
   }
 
@@ -259,6 +262,7 @@ export class RobotExecutionService {
     if ((await this.openSession(row.classroom_id, row.robot_id)) !== row.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this execution has ended." });
     const rows = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET state='CLAIMED', device_id=${device.id}::uuid, updated_at=now() WHERE id=${executionId}::uuid AND state='APPROVED' RETURNING *`;
     if (!rows[0]) throw new ConflictException({ code: "NOT_CLAIMABLE", message: "Another device took this execution." });
+    this.events?.executionStarted(executionId);
     return { ...project(rows[0]), plan: rows[0].plan };
   }
 
@@ -287,6 +291,7 @@ export class RobotExecutionService {
       UPDATE public.python_robot_executions SET state=${body.state}, result_code=${body.code ? String(body.code).slice(0, 80) : null}, steps_done=${steps}::int, engine=${engine}, finished_at=now(), updated_at=now()
       WHERE id=${executionId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') RETURNING *`;   // REL-1: only an OPEN row is ever written; a terminal state is never overwritten
     if (!updated) return project(await this.deviceRow(device, executionId, true));                  // lost the race to a stop/sweep: the first final state stands
+    this.events?.executionFinished(executionId);
     return project(updated);
   }
 
