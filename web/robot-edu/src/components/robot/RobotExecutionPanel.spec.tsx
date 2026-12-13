@@ -7,7 +7,7 @@ import { RobotExecutionPanel } from './RobotExecutionPanel';
 
 type Elig = { eligible: boolean; problems: Array<{ code: string; message: string }>; simulation: { engine: string | null; state: string | null; verdict: string | null } };
 const OK: Elig = { eligible: true, problems: [], simulation: { engine: 'mujoco', state: 'COMPLETED', verdict: null } };
-const api = vi.hoisted(() => ({ eligibility: vi.fn(), forSubmission: vi.fn(), approve: vi.fn(), stop: vi.fn(async () => ({})), mine: vi.fn(), capabilities: vi.fn() }));
+const api = vi.hoisted(() => ({ eligibility: vi.fn(), forSubmission: vi.fn(), approve: vi.fn(), reject: vi.fn(), stop: vi.fn(async () => ({})), mine: vi.fn(), capabilities: vi.fn() }));
 const robots = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/robotExecutionApi', () => ({ robotExecutionApi: api }));
 vi.mock('../../lib/api', () => ({ labSessionApi: { robots } }));
@@ -27,7 +27,7 @@ const dialog = () => document.querySelector('[role="dialog"]');
 const click = async (el: Element | undefined) => { await act(async () => { (el as HTMLElement).click(); }); await tick(2); };
 const exec = (state: string, extra: Record<string, unknown> = {}) => ({ id: 'e1234567-aaaa', state, engine: null, physical: false, resultCode: null, robotId: 'r1', ...extra });
 beforeEach(() => {
-  api.eligibility.mockResolvedValue(OK); api.forSubmission.mockResolvedValue([]); api.approve.mockResolvedValue({}); api.capabilities.mockResolvedValue({ physicalEnabled: false });
+  api.eligibility.mockResolvedValue(OK); api.forSubmission.mockResolvedValue([]); api.approve.mockResolvedValue({}); api.reject.mockResolvedValue({}); api.capabilities.mockResolvedValue({ physicalEnabled: false });
   robots.mockResolvedValue([RIG]);
 });
 afterEach(async () => { await act(async () => root?.unmount()); document.body.innerHTML = ''; vi.clearAllMocks(); });
@@ -59,6 +59,12 @@ describe('inline card', () => {
 });
 
 describe('approval dialog', () => {
+  it('Reject Physical Execution is its own decision: it calls reject for the chosen robot and never approve', async () => {
+    await render(); await click(btn('Review & Approve'));
+    await click(btn('Reject Physical Execution'));
+    expect(api.reject).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'r1');
+    expect(api.approve).not.toHaveBeenCalled();
+  });
   it('shows the submission summary without source or plan JSON, with the hash shortened', async () => {
     await render(); await click(btn('Review & Approve'));
     const text = dialog()!.textContent!;
