@@ -33,7 +33,7 @@ Locally, sign-in uses the repo's auth stub (token minted per account). On Produc
 | Classroom **Level 1 — Blockly** | practical course; delivered and **published**: Blockly 1 (wave, return home), Blockly 2 (gripper cycle) |
 | Classroom **Level 2 — Python** | same practical course; published: Python 1 (two-joint pose), Python 2 (pick and place sequence) + the two Blockly practicals |
 | Classroom **Theory** | theory course only; both students enrolled |
-| Practical course | "Introduction to Robotics Programming — SO-101 Demo": 4 modules (Robot Fundamentals, Blockly Level 1, Python Level 2, Practical Robotics), 19 lessons, 1 quiz (6 questions), 4 practical templates with starter code, simulation criteria and rubric |
+| Practical course | "Introduction to Robotics Programming — SO-101 Demo": 4 modules (Robot Fundamentals, Blockly Level 1, Python Level 2, Practical Robotics), 20 lessons, 1 quiz (6 questions), 4 practical templates with starter code, simulation criteria and rubric |
 | Theory course | "Introduction to Robotics & AI — Theory": 3 modules (What is a robot, Simulation and safety, AI in robotics), 6 reading lessons, 3 quizzes (12 questions). No lab, no robot control |
 
 The two courses are separate: no long theory text sits in the practical course. Content is only what VISTA implements: the five `robot.*` calls, the real joint names and limits. The theory course says plainly that VISTA ships no trained VLA model.

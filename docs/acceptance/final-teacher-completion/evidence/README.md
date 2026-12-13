@@ -1,0 +1,1 @@
+No physical evidence exists yet. Files named in `VISTA_DEMONSTRATION_CHECKLIST.md` section E are added here after the Owner-authorized hardware run. Nothing in this folder is simulated or placeholder footage.
