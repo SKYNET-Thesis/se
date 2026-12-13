@@ -1,70 +1,90 @@
-# VISTA Web/API + Desktop 0.3.11 — Owner release review (2026-12-13)
+# VISTA Web/API + Desktop 0.3.11 — final release gate and Owner guide (2026-12-13)
 
-**Not FULL SYSTEM ACCEPTED:** no real SO-101 was used. Nothing was merged, deployed or migrated in Production by Claude. Exact CI results for the final commits are in the two PR descriptions.
+**Verdict: READY FOR PRODUCTION RELEASE** (software), provided both PRs show green CI on the HEADs named in their descriptions.
+Not "release verified": nothing was merged, deployed or migrated by Claude. Not FULL SYSTEM ACCEPTED: no real SO-101 was used.
 
-## 1. What is released
+Production today (checked 2026-12-13, read-only): `https://api.skynex.best` health `ok`, ready `ready`, version `c0c820b`.
+
+## 1. Gate results
+| Gate | Result |
+|---|---|
+| Packaging | DEB installed with `apt` into a clean Ubuntu 24.04 container and driven: sign-in screen, SO-101 3D, no asset from outside the package, one-click Robot Setup 5/5 (Fake Follower, fake API). AppImage (extracted) the same. |
+| Migration and deploy order | rehearsed; AC before the deploy (`docs/operations/MIGRATION_AC_DEPLOY_RUNBOOK.md`) |
+| Old API on new schema, the 2 failing specs | explained and probed; no data or state damage (runbook §3) |
+| Student → Instructor → Operator, ten students | 10/10 with the packaged Desktop 0.3.11 (grading, approve/reject, queue of 6, paging 4+2, duplicate claim, one at a time, COMPLETED, STOP from the Desktop window, result on the Web LMS) |
+| Same, with the installed Simulation Edge and the upgraded robot runtime | 10/10 (§4) |
+| FAILED, claim races, safety refusals | API database specs and Edge unit tests (CI) |
+
+### `npm run test:installer` still fails — not a defect of 0.3.11
+It is the gate of the **v0.1.1 public download channel**: `assemble-download-release.cjs` exits 2 because it accepts only version 0.1.1, and `validate-download-release.cjs` looks for `releases/v<current>/manifest.json`, which exists for 0.1.1 only. It also needs CI provenance files and the 0.1.1 installers (the local copies do not match that manifest). The scripts, `install.sh` and the test are unchanged from `main`; nothing was skipped or relaxed. The gate for this release is `npm run test:package` (the container install above) plus the transitive packaging test in `npm test`.
+Related, outside this release: the web Homepage and Download page still offer the old public builds (0.1.0 / 0.1.1). 0.3.11 is handed over directly.
+
+## 2. Release artifacts
 | | Web/API | Desktop |
 |---|---|---|
-| PR | SKYNET-Thesis/se#362 (base `main`) | leduc121/vista_lab#22 (base `main`) |
-| Production today | `main` `c0c820b` | 0.3.9 merged (#21) |
-| Version | — | 0.3.11, built from `e126d05` |
+| PR (base `main`, ready for review) | SKYNET-Thesis/se#362 | leduc121/vista_lab#22 |
+| Version | — | 0.3.11, built from `a1eb622` (`dirty: false`) |
 
-Installers (built locally on Linux x64, not committed, not published), under `vista-lab-station-queue/dist/phase6-candidate/`:
+Installers (built locally, not published), in `vista-lab-station-queue/dist/phase6-candidate/`:
 
 | File | SHA-256 |
 |---|---|
-| `VISTA Lab Station-0.3.11-amd64.deb` | `73c6d540f66be04b6719a304c91d8ca89163fa84b9768aec2cdbaf6eff9936d9` |
-| `VISTA Lab Station-0.3.11-x86_64.AppImage` | `3c6166e7b75a0e7334b555aee4d9a43e2c851648d80859ce7eedda3c65e1915e` |
+| `VISTA Lab Station-0.3.11-amd64.deb` | `71973a75be08644e49a159ab80bb759ffb529b2b2ed3a155132966774f2d11f8` |
+| `VISTA Lab Station-0.3.11-x86_64.AppImage` | `a0bff78ed848628003b6c0cb86d47af85f4583877ed4d07e647b6baf163bb68b` |
 
-Both: `build-info.json` commit `e126d05`, `dirty: false`; the SO-101 URDF and 13 STL meshes are inside the package (no network needed); the packaged binary passed the one-click setup run (5 checks) with a Fake Follower. Installing the `.deb` on the station itself was not done.
+Dependency: se#362 must be merged, migrated and deployed **before** vista_lab#22 is used in Production. Each PR can be merged on its own; the Desktop relies on the new API only after the deploy.
 
-## 2. Release order (details and rehearsal: `docs/operations/MIGRATION_AC_DEPLOY_RUNBOOK.md`)
-Migration **AC must be applied before the deploy**: the deploy's read-only schema gate refuses a build with an unapplied migration.
+## 3. Owner steps
+| # | Step | Stop if |
+|---|---|---|
+| 1 | Production now: `GET /api/v1/health/ready` and `/version`; Simulation Edge online in the Web UI | not healthy |
+| 2 | Run `docs/operations/sql/ac_preflight_readonly.sql`; confirm the backup configuration (runbook §4) | open robot programs, unexpected indexes |
+| 3 | Merge se#362; note the merge SHA. The automatic deploy fails at the schema gate: expected | |
+| 4 | Production Database Release: scope `AC`, `logical`, that SHA; check the plan and `restoreTestPassed`; approve apply; run `ac_postcheck_readonly.sql` | plan lists more than AC; backup or verifier fails |
+| 5 | Approve the AWS deployment that the workflow dispatches | |
+| 6 | Smoke (runbook §4 step 8), post-check again | |
+| 7 | Merge vista_lab#22 | |
+| 8 | Check the SHA-256, `sudo apt install ./"VISTA Lab Station-0.3.11-amd64.deb"`; then upgrade the robot runtime (§4) | |
+| 9 | Operator sign-in (`robot.control`) | |
+| 10 | Approved Programs shows the Production approvals, the bound robot, Production API. Do not press Start on a real robot | |
+| 11 | Simulation Edge still online; one Run & Evaluate completes | |
 
-1. **Before:** no robot program waiting or running; ask Instructors not to approve until step 5. Approvals C1 (lives until the Lab Session ends) and C2 (queue, one at a time) were accepted by the Owner.
-2. **Merge se#362.** Record the merge SHA. CI on `main` runs; the automatic deploy stops at the schema gate (expected, running system untouched).
-3. **Production Database Release:** scope `AC`, `backup_mode=logical`, `expected_main_sha=<merge SHA>`. Stop if the plan lists anything besides AC. Backup job (with restore test) must pass. Approve `production-database-apply`; verifier `ac` must pass.
-4. The workflow's `resume-deployment` job starts **Education CI (deploy)**; approve `aws-demo`. API then Web.
-5. **Smoke Web/API:** health endpoint; Student opens a Python assignment, Run & Evaluate, Submit; Instructor opens submissions, grades, approves two programs for one robot in a Lab Session (both accepted), revokes both.
-6. **Merge vista_lab#22.**
-7. **Install 0.3.11** (`sudo apt install ./"VISTA Lab Station-0.3.11-amd64.deb"`), verify the SHA-256 first.
-8. **Update the station's Edge agent** to the merged `edge/ubuntu-agent` release. The installed agent lists only the first 50 approved programs and reports a refused claim without its reason (Desktop then shows a generic "server refused" message).
-9. **Operator sign-in** (instructor or School Admin with `robot.control`); Robot Setup only if the binding must change (it asks before suspending an Edge Device).
-10. **Check:** Approved Programs lists the programs approved in Production; status shows Production API and the bound robot. Do not press Start on a real robot until physical acceptance.
+Recovery: runbook §5. The workflow rollback action is refused in Production; a code revert alone is refused by the schema gate.
 
-**Rollback:** API/Web: previous image through the workflow's rollback action (`rollback-guard` applies). AC: the rehearsal SQL (refuses while a robot has several open rows) or restore the verified backup. Desktop: reinstall 0.3.9.
+## 4. Edge runtimes on this station
+Three separate code folders; upgrading one does not change the others.
 
-## 3. Software acceptance matrix
-"Prod" = deployed and accepted in Production. Nothing below is in Production yet unless it says M (merged earlier and deployed with `c0c820b`).
+| Role | Folder | Changes at release |
+|---|---|---|
+| **Simulation Edge** (Web LMS; `vista-edge-agent.service`) | `~/.local/share/vista-edge/agent` | **none.** Checked against the new API with a copy: the ten students' Run & Evaluate jobs all completed |
+| **Physical Edge** (run by the Desktop for the real SO-101) | `~/.local/share/vista-edge/release-5415cb2` (`execution.json`) | **upgrade required** (below) |
+| Local simulation profile | `~/.local/share/vista-edge/release-4fa1fb5` | none |
 
-| Item | Implemented and tested | Prod | Physical | Note |
-|---|---|---|---|---|
-| F3.1 Blockly L1 / Python L2 | PASS | M | — | |
-| F3.2 Run & Evaluate (MuJoCo, Twin, verdict) | PASS | M | — | |
-| F3.3–F3.4 Immutable submission, Instructor review | PASS | M | — | |
-| Grade, then separately approve/reject | PASS | pending | — | ten-student chain |
-| F3.6 Approved queue, several per robot, all pages | PASS | pending | — | needs AC |
-| One program at a time, Operator picks and starts | PASS (Fake Follower) | pending | **pending** | |
-| COMPLETED / FAILED / STOPPED back to LMS | PASS (Fake Follower; STOP from the Desktop window) | pending | **pending** | |
-| Changed / superseded / inactive student never runs, reason shown | PASS | pending | — | |
-| F3.8 Operator sign-in with the Homepage SO-101 3D | PASS | pending | — | offline assets |
-| One-click Robot Setup | PASS (Fake Follower, fake API) | pending | **pending** | not tried with a real school account |
-| F4 Documentation | written; Owner review pending | — | — | |
-| F5 Python editor / IDE / Preview / course import-export | PASS | M (fix in this PR pending) | — | |
-| F6 Test cases and matrix | PASS | — | — | `VISTA_TEST_CASE_MATRIX_F3_F7.md` |
-| F7 model registry, adapter refusing out-of-range actions | PASS | M | — | |
-| F7 prompt → external VLA inference → MuJoCo → Twin | **BLOCKED** | — | — | needs unit/zero mapping, camera source, provider access; no result is simulated |
+With the present robot runtime (`5415cb2`) and Desktop 0.3.11: approved programs are listed (6 of 6), but "Mã bài nộp" shows "—", only the first 50 are read and a refused claim gives no reason. Start and STOP with that old runtime were not tested. In one of eight openings during the check the list stayed empty for 60 s; it did not recur and the cause is unknown ("Tải lại danh sách" reloads it).
 
-Verified how: `ten-student-chain.spec.ts` 10/10 on a disposable stack with the Desktop 0.3.11 window; Desktop `npm test` 27 + 231 pass; Edge unit tests 145 pass (10 skipped); AC rehearsal; PR CI.
+**Upgrade (after step 3, the Desktop closed; `<sha>` = merge commit; does not touch the service or its identity):**
+```bash
+cd <se checkout> && git fetch origin && mkdir ~/.local/share/vista-edge/release-<sha> && git archive <sha> edge/ubuntu-agent web/robot-edu/public/assets/so101 | tar -x -C ~/.local/share/vista-edge/release-<sha>
+cp ~/.config/vista-lab-station/execution.json ~/.config/vista-lab-station/execution.json.before-0.3.11
+```
+Then set `agentDir` in `execution.json` to `…/release-<sha>/edge/ubuntu-agent`; keep `python`, `identity`, `commissioning`, `modelDir`. Start the Desktop. To go back, restore the copied file.
+Checked: the new runtime with the station's `venv-physical` passes the ten-student run on the Fake Follower, reads the existing commissioning file, and uses the same model files; 139 of 140 unit tests pass from the extracted folder (the remaining one needs a web source file). `requirements.txt` is unchanged.
 
-## 4. Still blocking or open
-**Blocks the release:** nothing found in software. The release needs the Owner's merge and the two approval gates.
-**Open, not blocking:**
-- Window between AC and deploy: the old API accepts a second approval; an old claim colliding with a running program returns HTTP 500 (nothing runs twice).
-- `npm run test:installer` fails on `assemble-download-release.test.cjs` (CLI arguments out of date) and needs a release manifest not produced locally; the files involved are unchanged from `main`.
-- F4 documents not yet reviewed by the Owner.
+## 5. F3–F7
+"Prod" = deployed and accepted in Production.
 
-**Needs a real SO-101 only (later):** motor movement from an approved program, physical STOP, Twin from real telemetry, pose/calibration check, one-click setup against the real Follower, TC-PHY-01…03 (`../final-teacher-completion/VISTA_DEMONSTRATION_CHECKLIST.md` section C).
+| Item | Implemented and tested | Prod | Physical |
+|---|---|---|---|
+| F3 Blockly / Python, Run & Evaluate, immutable submission, review | PASS | already live | — |
+| F3 grade, separate approve/reject, approved queue, one at a time, STOP, results | PASS | after release | pending |
+| F3.8 Operator sign-in with the SO-101 3D; one-click Robot Setup | PASS | after release | pending |
+| F4 documentation | written; Owner review pending | — | — |
+| F5 editor, IDE, Preview, course import/export | PASS | mostly live | — |
+| F6 test cases and matrix | PASS | — | — |
+| F7 model registry and action adapter | PASS | already live | — |
+| **F7 external VLA inference end to end** | **NOT PASSED (blocked)**: needs unit/zero mapping, camera source, provider access | — | — |
 
-## 5. Untouched
-No motor command, no serial device, no change to calibration, binding, joint limits, REST pose, servo IDs or execution mechanics. The Owner's Edge identity file is unchanged. The machine rebooted during this work (18:12); the Production Edge agent came back on its own and was not stopped or restarted by Claude.
+**Physical robot acceptance: NOT PASSED (not run).** Motor movement, physical STOP, Twin from telemetry, pose/calibration, one-click setup on the real Follower, TC-PHY-01…03. Approvals for the real robot additionally need physical execution enabled on the API and the station's commissioning file; neither was changed or tested.
+
+## 6. Untouched
+No motor command, no serial device, no change to calibration, binding, joint limits, REST pose, servo IDs or IoT configuration. The Simulation Edge service (pid 2729, no restarts) and its identity were not stopped, restarted or modified. No file in the installed Edge folders or `~/.config` was changed.
