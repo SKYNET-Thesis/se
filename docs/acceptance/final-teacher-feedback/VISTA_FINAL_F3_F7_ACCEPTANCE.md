@@ -76,3 +76,18 @@ Rollback: AC — recreate the old index (only possible while ≤1 open row per r
 
 ## 6. Not verified / blocked (complete list)
 Physical TC-PHY-01/02/03 · physical telemetry-driven Twin · Production API version/state · `robot.control` on Production · AC on Production · DEB/AppImage 0.3.10 · VLA prompt-to-simulation with an external provider · outbox retry for a RUNNING execution after API recovery · demonstration video.
+
+## 7. Update 2026-12-13 (after the Owner's decision)
+**Decided by the Owner:** C1 (approval lives until the Lab Session ends) and C2 (several approved programs may queue per robot; one runs at a time) are ACCEPTED. Merge, Production deploy and Production migration still need separate confirmation.
+
+| Item | Status | Evidence |
+|---|---|---|
+| Approval bound to one submission and its plan hash; revoked / tampered / removed-student / ended-session approvals never run | IMPLEMENTED, LOCAL-TESTED | `assertStillApproved()` at claim (`SUBMISSION_CHANGED`, `STUDENT_NOT_ACTIVE`, row cancelled, not re-queued); submission program is immutable by trigger; new spec case in `robot-execution.queue.db.spec.ts`; python-lab + notifications 17 suites / 173 tests PASS on PostgreSQL 17; API `tsc` clean |
+| Claim retry idempotent, second device refused, one active program per robot, Stop reaches the device, first final state stands, student sees STOPPED | LOCAL-TESTED | same spec |
+| `source_sha256` / `program_version_id` copied onto the execution row | NOT DONE (by design) | would turn AC into a column migration; the values are read from the immutable submission and shown to the Operator |
+| Migration AC review + deploy/rollback runbook | DOCUMENTED | `docs/operations/MIGRATION_AC_DEPLOY_RUNBOOK.md`; rollback SQL `docs/operations/sql/ac_robot_execution_queue_rollback_rehearsal_only.sql` rehearsed (rollback + re-apply) on a disposable local PG17 only |
+| Old API image on new schema / new API on old schema | NOT VERIFIED against deployed images | code reading only; runbook says deploy API first, then AC |
+| vista_lab#22 CI | native builds (Linux AppImage+deb, Windows nsis, macOS dmg) PASS on the previous head | re-check after any new push |
+| Desktop wording for the new claim errors (`SUBMISSION_CHANGED`, `STUDENT_NOT_ACTIVE`, `ROBOT_BUSY`) | NOT VERIFIED | the claim path runs in the Edge agent; the codes come back as API errors, no dedicated Operator message was added |
+| Desktop installer rebuild | NOT NEEDED | no Desktop source changed after 0.3.10 was built |
+| Playwright 10-student chain, physical TC-PHY, VLA end-to-end | NOT VERIFIED / BLOCKED | unchanged; no SO-101, no unit mapping or camera source |

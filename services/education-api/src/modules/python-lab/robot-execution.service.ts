@@ -314,6 +314,7 @@ export class RobotExecutionService {
     if (row.physical && !this.physicalEnabled()) this.blockPhysical();
     if (row.state !== "APPROVED") throw new ConflictException({ code: "NOT_CLAIMABLE", message: "This execution is no longer waiting." });
     if ((await this.openSession(row.classroom_id, row.robot_id)) !== row.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this execution has ended." });
+    await this.assertStillApproved(row);
     let rows: ExecutionRow[];
     try {
       rows = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET state='CLAIMED', device_id=${device.id}::uuid, updated_at=now() WHERE id=${executionId}::uuid AND state='APPROVED' RETURNING *`;
@@ -325,6 +326,27 @@ export class RobotExecutionService {
     if (!rows[0]) throw new ConflictException({ code: "NOT_CLAIMABLE", message: "Another device took this execution." });
     this.events?.executionStarted(executionId);
     return { ...project(rows[0]), plan: rows[0].plan };
+  }
+
+  /**
+   * The approval is bound to ONE submission: its program is immutable (database trigger), and the plan hash stored at approval time must still equal the hash of the
+   * submitted program, and the student must still be an active member. Anything else cancels the waiting approval (never run, never silently re-queued).
+   */
+  private async assertStillApproved(row: ExecutionRow) {
+    let reason: { code: string; message: string } | null = null;
+    try {
+      const context = await this.submissionContext(row.submission_id);
+      const plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps });
+      if (planSha256(plan) !== row.plan_sha256) reason = { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
+      else if (!(await this.evidence(row.submission_id, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof PlanError) reason = { code: "SUBMISSION_CHANGED", message: "The approved submission is no longer available or valid." };
+      else throw error;
+    }
+    if (!reason) return;
+    await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code=${reason.code}, finished_at=now(), updated_at=now() WHERE id=${row.id}::uuid AND state='APPROVED'`;
+    this.events?.executionFinished(row.id);
+    throw new ConflictException({ code: reason.code, message: reason.message });
   }
 
   /** The Edge asks while running; `stop` is true as soon as the Instructor asked or the reservation is gone. */

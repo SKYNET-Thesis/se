@@ -103,4 +103,41 @@ describeDb('real PostgreSQL F3.6 Operator approved-programs queue', () => {
     // a device bound to no robot sees nothing
     expect(await service.queue({ ...w.device, robotId: null } as never)).toEqual({ executions: [], nextCursor: null, total: 0 });
   });
+  it('an approval only runs while it is still the approved one: revoked, tampered, student removed and ended session are all refused and never silently re-queued', async () => {
+    if (!present) return;
+    const w = await classOfTen();
+    const approve = (i: number) => service.approve(w.teacher, w.submissions[i]!.id, { robotId: w.robot.id });
+    const [revoked, tampered, removed, expired, ok] = [await approve(0), await approve(1), await approve(2), await approve(3), await approve(4)];
+
+    await service.stop(w.teacher, revoked.id);
+    await expect(service.claim(w.device, revoked.id)).rejects.toMatchObject({ response: { code: 'NOT_CLAIMABLE' } });
+
+    // the stored plan hash no longer matches the immutable submission: the approval is cancelled, not run
+    await db.$executeRaw`UPDATE public.python_robot_executions SET plan_sha256=repeat('0',64) WHERE id=${tampered.id}::uuid`;
+    await expect(service.claim(w.device, tampered.id)).rejects.toMatchObject({ response: { code: 'SUBMISSION_CHANGED' } });
+    expect(await db.$queryRaw`SELECT state, result_code FROM public.python_robot_executions WHERE id=${tampered.id}::uuid`).toEqual([{ state: 'CANCELLED', result_code: 'SUBMISSION_CHANGED' }]);
+
+    // the student left the classroom after approval
+    await db.$executeRaw`UPDATE public.learning_classroom_members SET status='removed' WHERE user_id=(SELECT student_user_id FROM public.python_robot_executions WHERE id=${removed.id}::uuid) AND classroom_id=${w.x.room.id}::uuid`;
+    await expect(service.claim(w.device, removed.id)).rejects.toMatchObject({ response: { code: 'STUDENT_NOT_ACTIVE' } });
+
+    // none of the refused ones is offered again; the claim retry of a good one is idempotent and a second device cannot take it
+    expect((await service.queue(w.device)).executions.map((e) => e.id).sort()).toEqual([expired.id, ok.id].sort());
+    const first = await service.claim(w.device, ok.id);
+    expect(await service.claim(w.device, ok.id)).toMatchObject({ id: first.id, state: 'CLAIMED' });
+    await expect(service.claim({ ...w.device, id: randomUUID() } as never, ok.id)).rejects.toBeDefined();
+
+    // Stop of a running program reaches the device, and the final states land on the execution the student reads
+    await service.heartbeat(w.device, ok.id);
+    await service.stop(w.teacher, ok.id);
+    expect(await service.heartbeat(w.device, ok.id)).toEqual({ stop: true });
+    await service.result(w.device, ok.id, { state: 'STOPPED', code: 'STOPPED_BY_INSTRUCTOR', stepsDone: 1, engine: 'fake-follower', physical: false });
+    await service.result(w.device, ok.id, { state: 'COMPLETED', stepsDone: 2, engine: 'fake-follower', physical: false });   // a late duplicate never rewrites it
+    expect(await service.forSubmission(w.teacher, w.submissions[4]!.id)).toEqual([expect.objectContaining({ state: 'STOPPED' })]);
+
+    // the Lab Session ends: whatever still waits can no longer be claimed or listed
+    await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now(), ended_by_role='instructor' WHERE classroom_id=${w.x.room.id}::uuid`;
+    expect((await service.queue(w.device)).total).toBe(0);
+    await expect(service.claim(w.device, expired.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
+  });
 });
