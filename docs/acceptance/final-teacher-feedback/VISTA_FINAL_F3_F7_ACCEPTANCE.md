@@ -69,10 +69,7 @@ No motor command was sent. No serial device was opened (none attached). No chang
 PR #362 at commit `062b1ac`: **CI-GREEN** — api, web, unit, docker, runtime, ubuntu-agent, database-safety, validate-inventory, fresh-bootstrap ×2, syntax ×2, e2e-demo, e2e-lms, e2e-robot-sim all pass; deploy-api, deploy-web, schema-gate, rollback-guard, changes skipped by design. (An earlier run failed on 8 database tests that pinned the manifest tail; fixed for scope AC, not weakened.) CI green ≠ deployed. The Playwright chain is the existing web-closure/fake-follower-chain; the 10-student fixture is proven at service/PostgreSQL level, not in Playwright. Desktop PR vista_lab#22 CI: not checked here.
 
 ## 5. Release package (for the Owner)
-1. Merge se#362 (software) → decide C1/C2 → backup → `production-database-release` plan/apply **scope AC** → postflight verifier `ac` → deploy API/Web. The new API tolerates the old index (a second approval is then refused as before) — by code reading, **not tested**.
-2. Merge vista_lab#22 → build 0.3.10 DEB/AppImage → install.
-3. Physical acceptance: `final-teacher-completion/VISTA_DEMONSTRATION_CHECKLIST.md` section C, with the Owner at the robot.
-Rollback: AC — recreate the old index (only possible while ≤1 open row per robot) and drop the two new ones; API — redeploy the previous image; Desktop — reinstall 0.3.9.
+Superseded: see `VISTA_OWNER_RELEASE_REVIEW.md` (release order corrected: migration AC before the deploy; Desktop 0.3.11).
 
 ## 6. Not verified / blocked (complete list)
 Physical TC-PHY-01/02/03 · physical telemetry-driven Twin · Production API version/state · `robot.control` on Production · AC on Production · DEB/AppImage 0.3.10 · VLA prompt-to-simulation with an external provider · outbox retry for a RUNNING execution after API recovery · demonstration video.
