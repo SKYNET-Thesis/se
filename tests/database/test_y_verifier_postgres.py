@@ -19,7 +19,7 @@ class StaticTests(unittest.TestCase):
         pins = {e["version"]: e["sha256"] for e in manifest["migrations"]}
         y, x = scopes["Y"], scopes["X"]
         self.assertEqual(y["versions"], yv.VERSIONS)
-        self.assertEqual([e["version"] for e in manifest["migrations"]][-4:-2], yv.VERSIONS)   # AA and AB follow
+        self.assertEqual([e["version"] for e in manifest["migrations"]][-5:-3], yv.VERSIONS)   # AA and AB follow
         self.assertEqual(y["requiresApplied"], sorted(x["requiresApplied"] + x["versions"]))
         self.assertEqual({v: pins[v] for v in y["versions"]}, y["sha256"])
         for version, sha in y["sha256"].items():
