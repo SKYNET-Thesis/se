@@ -277,7 +277,9 @@ test('6. Approval safety: revoked, student removed, changed plan hash, newer ver
   expect(deviceCall('POST', `/devices/me/robot-executions/${exec(revoked)}/claim`, {}).body.code).toBe('NOT_CLAIMABLE');
   // (b) the Student is removed from the class
   psql(`update public.learning_classroom_members set status='removed' where classroom_id='${CL}' and user_id='${students[removed]!.userId}'`);
-  expect(deviceCall('POST', `/devices/me/robot-executions/${exec(removed)}/claim`, {}).body.code).toBe('STUDENT_NOT_ACTIVE');
+  // through the real `edge --run` the Desktop starts: the refusal comes back as a code the Operator screen explains, not as a crash
+  const refusedRun = await edge('--run', exec(removed));
+  expect(refusedRun.find((m) => m.type === 'result')).toMatchObject({ state: 'NOT_STARTED', code: 'STUDENT_NOT_ACTIVE' });
   expect(stateOf(exec(removed))).toBe('CANCELLED|STUDENT_NOT_ACTIVE');
   // (c) the submission itself can never be edited after submit (database trigger); a plan hash that no longer matches cancels the approval
   expect(() => psql(`update public.learning_submissions set submitted_program='{}'::jsonb where id='${students[tampered]!.submissionId}'`)).toThrow(/immutable/);
