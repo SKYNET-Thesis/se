@@ -61,6 +61,27 @@ class RobotExecutionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): run(Refused(), retry_sleep=lambda _: None)
         self.assertEqual(Refused.tries, 1)
 
+    def test_listing_follows_every_page_of_the_queue_and_never_shows_a_partial_one(self):
+        plan = {'schema': 'vista.so101-plan', 'schemaVersion': '1.0', 'steps': [{'op': 'home'}]}
+        sha = R.wire_sha256(plan)
+        rows = [{'id': f'e{i:03d}', 'submissionId': f's{i}', 'robotId': 'r', 'state': 'APPROVED', 'plan': plan, 'planSha256': sha, 'physical': False} for i in range(7)]
+        calls = []
+        def server(fail_on=None):
+            def call(method, path, body=None):
+                calls.append(path)
+                cursor = path.split('cursor=')[1] if 'cursor=' in path else None
+                if fail_on is not None and cursor == fail_on: raise OSError('network')
+                start = int(cursor) if cursor else 0
+                chunk = rows[start:start + 3]
+                nxt = str(start + 3) if start + 3 < len(rows) else None
+                return {'executions': chunk + (rows[start:start + 1] if start else []), 'nextCursor': nxt}   # a repeated row must not be listed twice
+            return call
+        listed = R.pending(server())
+        self.assertEqual([e['id'] for e in listed], [r['id'] for r in rows])
+        self.assertEqual([e['submissionId'] for e in listed], [r['submissionId'] for r in rows])
+        self.assertEqual(len(calls), 3)
+        with self.assertRaises(OSError): R.pending(server(fail_on='3'))
+
     def test_desktop_listing_selection_and_stop_input(self):
         import io, threading
         self.assertEqual([(e['id'], e['valid'], len(e['steps'])) for e in R.pending(Server())], [(EID, True, 2)])

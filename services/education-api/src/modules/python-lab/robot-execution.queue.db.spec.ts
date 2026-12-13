@@ -121,6 +121,16 @@ describeDb('real PostgreSQL F3.6 Operator approved-programs queue', () => {
     await db.$executeRaw`UPDATE public.learning_classroom_members SET status='removed' WHERE user_id=(SELECT student_user_id FROM public.python_robot_executions WHERE id=${removed.id}::uuid) AND classroom_id=${w.x.room.id}::uuid`;
     await expect(service.claim(w.device, removed.id)).rejects.toMatchObject({ response: { code: 'STUDENT_NOT_ACTIVE' } });
 
+    // a newer version of the same assignment by the same student replaces the approved one: it is not offered and never runs
+    const old = await approve(5);
+    const [info] = await db.$queryRaw<Array<{ learner: string; attempt: string; ca: string; assignment: string }>>`SELECT s.learner_user_id AS learner, s.attempt_id AS attempt, a.classroom_assignment_id AS ca, s.assignment_id AS assignment FROM public.learning_submissions s JOIN public.learning_assignment_attempts a ON a.id=s.attempt_id WHERE s.id=${w.submissions[5]!.id}::uuid`;
+    expect((await service.queue(w.device, { limit: 100 })).executions.find((e) => e.id === old.id)?.context).toMatchObject({ grade: { score: null, released: false }, attemptNumber: 1, studentName: expect.any(String) });
+    const attempt2 = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: info!.ca, learner_user_id: info!.learner, attempt_number: 2, status: 'submitted' } });
+    await createSubmissionWithSimulation(db, { organizationId: w.x.org.id, learnerUserId: info!.learner, classroomId: w.x.room.id, assignmentId: info!.assignment, attemptId: attempt2.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: [{ op: 'home' }] } });
+    expect((await service.queue(w.device, { limit: 100 })).executions.map((e) => e.id)).not.toContain(old.id);
+    await expect(service.claim(w.device, old.id)).rejects.toMatchObject({ response: { code: 'SUBMISSION_SUPERSEDED' } });
+    expect(await db.$queryRaw`SELECT state, result_code FROM public.python_robot_executions WHERE id=${old.id}::uuid`).toEqual([{ state: 'CANCELLED', result_code: 'SUBMISSION_SUPERSEDED' }]);
+
     // none of the refused ones is offered again; the claim retry of a good one is idempotent and a second device cannot take it
     expect((await service.queue(w.device)).executions.map((e) => e.id).sort()).toEqual([expired.id, ok.id].sort());
     const first = await service.claim(w.device, ok.id);

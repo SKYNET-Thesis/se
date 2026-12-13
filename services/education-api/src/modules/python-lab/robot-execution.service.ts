@@ -259,6 +259,11 @@ export class RobotExecutionService {
     }
     const filter = `e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.state='APPROVED'
       AND EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=e.lab_session_id AND s.state='active' AND s.expires_at>now())
+      AND NOT EXISTS (SELECT 1 FROM public.learning_submissions s0
+          JOIN public.learning_assignment_attempts a0 ON a0.id=s0.attempt_id
+          JOIN public.learning_submissions s1 ON s1.learner_user_id=s0.learner_user_id AND s1.assignment_id=s0.assignment_id AND s1.status<>'draft' AND s1.submitted_at > s0.submitted_at
+          JOIN public.learning_assignment_attempts a1 ON a1.id=s1.attempt_id AND a1.classroom_assignment_id=a0.classroom_assignment_id
+          WHERE s0.id=e.submission_id)
       AND ($3::uuid IS NULL OR e.classroom_id=$3::uuid) AND ($4::uuid IS NULL OR e.lab_session_id=$4::uuid)
       AND ($5::text = '' OR EXISTS (SELECT 1 FROM public.users u WHERE u.id=e.student_user_id AND u.full_name ILIKE '%'||$5||'%')
           OR EXISTS (SELECT 1 FROM public.education_school_user_profiles sp WHERE sp.user_id=e.student_user_id AND sp.organization_id=e.organization_id AND sp.student_code ILIKE '%'||$5||'%')
@@ -281,7 +286,8 @@ export class RobotExecutionService {
     const rows = await this.prisma.$queryRawUnsafe<Array<Record<string, any>>>(
       `SELECT e.id, u.full_name AS student_name, sp.student_code, c.name AS classroom_name, co.title AS course_title, a.title AS assignment_title,
               pv.version_number, s.submitted_at, s.submitted_workspace->>'sourceSha256' AS source_sha256, r.name AS robot_name, r.serial_no, r.model_name,
-              approver.full_name AS approved_by, e.created_at AS approved_at, j.state AS simulation_state, j.result->'simulation' AS simulation
+              approver.full_name AS approved_by, e.created_at AS approved_at, (SELECT sum(sc.awarded_points) FROM public.learning_assessments ass JOIN public.learning_assessment_scores sc ON sc.assessment_id=ass.id WHERE ass.submission_id=s.id) AS grade_score,
+              (SELECT sum(c.max_points) FROM public.learning_rubric_criteria c WHERE c.assignment_id=s.assignment_id) AS grade_max, at.grading_released_at, at.attempt_number, j.state AS simulation_state, j.result->'simulation' AS simulation
        FROM public.python_robot_executions e
        JOIN public.learning_submissions s ON s.id=e.submission_id
        JOIN public.users u ON u.id=e.student_user_id
@@ -291,13 +297,14 @@ export class RobotExecutionService {
        JOIN public.learning_lessons l ON l.id=a.lesson_id
        JOIN public.learning_courses co ON co.id=l.course_id
        LEFT JOIN public.learning_program_versions pv ON pv.id=s.program_version_id
+       LEFT JOIN public.learning_assignment_attempts at ON at.id=s.attempt_id
        JOIN public.robots r ON r.id=e.robot_id
        JOIN public.users approver ON approver.id=e.approved_by_user_id
        LEFT JOIN public.python_lab_jobs j ON j.id::text=s.submitted_workspace->>'jobId' AND j.learner_user_id=e.student_user_id
        WHERE e.id = ANY($1::uuid[])`, ids);
     return new Map<string, Record<string, unknown>>(rows.map((x) => [x.id as string, {
       studentName: x.student_name, studentCode: x.student_code, courseTitle: x.course_title, classroomName: x.classroom_name, assignmentTitle: x.assignment_title,
-      versionNumber: x.version_number, submittedAt: x.submitted_at, sourceSha256: x.source_sha256,
+      versionNumber: x.version_number, attemptNumber: x.attempt_number ?? null, grade: { score: x.grade_score === null || x.grade_score === undefined ? null : Number(x.grade_score), maxScore: x.grade_max === null || x.grade_max === undefined ? null : Number(x.grade_max), released: x.grading_released_at !== null && x.grading_released_at !== undefined }, submittedAt: x.submitted_at, sourceSha256: x.source_sha256,
       robot: { name: x.robot_name, serialNo: x.serial_no, model: x.model_name },
       approvedBy: x.approved_by, approvedAt: x.approved_at,
       simulation: x.simulation ? { state: x.simulation_state, ok: x.simulation.ok === true, engine: x.simulation.engine ?? null, steps: x.simulation.steps ?? null, durationS: x.simulation.duration_s ?? null,
@@ -335,10 +342,13 @@ export class RobotExecutionService {
   private async assertStillApproved(row: ExecutionRow) {
     let reason: { code: string; message: string } | null = null;
     try {
-      const context = await this.submissionContext(row.submission_id);
-      const plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps });
-      if (planSha256(plan) !== row.plan_sha256) reason = { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
-      else if (!(await this.evidence(row.submission_id, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+      if (await this.superseded(row.submission_id)) reason = { code: "SUBMISSION_SUPERSEDED", message: "The student submitted a newer version of this assignment; the approved version no longer runs." };
+      else {
+        const context = await this.submissionContext(row.submission_id);
+        const plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps });
+        if (planSha256(plan) !== row.plan_sha256) reason = { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
+        else if (!(await this.evidence(row.submission_id, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+      }
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof PlanError) reason = { code: "SUBMISSION_CHANGED", message: "The approved submission is no longer available or valid." };
       else throw error;
@@ -347,6 +357,18 @@ export class RobotExecutionService {
     await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code=${reason.code}, finished_at=now(), updated_at=now() WHERE id=${row.id}::uuid AND state='APPROVED'`;
     this.events?.executionFinished(row.id);
     throw new ConflictException({ code: reason.code, message: reason.message });
+  }
+
+  /** A newer submitted version (a later attempt of the same assignment delivery by the same student) replaces this one: the older approval must never run. */
+  private async superseded(submissionId: string) {
+    const [row] = await this.prisma.$queryRaw<Array<{ newer: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM public.learning_submissions s0
+        JOIN public.learning_assignment_attempts a0 ON a0.id=s0.attempt_id
+        JOIN public.learning_submissions s1 ON s1.learner_user_id=s0.learner_user_id AND s1.assignment_id=s0.assignment_id AND s1.status<>'draft' AND s1.submitted_at > s0.submitted_at
+        JOIN public.learning_assignment_attempts a1 ON a1.id=s1.attempt_id AND a1.classroom_assignment_id=a0.classroom_assignment_id
+        WHERE s0.id=${submissionId}::uuid) AS newer`;
+    return row?.newer === true;
   }
 
   /** The Edge asks while running; `stop` is true as soon as the Instructor asked or the reservation is gone. */

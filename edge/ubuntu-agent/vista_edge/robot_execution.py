@@ -109,7 +109,7 @@ def settle_result(call, outbox, execution_id, report, retry_sleep, say):
 
 def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None, on_sample=None):
     """`call(method, path, body=None)` is the authenticated device client. Returns the reported result, or None when nothing was run."""
-    waiting = call('GET', '/devices/me/robot-executions')['executions']
+    waiting = _queue(call)
     if execution_id is not None:
         waiting = [e for e in waiting if e['id'] == execution_id]
     if not waiting:
@@ -184,15 +184,35 @@ def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_fa
     return report
 
 
+QUEUE_PAGE = 50
+QUEUE_MAX_PAGES = 40
+
+
+def _queue(call):
+    """EVERY approved execution of this station's robot: the server pages the queue (keyset cursor), so follow nextCursor until it ends. Nothing is skipped or listed twice;
+    an error on any page fails the whole listing (a partial queue is never shown as the complete one)."""
+    seen, items, cursor = set(), [], None
+    for _ in range(QUEUE_MAX_PAGES):
+        path = f'/devices/me/robot-executions?limit={QUEUE_PAGE}' + (f'&cursor={cursor}' if cursor else '')
+        page = call('GET', path)
+        for item in page['executions']:
+            if item['id'] not in seen:
+                seen.add(item['id']); items.append(item)
+        cursor = page.get('nextCursor')
+        if not cursor:
+            return items
+    raise RuntimeError('the approved queue has more pages than this station reads')
+
+
 def pending(call):
     """For the Desktop: what is waiting, each with the plan it would run. A plan that does not match its fingerprint or is invalid is marked refused."""
     out = []
-    for item in call('GET', '/devices/me/robot-executions')['executions']:
+    for item in _queue(call):
         try:
             ok = wire_sha256(item['plan']) == item['planSha256'] and bool(P.validate_plan(item['plan']))
         except Exception:
             ok = False
-        out.append({'id': item['id'], 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
+        out.append({'id': item['id'], 'submissionId': item.get('submissionId'), 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
                     'physical': item.get('physical') is True, 'context': item.get('context'), 'steps': item['plan'].get('steps', []), 'valid': ok})
     return out
 

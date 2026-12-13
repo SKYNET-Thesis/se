@@ -89,5 +89,28 @@ Physical TC-PHY-01/02/03 · physical telemetry-driven Twin · Production API ver
 | Old API image on new schema / new API on old schema | NOT VERIFIED against deployed images | code reading only; runbook says deploy API first, then AC |
 | vista_lab#22 CI | native builds (Linux AppImage+deb, Windows nsis, macOS dmg) PASS on the previous head | re-check after any new push |
 | Desktop wording for the new claim errors (`SUBMISSION_CHANGED`, `STUDENT_NOT_ACTIVE`, `ROBOT_BUSY`) | NOT VERIFIED | the claim path runs in the Edge agent; the codes come back as API errors, no dedicated Operator message was added |
-| Desktop installer rebuild | NOT NEEDED | no Desktop source changed after 0.3.10 was built |
-| Playwright 10-student chain, physical TC-PHY, VLA end-to-end | NOT VERIFIED / BLOCKED | unchanged; no SO-101, no unit mapping or camera source |
+| Desktop installer rebuild | REQUIRED, done with the Desktop PR | Desktop source changed (approved-program cards show class, submission, version, grade) |
+| Playwright 10-student chain | PASS 10/10 (local, disposable stack) | section 8 |
+| Physical TC-PHY, VLA end-to-end | BLOCKED | no SO-101, no unit mapping or camera source |
+
+## 8. Ten-student chain, local E2E (2026-12-13)
+`web/robot-edu/tests/e2e/ten-student-chain.spec.ts`, real PostgreSQL 17 (disposable), real API, real Web LMS, real Desktop (Electron) window, my own Edge agent on the Fake Follower / MuJoCo. **No physical robot, no Production system, no migration applied to Production.**
+
+| Step | Result |
+|---|---|
+| 0 Setup: 10 Students, robot allocated, Lab Session open | PASS |
+| 1 Students: Python assignment, Run & Evaluate in Simulation (MuJoCo, verdict PASS), Submit. Student 1 through the real browser UI, 2 to 10 through the same API calls the UI makes | PASS |
+| 2 Instructor: reviews 10, grades with rubric, releases; grading alone creates no approval and no queue entry | PASS |
+| 3 Instructor: 6 approved (first through the real dialog), 2 rejected, 2 left pending; duplicate approval refused (`ALREADY_APPROVED`); `physical:true` refused (`PHYSICAL_EXECUTION_BLOCKED`) | PASS |
+| 4 Operator queue (Edge CLI the Desktop uses): exactly the 6, student name/code, class, assignment, grade, attempt, version, source hash, approver; repeated fetch adds nothing; device API pages of 4 give 4+2 without loss or duplicate | PASS |
+| 5 Desktop window: 6 cards with the same facts; rejected and pending absent | PASS |
+| 6 Approval safety: revoked, student removed (`STUDENT_NOT_ACTIVE`), plan hash changed (`SUBMISSION_CHANGED`), newer attempt (`SUBMISSION_SUPERSEDED`): each becomes CANCELLED and never runs | PASS |
+| 7 Execution: duplicate claim idempotent, second claim `ROBOT_BUSY`, late FAILED refused after COMPLETED; one more program run through the real `edge --run`: COMPLETED, Student sees COMPLETED | PASS |
+| 8 Stop: Operator presses STOP in the Desktop window, execution becomes STOPPED | PASS |
+| 9 After Stop: late COMPLETED refused, Web LMS and Student show STOPPED, ending the Lab Session gives `LAB_SESSION_REQUIRED` | PASS |
+
+Evidence: `evidence-ten-student/ten-student-evidence.json` (execution IDs and states) and screenshots `evidence-ten-student/ten-01 ... ten-12` (Student, Instructor, Desktop Operator, Stop).
+
+Defect found and fixed by this run: the Edge CLI, and therefore the Desktop, listed only the first 50 approved programs; it now follows every page (a failing page fails the whole listing, never a partial one). Test: `test_listing_follows_every_page_of_the_queue_and_never_shows_a_partial_one`.
+
+Not covered here (stated, not hidden): a second device identity claiming in the browser chain (covered at DB-spec level), device disconnect (`DEVICE_LOST`, DB-spec level), Students 2 to 10 through the browser (API), physical SO-101.
