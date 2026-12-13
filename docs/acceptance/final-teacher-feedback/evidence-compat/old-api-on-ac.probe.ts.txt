@@ -1,0 +1,87 @@
+import { randomUUID } from 'node:crypto';
+import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
+import { LearningScopeService } from '../learning/learning-scope.service';
+import { planSha256, RobotExecutionService } from './robot-execution.service';
+import { createSubmissionWithSimulation } from './robot-execution-seed';
+
+/** Real PostgreSQL: needs migration AA (python_robot_executions) on the disposable database; skipped without it. */
+describeDb('PROBE: Production API c0c820b on the AC schema', () => {
+  jest.setTimeout(60_000);
+  const db = (describeDb === describe ? createDb() : undefined) as unknown as Db;
+  let service: RobotExecutionService;
+  let present = false;
+
+  beforeAll(async () => {
+    await db.$connect();
+    present = (await db.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.python_robot_executions') IS NOT NULL AS ok`)[0]!.ok;
+    if (process.env.CI && !present) throw new Error('CI must bootstrap migration AA (python_robot_executions): these tests may not pass by doing nothing');
+    service = new RobotExecutionService(db as never, new LearningScopeService(db as never));
+    process.env.ROBOT_EXECUTION_ENABLED = 'true';
+  });
+  afterAll(async () => { delete process.env.ROBOT_EXECUTION_ENABLED; await db.$disconnect(); });
+
+  const user = (id: string) => ({ authUserId: 'a', vistaUserId: id, email: 'x@test', status: 'active', systemRoleCodes: [], systemPermissions: [], memberships: [] }) as never;
+  const STEPS = [{ op: 'home' }, { op: 'move_joint', joint: 'shoulder_pan', degrees: 30, duration_s: 2 }];
+
+  async function world() {
+    const x = await createWorld(db);
+    const student = await createStudent(db, x);
+    await joinClassroom(db, student, x.room.id);
+    const permission = await db.permissions.upsert({ where: { code: 'education.lab_session.manage' }, create: { code: 'education.lab_session.manage' }, update: {} });
+    const role = await db.roles.create({ data: { code: `lab-i-${randomUUID().slice(0, 8)}`, name: 'Lab instructor', scope: 'organization' } });
+    await db.role_permissions.create({ data: { role_id: role.id, permission_id: permission.id } });
+    const teacher = await db.users.create({ data: { full_name: 'T', signup_method: 'admin_created', status: 'active' } });
+    const membership = await db.memberships.create({ data: { user_id: teacher.id, organization_id: x.org.id, role_id: role.id, status: 'active' } });
+    await db.learning_classroom_members.create({ data: { classroom_id: x.room.id, user_id: teacher.id, membership_id: membership.id, classroom_role: 'teacher', status: 'active' } });
+    const robot = await db.robots.create({ data: { name: 'R', serial_no: `EX-${randomUUID().slice(0, 8)}`, model_name: 'SO-101' } });
+    await db.org_entitlements.create({ data: { organization_id: x.org.id, resource_type: 'robot', robot_id: robot.id } });
+    await db.learning_classroom_robot_allocations.create({ data: { classroom_id: x.room.id, robot_id: robot.id, created_by_user_id: teacher.id } });
+    const assignment = await db.learning_assignments.create({ data: { lesson_id: x.lesson.id, title: 'Py', constraints: { language: 'python' } } });
+    const delivery = await db.learning_classroom_assignments.create({ data: { classroom_id: x.room.id, assignment_id: assignment.id, status: 'published' } });
+    const attempt = await db.learning_assignment_attempts.create({ data: { classroom_assignment_id: delivery.id, learner_user_id: student.user.id, attempt_number: 1, status: 'submitted' } });
+    const { submission } = await createSubmissionWithSimulation(db, { organizationId: x.org.id, learnerUserId: student.user.id, classroomId: x.room.id, assignmentId: assignment.id, attemptId: attempt.id, submittedProgram: { schemaVersion: 1, kind: 'so101_plan', planVersion: '1.0', steps: STEPS } });
+    // SEC-1: a device claims only the robot it is bound to (robot_devices.robot_id). By default the test device is bound to this world's robot; pass null for an unbound one.
+    const device = async (organizationId: string, robotId: string | null = robot.id) => {
+      const [d] = await db.$queryRaw<Array<{ id: string }>>`INSERT INTO public.robot_devices(organization_id,name,device_kind,status,robot_id,created_by_user_id) VALUES(${organizationId}::uuid,${`edge-${randomUUID().slice(0, 6)}`},'edge_runtime','pending',${robotId}::uuid,${teacher.id}::uuid) RETURNING id`;
+      return { id: d!.id, organizationId, name: 'edge', deviceKind: 'edge_runtime', robotId };
+    };
+    const session = async () => db.$executeRaw`INSERT INTO public.classroom_lab_sessions(organization_id,classroom_id,robot_id,instructor_user_id,state,expires_at) VALUES(${x.org.id}::uuid,${x.room.id}::uuid,${robot.id}::uuid,${teacher.id}::uuid,'active',now()+interval '1 hour')`;
+    return { x, robot, submission, teacher: user(teacher.id), student: user(student.user.id), stranger: user(randomUUID()), device, session };
+  }
+
+  const done = { state: 'COMPLETED', stepsDone: 2, engine: 'fake-follower', physical: false };
+  const rowOf = async (id: string) => (await db.$queryRaw<Array<{ state: string; device_id: string | null; result_code: string | null }>>`SELECT state, device_id::text, result_code FROM public.python_robot_executions WHERE id=${id}::uuid`)[0]!;
+  const active = async (robotId: string) => Number((await db.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM public.python_robot_executions WHERE robot_id=${robotId}::uuid AND state IN ('CLAIMED','RUNNING')`)[0]!.n);
+
+  it('second claim on a busy robot: refused with a database error, nothing changes, and it is claimable after the first ends', async () => {
+    const w = await world(); await w.session();
+    const mine = await w.device(w.x.org.id); const other = await w.device(w.x.org.id);
+    const a = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    const b = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+    await service.claim(mine, a.id);
+    const error: any = await service.claim(other, b.id).then(() => null, (e) => e);
+    expect(error).not.toBeNull();
+    expect(error.status ?? error.getStatus?.() ?? 500).toBe(500);
+    expect(String(error.message)).toMatch(/23505|one_active_per_robot|[Uu]nique/);
+    expect(await rowOf(b.id)).toEqual({ state: 'APPROVED', device_id: null, result_code: null });
+    expect(await active(w.robot.id)).toBe(1);
+    await service.heartbeat(mine, a.id);
+    await service.result(mine, a.id, done);
+    expect((await rowOf(a.id)).state).toBe('COMPLETED');
+    await expect(service.claim(other, b.id)).resolves.toMatchObject({ state: 'CLAIMED' });
+    expect(await active(w.robot.id)).toBe(1);
+  });
+
+  it('two devices claiming two approvals of one robot at once: exactly one wins', async () => {
+    const w = await world(); await w.session();
+    const one = await w.device(w.x.org.id); const two = await w.device(w.x.org.id);
+    for (let i = 0; i < 10; i += 1) {
+      const a = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+      const b = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
+      const outcomes = await Promise.allSettled([service.claim(one, a.id), service.claim(two, b.id)]);
+      expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+      expect(await active(w.robot.id)).toBe(1);
+      await db.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', finished_at=now() WHERE robot_id=${w.robot.id}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING')`;
+    }
+  });
+});
