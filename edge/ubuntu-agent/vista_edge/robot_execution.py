@@ -217,6 +217,16 @@ def pending(call):
     return out
 
 
+def refused(run, api_error):
+    """A 409 means the server would not hand the program over (changed, superseded, student inactive, robot busy, session ended): nothing moved. Report which, not a traceback."""
+    try:
+        return run()
+    except api_error as error:
+        if error.status != 409: raise
+        code = error.body.get('code') if isinstance(error.body, dict) else None
+        return {'state': 'NOT_STARTED', 'code': code or 'CLAIM_REFUSED'}
+
+
 def stop_on_input(stream, stop):
     """Desktop STOP: a line "STOP", or the pipe closing (the Desktop is gone), stops the run."""
     def read():
@@ -282,8 +292,8 @@ def main(argv=None):
     # opt-in by environment (not a flag) so a newer Desktop keeps working with an older installed agent
     telemetry = TelemetryEmitter(lambda message: emit(**message)) if os.environ.get('VISTA_EXECUTION_TELEMETRY') == '1' else None
     try:
-        report = run_one(session.call, outbox=outbox, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile,
-                         path_check=path_check, on_sample=telemetry.offer if telemetry else None)
+        report = refused(lambda: run_one(session.call, outbox=outbox, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile,
+                                         path_check=path_check, on_sample=telemetry.offer if telemetry else None), ApiError)
     finally:
         if telemetry: telemetry.close()
     emit(type='result', **(report or {'state': 'NOT_STARTED'}))

@@ -82,6 +82,16 @@ class RobotExecutionTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         with self.assertRaises(OSError): R.pending(server(fail_on='3'))
 
+    def test_a_refused_claim_is_reported_by_code_not_as_a_crash(self):
+        from vista_edge.agent import ApiError
+        def raises(status, body):
+            def run(): raise ApiError(status, body)
+            return run
+        for code in ('SUBMISSION_CHANGED', 'STUDENT_NOT_ACTIVE', 'SUBMISSION_SUPERSEDED', 'ROBOT_BUSY'):
+            self.assertEqual(R.refused(raises(409, {'code': code, 'message': 'x'}), ApiError), {'state': 'NOT_STARTED', 'code': code})
+        self.assertEqual(R.refused(raises(409, {}), ApiError)['code'], 'CLAIM_REFUSED')
+        with self.assertRaises(ApiError): R.refused(raises(500, {}), ApiError)
+
     def test_desktop_listing_selection_and_stop_input(self):
         import io, threading
         self.assertEqual([(e['id'], e['valid'], len(e['steps'])) for e in R.pending(Server())], [(EID, True, 2)])
