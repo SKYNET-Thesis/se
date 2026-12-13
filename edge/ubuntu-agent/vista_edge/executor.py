@@ -83,8 +83,9 @@ def transit(start, goal, speed=APPROACH_SPEED_DEG_S):
 
 
 def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monotonic, sleep=time.sleep, timeout_s=P.MAX_TOTAL_S + 10, on_status=lambda s: None, commissioning=None,
-                 path_check=None):
-    """Returns a result dict; never raises for a refused or interrupted run. `stop` is anything with is_set() (threading.Event)."""
+                 path_check=None, on_sample=None):
+    """Returns a result dict; never raises for a refused or interrupted run. `stop` is anything with is_set() (threading.Event).
+    `on_sample` (display only) receives, per command sent, the pose measured just before it and the target that pose was following."""
     fake = getattr(driver, 'is_fake', False) is True
     result = {'requestId': request_id, 'state': 'FAILED', 'code': None, 'stepsDone': 0, 'commands': 0, 'engine': 'fake-follower' if fake else 'so101-follower', 'physical': not fake}
 
@@ -140,18 +141,34 @@ def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monoton
                 return finish('TIMED_OUT', 'RUN_TIMEOUT')
             return None
 
-        def move(actions, **kw):
+        previous = [None]
+
+        def observed(action, phase, step):
+            if on_sample is None:
+                return
+            try:
+                if fake:
+                    measured, expected = driver.get_observation(), action
+                else:
+                    measured, expected = follower.measured, follower.expected
+                on_sample({'t': clock() - started, 'source': result['engine'], 'phase': phase, 'step': step, 'measured': measured, 'commanded': expected or previous[0]})
+                previous[0] = action
+            except Exception:
+                pass   # a display problem never changes how the run goes
+
+        def move(actions, phase, **kw):
             for action in actions:
                 ended = halted()
                 if ended:
                     return ended
                 follower.send_action(action, dt=DT, **kw)
                 result['commands'] += 1
+                observed(action, phase, None)
                 sleep(DT)
             return None
 
         if not fake:
-            ended = move(transit(start, HOME_POSE, speed), transit=True)
+            ended = move(transit(start, HOME_POSE, speed), 'approach', transit=True)
             if ended:
                 return ended
         for index, action in _targets(valid):
@@ -161,13 +178,14 @@ def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monoton
             follower.send_action(action, dt=DT)
             result['commands'] += 1
             result['stepsDone'] = index
+            observed(action, 'program', index)
             sleep(DT)
         result['stepsDone'] = len(valid['steps'])
         if not fake:
             last = end_pose(valid)
             for leg in ((last, HOME_POSE), (HOME_POSE, {key: start[key] for key in HOME_POSE})):
                 if leg[0] != leg[1]:
-                    ended = move(transit(leg[0], leg[1], speed), transit=True)
+                    ended = move(transit(leg[0], leg[1], speed), 'return', transit=True)
                     if ended:
                         return ended
         return finish('COMPLETED')
