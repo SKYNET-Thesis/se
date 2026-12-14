@@ -1,9 +1,9 @@
-# VISTA Web/API + Desktop 0.3.11 — final release gate and Owner guide (2026-12-13)
+# VISTA Web/API + Desktop 0.3.11 — final release gate and Owner guide (updated 2026-12-14)
 
 **Verdict: READY FOR PRODUCTION RELEASE** (software), provided both PRs show green CI on the HEADs named in their descriptions.
 Not "release verified": nothing was merged, deployed or migrated by Claude. Not FULL SYSTEM ACCEPTED: no real SO-101 was used.
 
-Production today (checked 2026-12-13, read-only): `https://api.skynex.best` health `ok`, ready `ready`, version `c0c820b`.
+Acceptance matrix: `VISTA_FINAL_ACCEPTANCE_2026-12-15.md`. Production today (checked 2026-12-14, read-only): `https://api.skynex.best` health `ok`, ready `ready`, version `c0c820b`.
 
 ## 1. Gate results
 | Gate | Result |
@@ -23,14 +23,14 @@ Related, outside this release: the web Homepage and Download page still offer th
 | | Web/API | Desktop |
 |---|---|---|
 | PR (base `main`, ready for review) | SKYNET-Thesis/se#362 | leduc121/vista_lab#22 |
-| Version | — | 0.3.11, built from `a1eb622` (`dirty: false`) |
+| Version | — | 0.3.11, built from `19c0675` (`dirty: false`) |
 
 Installers (built locally, not published), in `vista-lab-station-queue/dist/phase6-candidate/`:
 
 | File | SHA-256 |
 |---|---|
-| `VISTA Lab Station-0.3.11-amd64.deb` | `71973a75be08644e49a159ab80bb759ffb529b2b2ed3a155132966774f2d11f8` |
-| `VISTA Lab Station-0.3.11-x86_64.AppImage` | `a0bff78ed848628003b6c0cb86d47af85f4583877ed4d07e647b6baf163bb68b` |
+| `VISTA Lab Station-0.3.11-amd64.deb` | `09966f0e19de79cf126f64115f6be3d51a8fb44554028bd0244ae90f6e4c3692` |
+| `VISTA Lab Station-0.3.11-x86_64.AppImage` | `6e363a8a23718336a5339d5adbc1c0a48e3593805dd58ef1656820aad547c90b` |
 
 Dependency: se#362 must be merged, migrated and deployed **before** vista_lab#22 is used in Production. Each PR can be merged on its own; the Desktop relies on the new API only after the deploy.
 
@@ -48,6 +48,8 @@ Dependency: se#362 must be merged, migrated and deployed **before** vista_lab#22
 | 9 | Operator sign-in (`robot.control`) | |
 | 10 | Approved Programs shows the Production approvals, the bound robot, Production API. Do not press Start on a real robot | |
 | 11 | Simulation Edge still online; one Run & Evaluate completes | |
+| 12 | VLA demo (optional, per computer): `bash "/opt/VISTA Lab Station/resources/app.asar.unpacked/vla/setup-vla.sh" --from <lerobot python>`, then AI Models / VLA → Import model → Run Inference | runtime not ready |
+| 13 | Notification Center (separate decision, **not part of AC**): `docs/operations/notification-center-release.md`. Until then the API answers 503 and the Web hides the bell | |
 
 Recovery: runbook §5. The workflow rollback action is refused in Production; a code revert alone is refused by the schema gate.
 
@@ -60,7 +62,7 @@ Three separate code folders; upgrading one does not change the others.
 | **Physical Edge** (run by the Desktop for the real SO-101) | `~/.local/share/vista-edge/release-5415cb2` (`execution.json`) | **upgrade required** (below) |
 | Local simulation profile | `~/.local/share/vista-edge/release-4fa1fb5` | none |
 
-With the present robot runtime (`5415cb2`) and Desktop 0.3.11: approved programs are listed (6 of 6), but "Mã bài nộp" shows "—", only the first 50 are read and a refused claim gives no reason. Start and STOP with that old runtime were not tested. In one of eight openings during the check the list stayed empty for 60 s; it did not recur and the cause is unknown ("Tải lại danh sách" reloads it).
+With the present robot runtime (`5415cb2`) and Desktop 0.3.11: approved programs are listed (6 of 6), but "Mã bài nộp" shows "—", only the first 50 are read and a refused claim gives no reason. Start and STOP with that old runtime were not tested. In one of eight openings during the check the list stayed empty for 60 s; it did not recur and the cause is not proven. Desktop `19c0675` now names a failed listing and logs every listing.
 
 **Upgrade (after step 3, the Desktop closed; `<sha>` = merge commit; does not touch the service or its identity):**
 ```bash
@@ -81,10 +83,9 @@ Checked: the new runtime with the station's `venv-physical` passes the ten-stude
 | F4 documentation | written; Owner review pending | — | — |
 | F5 editor, IDE, Preview, course import/export | PASS | mostly live | — |
 | F6 test cases and matrix | PASS | — | — |
-| F7 model registry and action adapter | PASS | already live | — |
-| **F7 external VLA inference end to end** | **NOT PASSED (blocked)**: needs unit/zero mapping, camera source, provider access | — | — |
+| F7 (approved scope): import from Hugging Face, prompt, real inference, show actions | PASS locally on GPU (packaged Desktop); not covered by CI | after release | not in scope |
 
 **Physical robot acceptance: NOT PASSED (not run).** Motor movement, physical STOP, Twin from telemetry, pose/calibration, one-click setup on the real Follower, TC-PHY-01…03. Approvals for the real robot additionally need physical execution enabled on the API and the station's commissioning file; neither was changed or tested.
 
 ## 6. Untouched
-No motor command, no serial device, no change to calibration, binding, joint limits, REST pose, servo IDs or IoT configuration. The Simulation Edge service (pid 2729, no restarts) and its identity were not stopped, restarted or modified. No file in the installed Edge folders or `~/.config` was changed.
+No motor command, no serial device, no change to calibration, binding, joint limits, REST pose, servo IDs or IoT configuration. The Simulation Edge service (`vista-edge-agent.service`; the computer was rebooted on 2026-12-14, it started at boot, 0 restarts) and its identity were not stopped, restarted or modified. No file in the installed Edge folders was changed. Two early VLA test runs on 2026-12-14 opened the real Desktop profile `~/.config/vista-lab-station` through `XDG_CONFIG_HOME`: they appended log lines and browser cache, the station check refused to list anything, no motor command; the test scripts now use a temporary profile.

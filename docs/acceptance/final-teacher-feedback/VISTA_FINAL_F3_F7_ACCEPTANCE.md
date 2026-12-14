@@ -1,5 +1,7 @@
 # VISTA — final acceptance F3–F7 (software completion and release readiness)
 
+> **Superseded on 2026-12-14** by `VISTA_FINAL_ACCEPTANCE_2026-12-15.md` (F7 scope changed by the Owner; new test runs and installers). Kept as history.
+
 Date 2026-12-13 · Author: Claude 02 · Branch `feat/final-teacher-completion` (PR SKYNET-Thesis/se#362, **draft**, base `main`) · Desktop PR leduc121/vista_lab#22 (**draft**).
 Physical SO-101 acceptance: **NOT DONE — no robot was attached; nothing in this report claims it.** Fake Follower ≠ Physical Robot · MuJoCo ≠ Physical Execution · CI green ≠ Production deployed · Build success ≠ accepted.
 
