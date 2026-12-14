@@ -38,7 +38,7 @@ sequenceDiagram
   T->>API: GET eligibility (reasons if not eligible)
   alt approve
     T->>API: POST robot-executions {robotId}
-    API->>API: snapshot plan + SHA-256; state APPROVED; valid until the session ends
+    API->>API: snapshot plan + SHA-256, state APPROVED, valid until the session ends
   else reject
     T->>API: POST robot-executions/reject
     API->>API: CANCELLED / REJECTED_BY_INSTRUCTOR (not queued)
@@ -59,14 +59,14 @@ sequenceDiagram
   D->>API: GET /devices/me/robot-executions (all pages)
   API-->>D: every APPROVED of this robot, active Lab Session
   O->>D: search/filter, select ONE program
-  D->>D: show student, assignment, submission, source, hash; verify hash; preflight
+  D->>D: show student, assignment, submission, source, hash, verify hash, preflight
   O->>D: Confirm (physical: at the robot, hand on the power switch)
   D->>API: claim (ROBOT_BUSY if another is claimed/running)
   D->>P: spawn --run (VISTA_EXECUTION_TELEMETRY=1)
   P->>R: execute plan (single serial owner), measured telemetry
   P-->>D: telemetry frames (measured vs commanded)
   D->>API: heartbeat (stop flag), result COMPLETED/FAILED/STOPPED
-  API-->>API: student + instructor see the result; grade untouched
+  API-->>API: student + instructor see the result, grade untouched
 ```
 Nothing starts the next program: the Operator picks each one.
 
