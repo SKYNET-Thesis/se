@@ -1,0 +1,288 @@
+{
+  "students": [
+    {
+      "n": 1,
+      "name": "E2E Student 01",
+      "userId": "8ad323e0-c72e-407c-81e4-8aada49124de"
+    },
+    {
+      "n": 2,
+      "name": "E2E Student 02",
+      "userId": "b20a8a53-7794-4048-8ddb-7897b7dc80da"
+    },
+    {
+      "n": 3,
+      "name": "E2E Student 03",
+      "userId": "036176a9-aa6a-4fb7-8ccd-aca2a86bb569"
+    },
+    {
+      "n": 4,
+      "name": "E2E Student 04",
+      "userId": "148500be-0ece-4bbb-9ac3-e2a3e1a6fb81"
+    },
+    {
+      "n": 5,
+      "name": "E2E Student 05",
+      "userId": "00594df6-2136-4cf6-b091-b5e58fb1d965"
+    },
+    {
+      "n": 6,
+      "name": "E2E Student 06",
+      "userId": "0025866d-60ed-479d-bf90-5ef01175aa07"
+    },
+    {
+      "n": 7,
+      "name": "E2E Student 07",
+      "userId": "5bb41af4-a03e-4d44-b03f-468f683e9537"
+    },
+    {
+      "n": 8,
+      "name": "E2E Student 08",
+      "userId": "6e53fe39-1e10-4d5d-9dbf-a2ed70b00506"
+    },
+    {
+      "n": 9,
+      "name": "E2E Student 09",
+      "userId": "341d7d2b-849c-4b6b-9ed1-67e8e02e2f5a"
+    },
+    {
+      "n": 10,
+      "name": "E2E Student 10",
+      "userId": "92cc0683-2aed-4765-a5df-9b4bfaa384ae"
+    }
+  ],
+  "submissions": [
+    {
+      "n": 1,
+      "name": "E2E Student 01",
+      "submissionId": "bd019599-d135-47b1-a36a-e9987fdfbc68",
+      "attemptId": "b6ae7863-524a-4636-8e96-192398a9b223"
+    },
+    {
+      "n": 2,
+      "name": "E2E Student 02",
+      "submissionId": "3b1efb33-e9be-4e10-83d7-387ba08b7602",
+      "attemptId": "f28f0823-9fdd-4d16-92e5-ecd3bcf06750"
+    },
+    {
+      "n": 3,
+      "name": "E2E Student 03",
+      "submissionId": "5ef09d9b-2731-4177-a485-e2fce620c0b3",
+      "attemptId": "3b130589-5a73-4709-a0b8-d695e02464cc"
+    },
+    {
+      "n": 4,
+      "name": "E2E Student 04",
+      "submissionId": "ee429f39-81fb-4d50-8bf5-ba6cbf0eb54d",
+      "attemptId": "60fb3ac2-6dec-4791-9df5-656aa9557570"
+    },
+    {
+      "n": 5,
+      "name": "E2E Student 05",
+      "submissionId": "52095577-2245-4403-97ce-99e04d62f668",
+      "attemptId": "7b922bb2-6160-4430-a8ec-191af07efd57"
+    },
+    {
+      "n": 6,
+      "name": "E2E Student 06",
+      "submissionId": "f38770af-1c11-4f86-b00f-5ba1ebcab54a",
+      "attemptId": "3277c93c-cc14-46ba-bafb-da4f4065039e"
+    },
+    {
+      "n": 7,
+      "name": "E2E Student 07",
+      "submissionId": "2d2ed38c-4def-4054-9ebc-caff420d0c2d",
+      "attemptId": "4357881a-5dfe-45ee-9ece-e522d4a54617"
+    },
+    {
+      "n": 8,
+      "name": "E2E Student 08",
+      "submissionId": "955976e2-ccd2-463e-ac37-2a1378b06a89",
+      "attemptId": "385661f5-976e-424a-b2f6-55c8ee127f21"
+    },
+    {
+      "n": 9,
+      "name": "E2E Student 09",
+      "submissionId": "3445e4eb-f25f-40ea-a5fc-59ee6f8692d6",
+      "attemptId": "f79d2330-1d31-483d-ab8e-86526225d275"
+    },
+    {
+      "n": 10,
+      "name": "E2E Student 10",
+      "submissionId": "5657ce65-aabf-4bd4-96b7-cd1be93debfc",
+      "attemptId": "4999678d-29e0-4da3-b5ef-fe49bdb810c7"
+    }
+  ],
+  "grades": {
+    "1": 10,
+    "2": 10,
+    "3": 4,
+    "4": 10,
+    "5": 4,
+    "6": 10,
+    "7": 10,
+    "8": 4,
+    "9": 4,
+    "10": 10
+  },
+  "approvals": [
+    {
+      "student": "E2E Student 01",
+      "submissionId": "bd019599-d135-47b1-a36a-e9987fdfbc68",
+      "executionId": "67219e47-396f-431f-b7d2-247ca608425f"
+    },
+    {
+      "student": "E2E Student 02",
+      "submissionId": "3b1efb33-e9be-4e10-83d7-387ba08b7602",
+      "executionId": "f7a72149-b09b-4f57-a00e-5ac15295d250"
+    },
+    {
+      "student": "E2E Student 04",
+      "submissionId": "ee429f39-81fb-4d50-8bf5-ba6cbf0eb54d",
+      "executionId": "2f8140e4-c262-459b-aa2c-30d4a62c2fcd"
+    },
+    {
+      "student": "E2E Student 06",
+      "submissionId": "f38770af-1c11-4f86-b00f-5ba1ebcab54a",
+      "executionId": "765b7b20-8e73-4549-835f-9e20fbccfb2c"
+    },
+    {
+      "student": "E2E Student 07",
+      "submissionId": "2d2ed38c-4def-4054-9ebc-caff420d0c2d",
+      "executionId": "749b5add-2304-44a4-aede-77efd7598c78"
+    },
+    {
+      "student": "E2E Student 10",
+      "submissionId": "5657ce65-aabf-4bd4-96b7-cd1be93debfc",
+      "executionId": "42db14c9-0d4d-44df-ab82-a75c6a30f7c5"
+    }
+  ],
+  "rejected": [
+    {
+      "student": "E2E Student 03",
+      "submissionId": "5ef09d9b-2731-4177-a485-e2fce620c0b3",
+      "executionId": "b2e14c92-ba2a-4651-888a-0de48e6e10ab"
+    },
+    {
+      "student": "E2E Student 08",
+      "submissionId": "955976e2-ccd2-463e-ac37-2a1378b06a89",
+      "executionId": "6f31c2b8-9d81-40a7-95d0-12cf3a81d872"
+    }
+  ],
+  "pending": [
+    {
+      "student": "E2E Student 05",
+      "submissionId": "52095577-2245-4403-97ce-99e04d62f668"
+    },
+    {
+      "student": "E2E Student 09",
+      "submissionId": "3445e4eb-f25f-40ea-a5fc-59ee6f8692d6"
+    }
+  ],
+  "queue": [
+    {
+      "executionId": "67219e47-396f-431f-b7d2-247ca608425f",
+      "submissionId": "bd019599-d135-47b1-a36a-e9987fdfbc68",
+      "student": "E2E Student 01",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    },
+    {
+      "executionId": "f7a72149-b09b-4f57-a00e-5ac15295d250",
+      "submissionId": "3b1efb33-e9be-4e10-83d7-387ba08b7602",
+      "student": "E2E Student 02",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    },
+    {
+      "executionId": "2f8140e4-c262-459b-aa2c-30d4a62c2fcd",
+      "submissionId": "ee429f39-81fb-4d50-8bf5-ba6cbf0eb54d",
+      "student": "E2E Student 04",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    },
+    {
+      "executionId": "765b7b20-8e73-4549-835f-9e20fbccfb2c",
+      "submissionId": "f38770af-1c11-4f86-b00f-5ba1ebcab54a",
+      "student": "E2E Student 06",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    },
+    {
+      "executionId": "749b5add-2304-44a4-aede-77efd7598c78",
+      "submissionId": "2d2ed38c-4def-4054-9ebc-caff420d0c2d",
+      "student": "E2E Student 07",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    },
+    {
+      "executionId": "42db14c9-0d4d-44df-ab82-a75c6a30f7c5",
+      "submissionId": "5657ce65-aabf-4bd4-96b7-cd1be93debfc",
+      "student": "E2E Student 10",
+      "grade": {
+        "score": 10,
+        "maxScore": 10,
+        "released": true
+      },
+      "version": 1,
+      "state": "APPROVED"
+    }
+  ],
+  "invariants": {
+    "revoked": "CANCELLED|",
+    "studentRemoved": "CANCELLED|STUDENT_NOT_ACTIVE",
+    "planHashChanged": "CANCELLED|SUBMISSION_CHANGED",
+    "newerVersion": "CANCELLED|SUBMISSION_SUPERSEDED"
+  },
+  "edgeRun": {
+    "executionId": "d0f9773f-d8fd-479e-ba75-457fef54beeb",
+    "student": "E2E Student 09",
+    "state": "COMPLETED"
+  },
+  "completed": {
+    "executionId": "749b5add-2304-44a4-aede-77efd7598c78",
+    "student": "E2E Student 07",
+    "state": "COMPLETED"
+  },
+  "desktopStop": {
+    "executionId": "42db14c9-0d4d-44df-ab82-a75c6a30f7c5",
+    "finalState": "STOPPED|STOP_REQUESTED"
+  },
+  "stopSync": {
+    "executionId": "42db14c9-0d4d-44df-ab82-a75c6a30f7c5",
+    "edge": "STOPPED",
+    "desktop": "STOPPED",
+    "webLms": "STOPPED",
+    "student": "STOPPED",
+    "lateCompletionRefused": true
+  },
+  "sessionEnded": {
+    "executionId": "96de5c2b-ca63-41f1-b1ea-50f3bd36e4d8",
+    "claim": "LAB_SESSION_REQUIRED"
+  }
+}

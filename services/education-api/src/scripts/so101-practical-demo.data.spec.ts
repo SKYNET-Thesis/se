@@ -64,7 +64,7 @@ describe('SO-101 demo course: structure', () => {
 
   it('follows the four-module path, basic to advanced, with a distinct title for every lesson', () => {
     expect(DEMO_MODULES.map((m) => m.title)).toEqual(['Robot Fundamentals', 'Blockly Programming — Level 1', 'Python Programming — Level 2', 'Practical Robotics']);
-    expect(DEMO_MODULES.map((m) => m.lessons.length)).toEqual([4, 5, 6, 4]);
+    expect(DEMO_MODULES.map((m) => m.lessons.length)).toEqual([4, 5, 6, 5]);
     expect(new Set(lessons.map((l) => l.title)).size).toBe(lessons.length);
     expect(DEMO_COURSE.title).not.toBe('Robotics Fundamentals — SO-101 Programming'); // never collides with the existing course
     expect(DEMO_COURSE.title).toContain('SO-101');
@@ -82,6 +82,17 @@ describe('SO-101 demo course: structure', () => {
     expect(quiz.questions.length).toBeGreaterThanOrEqual(5);
     expect(new Set(quiz.questions.map((q) => q.code)).size).toBe(quiz.questions.length);
     for (const q of quiz.questions) { expect(q.options[q.answer]).toBeDefined(); expect(q.lesson).toBeLessThan(DEMO_MODULES[0].lessons.length); }
+  });
+
+  it('has an instructor-led physical demonstration lesson that students only watch, with objectives, expected behaviour, observations and a reflection', () => {
+    const l = DEMO_MODULES[3].lessons.find((x) => x.title === 'Physical Robot Demonstration (instructor-led)')!;
+    expect(l).toBeDefined();
+    const text = JSON.stringify(l);
+    for (const part of ['Learning objectives', 'Expected behaviour', 'Watch the instructor video', 'What to observe', 'Reflection']) expect(text).toContain(part);
+    expect(text).toMatch(/You do not write, start, arm, connect or stop anything on the real robot/);
+    expect(text).toMatch(/never authorises the real robot/);
+    expect(text).toMatch(/STOP/);
+    expect(text).not.toMatch(/\b(measured|COMPLETED)\b.*\b(was|were) (recorded|verified)\b/);   // no invented results
   });
 
   it('teaches only commands the platform supports', () => {

@@ -24,12 +24,18 @@ TRACK_TOL_DEG = 3.0
 PENETRATION_M = 0.001
 SAMPLE_DT = 0.25
 MAX_SAMPLES = 480
+# Playback contract `vista.so101.trajectory.v1`: `trajectory` = [{t: simulation seconds, jointsDeg: [..]}], columns in `jointOrder`. The gripper column is the jaw angle
+# in degrees. A failed run carries the samples up to where it stopped.
+TRAJECTORY_SCHEMA = 'vista.so101.trajectory.v1'
+PUBLIC_ORDER = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[3] / 'web/robot-edu/public/assets/so101'
 
 
 class SimError(Exception):
-    def __init__(self, code, message): super().__init__(message); self.code = code
-    def as_dict(self): return {'code': self.code, 'message': str(self)}
+    def __init__(self, code, message): super().__init__(message); self.code = code; self.trajectory = []
+    def as_dict(self):
+        base = {'code': self.code, 'message': str(self)}
+        return {**base, 'trajectorySchema': TRAJECTORY_SCHEMA, 'jointOrder': PUBLIC_ORDER, 'trajectory': self.trajectory} if self.trajectory else base
 
 
 def _digest_next(prev_hex, qpos, steps):
@@ -129,10 +135,17 @@ class Engine:
                         if not any(c['pair'] == list(pair) for c in collisions): collisions.append({'pair': list(pair), 't': round(d.time, 3), 'step': tag})
                     if new: raise SimError('COLLISION', f'self-collision between {" and ".join(sorted(new)[0])} at t={d.time:.2f}s (step {tag + 1})')
 
-        for idx, s in enumerate(plan['steps']):
+        def sample_now():
+            # the exact instant the run ended or stopped, so a replay finishes where the simulation did
+            point = {'t': round(d.time, 3), 'jointsDeg': [round(v, 3) for v in q_deg()]}
+            if samples and point['t'] <= samples[-1]['t']: return
+            if len(samples) < MAX_SAMPLES: samples.append(point)
+
+        def run_step(idx, s):
+            nonlocal target, max_err, digest
             start = list(target)
             if s['op'] == 'wait':
-                advance(s['seconds'], start, start, idx); continue
+                advance(s['seconds'], start, start, idx); return
             if s['op'] == 'home': goal, dur = [0.0] * 5 + [target[5]], P.HOME_S
             elif s['op'] == 'gripper': goal, dur = list(start), s['duration_s']; goal[5] = JAW_OPEN_RAD * s['percent'] / 100.0
             else:
@@ -144,8 +157,15 @@ class Engine:
             if err > TRACK_TOL_DEG: raise SimError('TRACKING_ERROR', f'step {idx + 1} could not reach its target (error {err:.1f} deg > {TRACK_TOL_DEG} deg): blocked or out of reach')
             digest = _digest_next(digest, [d.qpos[a] for a in self.qadr], steps)
             step_reports.append({'step': idx, 'op': s['op'], 'endT': round(d.time, 3), 'errorDeg': round(err, 3), 'stateDigest': digest})
+
+        try:
+            for idx, s in enumerate(plan['steps']): run_step(idx, s)
+        except SimError as error:
+            sample_now(); error.trajectory = samples
+            raise
+        sample_now()
         fin = q_deg()
         return {'engine': 'mujoco', 'engineVersion': mujoco.__version__, 'ok': True, 'modelSha256': self.model_sha256, 'timestep': dt, 'mjSteps': steps,
                 'simTime': round(d.time, 6), 'duration_s': round(d.time, 3), 'steps': len(plan['steps']), 'wallTimeS': round(time.monotonic() - t0, 3),
-                'maxTrackingErrorDeg': round(max_err, 3), 'collisions': collisions, 'stateDigest': digest, 'stepReports': step_reports, 'trajectory': samples,
+                'maxTrackingErrorDeg': round(max_err, 3), 'collisions': collisions, 'stateDigest': digest, 'stepReports': step_reports, 'trajectorySchema': TRAJECTORY_SCHEMA, 'jointOrder': PUBLIC_ORDER, 'trajectory': samples,
                 'finalPose': dict(zip(['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll'], [round(v, 3) for v in fin[:5]])), 'finalGripperDeg': round(fin[5], 3)}

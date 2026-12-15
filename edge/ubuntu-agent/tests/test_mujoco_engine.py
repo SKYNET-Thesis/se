@@ -35,6 +35,14 @@ class MujocoEngineTests(unittest.TestCase):
         p = plan(mv('shoulder_pan', 60, 3), mv('shoulder_lift', 90, 3), mv('elbow_flex', 60, 3))
         with self.assertRaises(SimError) as c: self.e.simulate(p)
         self.assertEqual(c.exception.code, 'COLLISION'); self.assertIn('self-collision', str(c.exception))
+    def test_playback_contract_ends_at_the_final_pose_and_covers_failures(self):
+        r = self.e.simulate(plan(mv('shoulder_pan', 20, 1)))
+        self.assertEqual((r['trajectorySchema'], r['jointOrder'][0], r['jointOrder'][-1]), ('vista.so101.trajectory.v1', 'shoulder_pan', 'gripper'))
+        self.assertAlmostEqual(r['trajectory'][-1]['t'], r['duration_s'], places=2)
+        self.assertAlmostEqual(r['trajectory'][-1]['jointsDeg'][0], r['finalPose']['shoulder_pan'], places=2)
+        with self.assertRaises(SimError) as c: self.e.simulate(plan(mv('shoulder_pan', 60, 3), mv('shoulder_lift', 90, 3), mv('elbow_flex', 60, 3)))
+        failed = c.exception.as_dict()
+        self.assertGreater(len(failed['trajectory']), 5); self.assertEqual(failed['jointOrder'], r['jointOrder'])
     def test_wall_clock_timeout(self):
         with self.assertRaises(SimError) as c: self.e.simulate(plan(mv('elbow_flex', 30), mv('elbow_flex', 0)), max_wall_s=0.001)
         self.assertEqual(c.exception.code, 'SIM_TIMEOUT')

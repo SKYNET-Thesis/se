@@ -52,32 +52,37 @@ describeDb('real PostgreSQL WF-03 one classroom, five students, one robot', () =
     const instructor = user(teacher.id);
     const approve = (i: number) => service.approve(instructor, students[i]!.submissionId, { robotId: robot.id });
 
-    // Five approvals at once: the database lets exactly one be open for this robot.
+    // Five approvals at once: all five wait in the Operator queue (migration AC); only ONE may be claimed or running for this robot.
     const attempts = await Promise.allSettled(students.map((_, i) => approve(i)));
-    expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1);
-    for (const refused of attempts.filter((a) => a.status === 'rejected')) expect((refused as PromiseRejectedResult).reason).toMatchObject({ response: { code: 'ROBOT_BUSY' } });
-    const first = attempts.findIndex((a) => a.status === 'fulfilled');
-    const order = [first, ...[0, 1, 2, 3, 4].filter((i) => i !== first)];
+    expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(5);
+    expect((await service.queue(station)).total).toBe(5);
+    const order: number[] = [];
 
-    for (const [turn, i] of order.entries()) {
-      if (turn > 0) await approve(i);
+    for (let turn = 0; turn < 5; turn += 1) {
       const waiting = await service.pending(station);
-      expect(waiting).toHaveLength(1);
-      // What the Operator sees to identify the run: the submission and the student's name, assignment and classroom.
+      expect(waiting).toHaveLength(5 - turn);
+      // The Operator chooses; here the oldest. What the Operator sees to identify the run: the submission and the student's name, assignment and classroom.
+      const i = students.findIndex((st) => st.submissionId === waiting[0]!.submissionId);
+      expect(i).toBeGreaterThanOrEqual(0); order.push(i);
       expect(waiting[0]).toMatchObject({ submissionId: students[i]!.submissionId, context: { studentName: `Student ${i + 1}`, assignmentTitle: 'Py', approvedBy: 'T' } });
       expect((waiting[0]!.plan as { steps: Array<{ degrees: number }> }).steps[0]!.degrees).toBe(students[i]!.degrees);
       const id = waiting[0]!.id;
       const claims = await Promise.allSettled([service.claim(station, id), service.claim(intruder, id)]);
       expect(claims.filter((c) => c.status === 'fulfilled')).toHaveLength(1);
       const owner = claims[0]!.status === 'fulfilled' ? station : intruder;
-      expect(await service.pending(station)).toEqual([]);
+      expect(await service.pending(station)).toHaveLength(4 - turn);   // the claimed program left the queue; the others wait
       await service.heartbeat(owner, id);
-      await expect(approve(order[(turn + 1) % 5]!)).rejects.toMatchObject({ response: { code: 'ROBOT_BUSY' } });   // nothing else while it runs
+      if (turn < 4) {
+        const next = (await service.pending(station))[0]!;
+        await expect(service.claim(station, next.id)).rejects.toMatchObject({ response: { code: 'ROBOT_BUSY' } });   // nothing else starts while it runs; it stays queued
+        await expect(approve(i)).rejects.toMatchObject({ response: { code: 'ALREADY_APPROVED' } });   // a running submission is never queued again
+      }
       // The third run is stopped by the Instructor: the robot stays reserved until the device reports.
       if (turn === 2) {
         await service.stop(instructor, id);
         expect(await service.heartbeat(owner, id)).toEqual({ stop: true });
-        await expect(approve(order[3]!)).rejects.toMatchObject({ response: { code: 'ROBOT_BUSY' } });
+        const next = (await service.pending(station))[0]!;
+        await expect(service.claim(station, next.id)).rejects.toMatchObject({ response: { code: 'ROBOT_BUSY' } });
       }
       await service.result(owner, id, { state: turn === 2 ? 'STOPPED' : 'COMPLETED', stepsDone: turn === 2 ? 0 : 1, engine: 'fake-follower', physical: false });
     }

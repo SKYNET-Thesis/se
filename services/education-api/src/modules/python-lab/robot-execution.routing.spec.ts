@@ -16,7 +16,7 @@ describe("Instructor approval and Operator pull still route (HTTP)", () => {
   const execution = "7058bc9a-f3f0-417a-bdb1-98bf51ec6960";
   const instructor = { vistaUserId: "teacher-1", memberships: [] };
   const device = { id: "2dada88f-f2ae-4ae5-88bf-2ef2b2d26d0e", organizationId: "org" };
-  const svc = { approve: jest.fn(), forSubmission: jest.fn(), stop: jest.fn(), pending: jest.fn(), claim: jest.fn(), heartbeat: jest.fn(), result: jest.fn(), capabilities: jest.fn(), mine: jest.fn(), eligibility: jest.fn() };
+  const svc = { approve: jest.fn(), forSubmission: jest.fn(), stop: jest.fn(), pending: jest.fn(), queue: jest.fn(), reject: jest.fn(), claim: jest.fn(), heartbeat: jest.fn(), result: jest.fn(), capabilities: jest.fn(), mine: jest.fn(), eligibility: jest.fn() };
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -45,9 +45,9 @@ describe("Instructor approval and Operator pull still route (HTTP)", () => {
   });
 
   it("the Operator's Edge reads the approved programs of its own device and reports back", async () => {
-    svc.pending.mockResolvedValue([]); svc.claim.mockResolvedValue({ id: execution }); svc.result.mockResolvedValue({ ok: true });
+    svc.queue.mockResolvedValue({ executions: [], nextCursor: null, total: 0 }); svc.claim.mockResolvedValue({ id: execution }); svc.result.mockResolvedValue({ ok: true });
     await request(app.getHttpServer()).get("/devices/me/robot-executions").expect(200);
-    expect(svc.pending).toHaveBeenCalledWith(device);
+    expect(svc.queue).toHaveBeenCalledWith(device, expect.objectContaining({}));
     await request(app.getHttpServer()).post(`/devices/me/robot-executions/${execution}/claim`).expect(200);
     expect(svc.claim).toHaveBeenCalledWith(device, execution);
     await request(app.getHttpServer()).post(`/devices/me/robot-executions/${execution}/result`).send({ state: "COMPLETED", engine: "so101", physical: false }).expect(200);

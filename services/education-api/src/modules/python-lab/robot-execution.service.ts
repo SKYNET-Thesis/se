@@ -8,8 +8,7 @@ import { LearningScopeService } from "../learning/learning-scope.service";
 import { PlanError, validatePlan } from "./python-plan";
 import { ownerPermits } from "../learning/robot-ownership";
 
-/** How long an Instructor approval stays valid for an Edge device to START. It never limits a run that has started. */
-export const START_WINDOW_SECONDS = 600;
+/** Approvals no longer expire after a fixed window: an approval is valid until its Lab Session ends (start_before = session end). The per-run lease is the heartbeat (DEVICE_LOST_SECONDS). */
 /** A claimed or running execution whose device has not been heard from for this long is closed, so the robot is not "busy" forever. */
 export const DEVICE_LOST_SECONDS = 180;
 const OPEN = ["APPROVED", "CLAIMED", "RUNNING"];
@@ -156,11 +155,17 @@ export class RobotExecutionService {
     const sessionId = await this.openSession(context.classroom_id, dto.robotId);
     if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
     await this.expire();
+    // One open approval per submission (several submissions may wait for the same robot). A finished or cancelled one never blocks a new approval.
+    const [open] = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.python_robot_executions WHERE submission_id=${submissionId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') LIMIT 1`;
+    if (open) throw new ConflictException({ code: "ALREADY_APPROVED", message: "This submission already has an approval waiting or running." });
     try {
+      // The approval is a durable decision for this Lab Session: it stays in the Operator queue until the session ends (start_before = session end), not for a few minutes.
+      // The short, per-run lease is the one the device holds after the Operator confirmed (claim -> heartbeat; DEVICE_LOST_SECONDS).
       const rows = await this.prisma.$queryRaw<ExecutionRow[]>`
         INSERT INTO public.python_robot_executions(organization_id,classroom_id,submission_id,student_user_id,robot_id,lab_session_id,approved_by_user_id,plan,plan_sha256,start_before,physical)
-        VALUES (${context.organization_id}::uuid,${context.classroom_id}::uuid,${submissionId}::uuid,${context.student_user_id}::uuid,${dto.robotId}::uuid,${sessionId}::uuid,${user.vistaUserId}::uuid,
-                ${JSON.stringify(plan)}::jsonb,${planSha256(plan)},now() + (${START_WINDOW_SECONDS}::int * interval '1 second'),${physical}::boolean)
+        SELECT ${context.organization_id}::uuid,${context.classroom_id}::uuid,${submissionId}::uuid,${context.student_user_id}::uuid,${dto.robotId}::uuid,s.id,${user.vistaUserId}::uuid,
+                ${JSON.stringify(plan)}::jsonb,${planSha256(plan)},s.expires_at,${physical}::boolean
+        FROM public.classroom_lab_sessions s WHERE s.id=${sessionId}::uuid
         RETURNING *`;
       this.events?.executionApproved(rows[0]!.id);   // observation only: the approval above is already committed
       return project(rows[0]!);
@@ -168,6 +173,28 @@ export class RobotExecutionService {
       if (/ux_python_robot_executions_one_open_per_robot|23505/.test(String((error as Error).message))) throw new ConflictException({ code: "ROBOT_BUSY", message: "This robot already has an execution waiting or running." });
       throw error;
     }
+  }
+
+  /**
+   * The Instructor's other decision: REJECT PHYSICAL EXECUTION. Recorded (a CANCELLED row with result_code REJECTED_BY_INSTRUCTOR for this exact submission and robot), never
+   * queued and never offered to the Operator. A grade is untouched. A waiting or running approval must be revoked (stop) first.
+   */
+  async reject(user: AuthenticatedUser, submissionId: string, dto: { robotId: string }) {
+    await this.ready();
+    const context = await this.submissionContext(submissionId);
+    await this.instructorOf(user, context.classroom_id);
+    const sessionId = await this.openSession(context.classroom_id, dto.robotId);
+    if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
+    await this.expire();
+    const [open] = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.python_robot_executions WHERE submission_id=${submissionId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') LIMIT 1`;
+    if (open) throw new ConflictException({ code: "ALREADY_APPROVED", message: "This submission has an approval waiting or running. Revoke it before rejecting." });
+    const empty = {};
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`
+      INSERT INTO public.python_robot_executions(organization_id,classroom_id,submission_id,student_user_id,robot_id,lab_session_id,approved_by_user_id,plan,plan_sha256,start_before,physical,state,result_code,finished_at)
+      VALUES (${context.organization_id}::uuid,${context.classroom_id}::uuid,${submissionId}::uuid,${context.student_user_id}::uuid,${dto.robotId}::uuid,${sessionId}::uuid,${user.vistaUserId}::uuid,
+              ${JSON.stringify(empty)}::jsonb,${planSha256(empty)},now(),false,'CANCELLED','REJECTED_BY_INSTRUCTOR',now())
+      RETURNING *`;
+    return project(rows[0]!);
   }
 
   /** Approvals nobody started in time end as TIMED_OUT (evaluated on use; no scheduler). */
@@ -209,16 +236,48 @@ export class RobotExecutionService {
   }
 
   // ---------------------------------------------------------------- Edge device (its own organisation only)
-  async pending(device: AuthenticatedDevice) {
+  async pending(device: AuthenticatedDevice) { return (await this.queue(device)).executions; }
+
+  /**
+   * The Operator's approved-programs queue for the ONE robot this device is bound to: every APPROVED execution whose Lab Session is still active, oldest first,
+   * paged with a keyset cursor (no row is skipped or repeated while the queue changes). Optional filters: classroomId, labSessionId, q (student, code, assignment, course).
+   */
+  async queue(device: AuthenticatedDevice, query: { limit?: number; cursor?: string; classroomId?: string; labSessionId?: string; q?: string } = {}) {
     await this.ready();
     await this.expire();
     // SEC-1 (F-B): a device only sees executions of the ONE robot it is bound to. An unbound device sees nothing: it is never a default for every robot of the school.
-    if (!device.robotId) return [];
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE organization_id=${device.organizationId}::uuid AND robot_id=${device.robotId}::uuid AND state='APPROVED'
-      AND EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=lab_session_id AND s.state='active' AND s.expires_at>now())   -- P2-2: an approval whose Lab Session has ended is not offered to the Operator (claim re-checks everything anyway)
-      ORDER BY created_at LIMIT 20`;
-    const context = await this.describe(rows.map((r) => r.id));
-    return rows.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null }));
+    if (!device.robotId) return { executions: [], nextCursor: null as string | null, total: 0 };
+    const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50) || 50, 1), 100);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const classroomId = query.classroomId && uuid.test(query.classroomId) ? query.classroomId : null;
+    const labSessionId = query.labSessionId && uuid.test(query.labSessionId) ? query.labSessionId : null;
+    const text = (query.q ?? "").trim().slice(0, 80);
+    let after: { at: string; id: string } | null = null;
+    if (query.cursor) {
+      try { const [at, id] = Buffer.from(query.cursor, "base64url").toString("utf8").split("|"); if (at && id && uuid.test(id) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}(:?\d{2})?$/.test(at)) after = { at, id }; }
+      catch { /* an unreadable cursor starts from the beginning */ }
+    }
+    const filter = `e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.state='APPROVED'
+      AND EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=e.lab_session_id AND s.state='active' AND s.expires_at>now())
+      AND NOT EXISTS (SELECT 1 FROM public.learning_submissions s0
+          JOIN public.learning_assignment_attempts a0 ON a0.id=s0.attempt_id
+          JOIN public.learning_submissions s1 ON s1.learner_user_id=s0.learner_user_id AND s1.assignment_id=s0.assignment_id AND s1.status<>'draft' AND s1.submitted_at > s0.submitted_at
+          JOIN public.learning_assignment_attempts a1 ON a1.id=s1.attempt_id AND a1.classroom_assignment_id=a0.classroom_assignment_id
+          WHERE s0.id=e.submission_id)
+      AND ($3::uuid IS NULL OR e.classroom_id=$3::uuid) AND ($4::uuid IS NULL OR e.lab_session_id=$4::uuid)
+      AND ($5::text = '' OR EXISTS (SELECT 1 FROM public.users u WHERE u.id=e.student_user_id AND u.full_name ILIKE '%'||$5||'%')
+          OR EXISTS (SELECT 1 FROM public.education_school_user_profiles sp WHERE sp.user_id=e.student_user_id AND sp.organization_id=e.organization_id AND sp.student_code ILIKE '%'||$5||'%')
+          OR EXISTS (SELECT 1 FROM public.learning_submissions s2 JOIN public.learning_assignments a ON a.id=s2.assignment_id WHERE s2.id=e.submission_id AND a.title ILIKE '%'||$5||'%'))`;
+    const base = [device.organizationId, device.robotId, classroomId, labSessionId, text];
+    const [count] = await this.prisma.$queryRawUnsafe<Array<{ n: number }>>(`SELECT count(*)::int AS n FROM public.python_robot_executions e WHERE ${filter}`, ...base);
+    const rows = await this.prisma.$queryRawUnsafe<Array<ExecutionRow & { cursor_at: string }>>(
+      `SELECT e.*, e.created_at::text AS cursor_at FROM public.python_robot_executions e WHERE ${filter} AND ($6::timestamptz IS NULL OR (e.created_at, e.id) > ($6::timestamptz, $7::uuid))
+       ORDER BY e.created_at, e.id LIMIT ${limit + 1}`, ...base, after?.at ?? null, after?.id ?? null);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const nextCursor = rows.length > limit && last ? Buffer.from(`${last.cursor_at}|${last.id}`, "utf8").toString("base64url") : null;
+    const context = await this.describe(page.map((r) => r.id));
+    return { executions: page.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null })), nextCursor, total: count?.n ?? 0 };
   }
 
   /** What the Operator must see before confirming: whose program, which assignment and version, which robot, and the evidence it was simulated. */
@@ -227,7 +286,8 @@ export class RobotExecutionService {
     const rows = await this.prisma.$queryRawUnsafe<Array<Record<string, any>>>(
       `SELECT e.id, u.full_name AS student_name, sp.student_code, c.name AS classroom_name, co.title AS course_title, a.title AS assignment_title,
               pv.version_number, s.submitted_at, s.submitted_workspace->>'sourceSha256' AS source_sha256, r.name AS robot_name, r.serial_no, r.model_name,
-              approver.full_name AS approved_by, e.created_at AS approved_at, j.state AS simulation_state, j.result->'simulation' AS simulation
+              approver.full_name AS approved_by, e.created_at AS approved_at, (SELECT sum(sc.awarded_points) FROM public.learning_assessments ass JOIN public.learning_assessment_scores sc ON sc.assessment_id=ass.id WHERE ass.submission_id=s.id) AS grade_score,
+              (SELECT sum(c.max_points) FROM public.learning_rubric_criteria c WHERE c.assignment_id=s.assignment_id) AS grade_max, at.grading_released_at, at.attempt_number, j.state AS simulation_state, j.result->'simulation' AS simulation
        FROM public.python_robot_executions e
        JOIN public.learning_submissions s ON s.id=e.submission_id
        JOIN public.users u ON u.id=e.student_user_id
@@ -237,13 +297,14 @@ export class RobotExecutionService {
        JOIN public.learning_lessons l ON l.id=a.lesson_id
        JOIN public.learning_courses co ON co.id=l.course_id
        LEFT JOIN public.learning_program_versions pv ON pv.id=s.program_version_id
+       LEFT JOIN public.learning_assignment_attempts at ON at.id=s.attempt_id
        JOIN public.robots r ON r.id=e.robot_id
        JOIN public.users approver ON approver.id=e.approved_by_user_id
        LEFT JOIN public.python_lab_jobs j ON j.id::text=s.submitted_workspace->>'jobId' AND j.learner_user_id=e.student_user_id
        WHERE e.id = ANY($1::uuid[])`, ids);
     return new Map<string, Record<string, unknown>>(rows.map((x) => [x.id as string, {
       studentName: x.student_name, studentCode: x.student_code, courseTitle: x.course_title, classroomName: x.classroom_name, assignmentTitle: x.assignment_title,
-      versionNumber: x.version_number, submittedAt: x.submitted_at, sourceSha256: x.source_sha256,
+      versionNumber: x.version_number, attemptNumber: x.attempt_number ?? null, grade: { score: x.grade_score === null || x.grade_score === undefined ? null : Number(x.grade_score), maxScore: x.grade_max === null || x.grade_max === undefined ? null : Number(x.grade_max), released: x.grading_released_at !== null && x.grading_released_at !== undefined }, submittedAt: x.submitted_at, sourceSha256: x.source_sha256,
       robot: { name: x.robot_name, serialNo: x.serial_no, model: x.model_name },
       approvedBy: x.approved_by, approvedAt: x.approved_at,
       simulation: x.simulation ? { state: x.simulation_state, ok: x.simulation.ok === true, engine: x.simulation.engine ?? null, steps: x.simulation.steps ?? null, durationS: x.simulation.duration_s ?? null,
@@ -260,10 +321,54 @@ export class RobotExecutionService {
     if (row.physical && !this.physicalEnabled()) this.blockPhysical();
     if (row.state !== "APPROVED") throw new ConflictException({ code: "NOT_CLAIMABLE", message: "This execution is no longer waiting." });
     if ((await this.openSession(row.classroom_id, row.robot_id)) !== row.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this execution has ended." });
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET state='CLAIMED', device_id=${device.id}::uuid, updated_at=now() WHERE id=${executionId}::uuid AND state='APPROVED' RETURNING *`;
+    await this.assertStillApproved(row);
+    let rows: ExecutionRow[];
+    try {
+      rows = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET state='CLAIMED', device_id=${device.id}::uuid, updated_at=now() WHERE id=${executionId}::uuid AND state='APPROVED' RETURNING *`;
+    } catch (error) {
+      // ux_python_robot_executions_one_active_per_robot: another program of this robot is claimed or running. The queue keeps this one; nothing is lost.
+      if (/ux_python_robot_executions_one_active_per_robot|23505/.test(String((error as Error).message))) throw new ConflictException({ code: "ROBOT_BUSY", message: "This robot is already running another program. Wait for it to finish; this one stays in the queue." });
+      throw error;
+    }
     if (!rows[0]) throw new ConflictException({ code: "NOT_CLAIMABLE", message: "Another device took this execution." });
     this.events?.executionStarted(executionId);
     return { ...project(rows[0]), plan: rows[0].plan };
+  }
+
+  /**
+   * The approval is bound to ONE submission: its program is immutable (database trigger), and the plan hash stored at approval time must still equal the hash of the
+   * submitted program, and the student must still be an active member. Anything else cancels the waiting approval (never run, never silently re-queued).
+   */
+  private async assertStillApproved(row: ExecutionRow) {
+    let reason: { code: string; message: string } | null = null;
+    try {
+      if (await this.superseded(row.submission_id)) reason = { code: "SUBMISSION_SUPERSEDED", message: "The student submitted a newer version of this assignment; the approved version no longer runs." };
+      else {
+        const context = await this.submissionContext(row.submission_id);
+        const plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps });
+        if (planSha256(plan) !== row.plan_sha256) reason = { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
+        else if (!(await this.evidence(row.submission_id, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+      }
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof PlanError) reason = { code: "SUBMISSION_CHANGED", message: "The approved submission is no longer available or valid." };
+      else throw error;
+    }
+    if (!reason) return;
+    await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code=${reason.code}, finished_at=now(), updated_at=now() WHERE id=${row.id}::uuid AND state='APPROVED'`;
+    this.events?.executionFinished(row.id);
+    throw new ConflictException({ code: reason.code, message: reason.message });
+  }
+
+  /** A newer submitted version (a later attempt of the same assignment delivery by the same student) replaces this one: the older approval must never run. */
+  private async superseded(submissionId: string) {
+    const [row] = await this.prisma.$queryRaw<Array<{ newer: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM public.learning_submissions s0
+        JOIN public.learning_assignment_attempts a0 ON a0.id=s0.attempt_id
+        JOIN public.learning_submissions s1 ON s1.learner_user_id=s0.learner_user_id AND s1.assignment_id=s0.assignment_id AND s1.status<>'draft' AND s1.submitted_at > s0.submitted_at
+        JOIN public.learning_assignment_attempts a1 ON a1.id=s1.attempt_id AND a1.classroom_assignment_id=a0.classroom_assignment_id
+        WHERE s0.id=${submissionId}::uuid) AS newer`;
+    return row?.newer === true;
   }
 
   /** The Edge asks while running; `stop` is true as soon as the Instructor asked or the reservation is gone. */

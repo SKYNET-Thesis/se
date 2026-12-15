@@ -1,0 +1,6 @@
+before: false edge_identity_not_bound_to_resource
+unbound code: refused
+preflight: env_override=PASS interrupted=PASS station_idle=PASS usb_serial=PASS calibration=PASS joint_limits=PASS runtime=PASS target_differs=PASS school_authorization=PASS target_resource=PASS new_identity=PASS current_sessions=PASS old_device=PASS confirmation=PASS
+after: true true physical enabled: false
+shared identity still: active
+PASS repair against the real API
