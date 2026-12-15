@@ -1,5 +1,7 @@
 # VISTA Web/API + Desktop 0.3.11 — final release gate and Owner guide (updated 2026-12-14)
 
+> **15/12:** version, hash và thứ tự phát hành trong file này đã cũ (0.3.11). Dùng `VISTA_PRODUCTION_RELEASE_2026-12-14.md`; chỉ mục 4 (nâng runtime robot) còn dùng.
+
 **Verdict: READY FOR PRODUCTION RELEASE** (software), provided both PRs show green CI on the HEADs named in their descriptions.
 Not "release verified": nothing was merged, deployed or migrated by Claude. Not FULL SYSTEM ACCEPTED: no real SO-101 was used.
 
