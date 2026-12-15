@@ -32,6 +32,7 @@ export default {
         danger: { DEFAULT: token('danger'), soft: token('danger-soft') },
         info: { DEFAULT: token('info'), soft: token('info-soft') },
         'on-accent': token('on-accent'),
+        'on-ink': token('on-ink'),
         highlight: { DEFAULT: token('highlight'), ink: token('highlight-ink'), soft: token('highlight-soft') },
         ocean: token('ocean'),
       },

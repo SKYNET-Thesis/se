@@ -193,9 +193,9 @@ describe('Student Assignments Workspace (/assignments)', () => {
       (l) => l.getAttribute('href') === '/my-learning'
     );
 
-    expect(assignmentsLink?.className).toContain('bg-accent-soft');
-    expect(assignmentsLink?.className).toContain('text-accent-ink');
-    expect(myLearningLink?.className).not.toContain('bg-accent-soft');
+    expect(assignmentsLink?.getAttribute('aria-current')).toBe('page');
+    expect(assignmentsLink?.className).toContain('before:bg-ocean');
+    expect(myLearningLink?.hasAttribute('aria-current')).toBe(false);
   });
 
   // 9. default tab is In Progress

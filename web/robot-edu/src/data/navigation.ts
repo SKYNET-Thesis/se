@@ -4,6 +4,7 @@ import {
   BuildingIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
+  CompassIcon,
   DatabaseIcon,
   FileQuestionIcon,
   Cpu,
@@ -34,12 +35,13 @@ export interface NavSection {
 export const navigationByRole: Record<Role, NavSection[]> = {
   student: [
   {
+    title: 'Learning',
     items: [
     // A07: no student "Dashboard" item: `/` redirects a student to /my-learning, so it duplicated My Learning.
     { to: '/courses', label: 'Courses', icon: BookOpenIcon, end: true },
     // Course paths, lessons and practice need an active enrollment: for a student they are part of My Learning.
     { to: '/my-learning', label: 'My Learning', icon: ClipboardListIcon, activePattern: /^\/(courses\/[^/]+|practice\/)/ },
-    { to: '/catalog', label: 'Course Catalog', icon: BookOpenIcon },
+    { to: '/catalog', label: 'Course Catalog', icon: CompassIcon },
     { to: '/learning-path', label: 'Learning Path', icon: RouteIcon },
     { to: '/assignments', label: 'Assignments', icon: ClipboardCheckIcon }]
 
