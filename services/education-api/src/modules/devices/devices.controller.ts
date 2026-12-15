@@ -6,7 +6,7 @@ import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
 import { DeviceAuthGuard, type DeviceRequest } from "./device-auth.guard";
 import { DeviceRateLimitGuard } from "./device-rate-limit.guard";
 import { DeviceProvisioningService } from "./device-provisioning.service";
-import { AuthChallengeDto, AuthTokenDto, DeviceReasonDto, EnrollCompleteDto, EnrollStartDto, RegisterDeviceDto } from "./dto/device.dto";
+import { AuthChallengeDto, AuthTokenDto, DeviceReasonDto, EnrollCompleteDto, EnrollStartDto, RegisterDeviceDto, ReplaceDeviceRobotDto } from "./dto/device.dto";
 
 /** Management by a School Admin of the organization (or a System Administrator). */
 @ApiTags("Device management") @ApiBearerAuth() @UseGuards(SupabaseAuthGuard) @Controller("education-admin/organizations/:organizationId/devices")
@@ -18,6 +18,7 @@ export class DeviceManagementController {
   @Post(":deviceId/suspend") @HttpCode(200) suspend(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string, @Param("deviceId", ParseUUIDPipe) id: string, @Body() dto: DeviceReasonDto) { return this.devices.suspend(user, org, id, dto.reason); }
   @Post(":deviceId/resume") @HttpCode(200) resume(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string, @Param("deviceId", ParseUUIDPipe) id: string) { return this.devices.resume(user, org, id); }
   @Post(":deviceId/revoke") @HttpCode(200) revoke(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string, @Param("deviceId", ParseUUIDPipe) id: string, @Body() dto: DeviceReasonDto) { return this.devices.revoke(user, org, id, dto.reason); }
+  @Post(":deviceId/replace-robot") @HttpCode(200) replaceRobot(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string, @Param("deviceId", ParseUUIDPipe) id: string, @Body() dto: ReplaceDeviceRobotDto) { return this.devices.replaceRobot(user, org, id, dto); }
   @Post(":deviceId/rotate-credential") rotate(@CurrentUser() user: AuthenticatedUser, @Param("organizationId", ParseUUIDPipe) org: string, @Param("deviceId", ParseUUIDPipe) id: string) { return this.devices.rotate(user, org, id); }
 }
 

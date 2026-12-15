@@ -18,6 +18,7 @@ describe("DeviceProvisioningService with the feature flag off", () => {
     await expect(service.resume(user, id, id)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.revoke(user, id, id)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.rotate(user, id, id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.replaceRobot(user, id, id, { robotId: id, name: "x" })).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.enrollStart("vd_" + "a".repeat(32))).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.enrollComplete({ deviceId: id, nonce: "n", publicKey: "k".repeat(44), signature: "s".repeat(86) })).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.authChallenge({ deviceId: id })).rejects.toBeInstanceOf(NotFoundException);
