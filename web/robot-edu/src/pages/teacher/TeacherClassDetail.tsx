@@ -7,16 +7,19 @@ import { QuizResultsTable } from '../../components/teacher/QuizResultsTable';
 import { LearnerProgressTable } from '../../components/teacher/LearnerProgressTable';
 import { GradebookTable } from '../../components/teacher/GradebookTable';
 import { Alert } from '../../components/ui/Alert';
-import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LinkButton } from '../../components/ui/LinkButton';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { StatStrip } from '../../components/ui/StatStrip';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { assignmentStatusKey } from '../../components/ui/statusTones';
 import { LabSessionPanel } from '../../components/robot/LabSessionPanel';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { assignmentApi, classroomApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { canPublishAssignment, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
+import { awaitingSubmissionsPath, summarizeSubmissions } from '../../queries/teacherSubmissionsModel';
 
 export function TeacherClassDetail() {
   const { classroomId = '' } = useParams();
@@ -43,12 +46,16 @@ export function TeacherClassDetail() {
   const queryError = [classroom.error, roster.error, assignments.error, submissions.error].find(Boolean);
   if (queryError) {
     const message = queryError instanceof Error ? queryError.message : 'Classroom was not found.';
-    return <main className="p-8"><EmptyState title="Classroom unavailable" description={message} action={<Link to="/teacher/classes">Back to My Classes</Link>} /></main>;
+    return <main className="p-8"><EmptyState title="Classroom unavailable" description={message} action={<Link to="/teacher/classes" className="font-medium text-accent-ink underline underline-offset-4 hover:text-accent-hover">Back to My Classes</Link>} /></main>;
   }
 
   const robot = classroom.data?.allocated_robot;
   const robotCount = classroom.data?.allocated_robots?.length ?? (robot ? 1 : 0);
   const isLoading = classroom.isLoading || roster.isLoading || assignments.isLoading || submissions.isLoading;
+  // These three lists are not paginated, so each count is complete once its list has arrived.
+  const activeStudents = roster.data?.filter((student) => student.status === 'active').length;
+  const publishedCount = assignments.data?.filter((assignment) => assignment.status === 'published').length;
+  const awaiting = submissions.data ? summarizeSubmissions(submissions.data).awaiting : undefined;
 
   return (
     <main className="mx-auto w-full min-w-0 max-w-6xl px-5 py-8 sm:px-8">
@@ -58,6 +65,14 @@ export function TeacherClassDetail() {
           <LinkButton to={`/teacher/quizzes?classroomId=${classroomId}`} icon={<FileQuestionIcon className="h-4 w-4" aria-hidden />}>Assign a quiz</LinkButton>
           <LinkButton to={`/teacher/assignments/new?classroomId=${classroomId}`} variant="primary" icon={<ClipboardCheckIcon className="h-4 w-4" aria-hidden />}>New assignment</LinkButton>
         </nav>} />
+
+      <section aria-label="Summary" className="mt-6">
+        <StatStrip stats={[
+          { label: 'Active students', value: activeStudents ?? '—' },
+          { label: 'Published assignments', value: publishedCount ?? '—' },
+          { label: 'Awaiting your review', value: awaiting ?? '—', attentionTo: awaitingSubmissionsPath(classroomId) },
+        ]} />
+      </section>
 
       <section className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border border-line bg-surface px-5 py-3.5" aria-label="Robot Resource">
         <h2 className="text-sm font-semibold text-ink">Robot Resource</h2>
@@ -80,8 +95,8 @@ export function TeacherClassDetail() {
             {(assignments.data ?? []).map((assignment) => (
               <li key={assignment.id} className="py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <div><p className="font-medium text-ink">{assignment.title} <Badge tone="outline" className="ml-1 align-middle">{({ quiz: 'Quiz', python: 'Python', programming: 'Blockly', blockly: 'Blockly', other: 'Assignment' } as const)[assignmentKind(assignment.constraints)]}</Badge></p><p className="mt-1 text-sm text-ink-muted">{assignment.lesson_title ?? 'Module'}{assignment.challenge_title ? ` · ${assignment.challenge_title}` : ''}</p>{assignment.due_at && <p className="mt-1 text-xs text-ink-muted">Due {new Date(assignment.due_at).toLocaleString()}</p>}</div>
-                  <Badge tone={assignment.status === 'published' ? 'ok' : 'warn'} dot className="capitalize">{assignment.status}</Badge>
+                  <div className="min-w-0 break-words"><p className="font-medium text-ink">{assignment.title} <span className="ml-1 text-[13px] font-normal text-ink-muted">{({ quiz: 'Quiz', python: 'Python', programming: 'Blockly', blockly: 'Blockly', other: 'Assignment' } as const)[assignmentKind(assignment.constraints)]}</span></p><p className="mt-1 text-sm text-ink-muted">{assignment.lesson_title ?? 'Module'}{assignment.challenge_title ? ` · ${assignment.challenge_title}` : ''}</p>{assignment.due_at && <p className="mt-1 text-xs text-ink-muted">Due {new Date(assignment.due_at).toLocaleString()}</p>}</div>
+                  <StatusBadge status={assignmentStatusKey(assignment.status)} className="capitalize">{assignment.status}</StatusBadge>
                 </div>
                 {canPublishAssignment(assignment.status) && <div className="mt-3 flex items-center justify-between gap-3"><p className="text-xs text-ink-muted">Not visible to students.</p><Button size="sm" variant="secondary" loading={publishAssignment.isPending} disabled={publishAssignment.isPending} onClick={() => publishAssignment.mutate(assignment)}>Publish</Button></div>}
               </li>
@@ -97,7 +112,7 @@ export function TeacherClassDetail() {
 
       <section className="mt-6 rounded-lg border border-line bg-surface p-5 sm:p-6">
         <h2 className="text-lg font-semibold text-ink">Submitted results</h2>
-        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="text-sm text-ink-muted">{result.status} · {result.grading_released_at?'released to student':'not released'} · {result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'} · {result.review_status??'unreviewed'}</p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
+        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0 break-words"><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="text-sm text-ink-muted">{result.status} · {result.grading_released_at?'released to student':'not released'} · {result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'} · {result.review_status??'unreviewed'}</p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
         {!submissions.isLoading && !submissions.data?.length && <p className="mt-3 text-sm text-ink-muted">No submitted results yet.</p>}
       </section>
     </main>

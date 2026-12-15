@@ -6,3 +6,6 @@ Deploy: Education CI run 49438895428, deploy-api and deploy-web success
 Notification Center SQL: 2 tables, RLS on, 1 policy each for vista_app_runtime, grants SELECT/INSERT/UPDATE only, none for anon/authenticated; catalog 105/63/62
 Desktop: vista_lab main 07a1429 (PR #22); installed 0.3.13
 Simulation Edge: active, NRestarts 0 (the computer itself was restarted during the day)
+
+Follow-up release se#363 (students no longer receive station / robot-run notices): main and API 56d73807ff9726b1c30d6736f6e4308e6a618d16, deploy success, health/ready PASS, catalog 105/62 policies, Simulation Edge active (NRestarts 0).
+No station or run event has happened since that deploy, so the new audience is proven by the database test only; 52 notices already sent to students remain stored.

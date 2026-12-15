@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { NotificationEvents } from "../notifications/notification-events.service";
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { authMessage, enrollMessage, newSecret, parseEd25519PublicKey, sha256Hex, signDeviceToken, verifyDeviceToken, verifyEd25519, type DeviceTokenClaims } from "./device-crypto";
-import type { AuthChallengeDto, AuthTokenDto, EnrollCompleteDto, RegisterDeviceDto } from "./dto/device.dto";
+import type { AuthChallengeDto, AuthTokenDto, EnrollCompleteDto, RegisterDeviceDto, ReplaceDeviceRobotDto } from "./dto/device.dto";
 import { ownerPermits } from "../learning/robot-ownership";
 
 export const DEVICES_MANAGE_PERMISSION = "education.devices.manage";
@@ -64,11 +65,11 @@ export class DeviceProvisioningService {
     await this.prisma.$executeRaw`INSERT INTO public.audit_logs(actor_user_id, organization_id, action, target_type, target_id, details) VALUES(${actorUserId}::uuid, ${organizationId}::uuid, ${action}, 'robot_device', ${deviceId}::uuid, ${JSON.stringify(details)}::jsonb)`;
   }
 
-  private async issueChallenge(deviceId: string, actorUserId: string) {
-    await this.prisma.$executeRaw`UPDATE public.device_enrollment_challenges SET consumed_at=now() WHERE device_id=${deviceId}::uuid AND consumed_at IS NULL`;
+  private async issueChallenge(deviceId: string, actorUserId: string, db: Pick<Prisma.TransactionClient, "$executeRaw"> = this.prisma) {
+    await db.$executeRaw`UPDATE public.device_enrollment_challenges SET consumed_at=now() WHERE device_id=${deviceId}::uuid AND consumed_at IS NULL`;
     const code = `vd_${newSecret(24)}`;
     const expiresAt = new Date(Date.now() + this.ttlHours() * 3600_000);
-    await this.prisma.$executeRaw`INSERT INTO public.device_enrollment_challenges(device_id, code_hash, expires_at, created_by_user_id) VALUES(${deviceId}::uuid, ${sha256Hex(code)}, ${expiresAt}, ${actorUserId}::uuid)`;
+    await db.$executeRaw`INSERT INTO public.device_enrollment_challenges(device_id, code_hash, expires_at, created_by_user_id) VALUES(${deviceId}::uuid, ${sha256Hex(code)}, ${expiresAt}, ${actorUserId}::uuid)`;
     return { enrollmentCode: code, enrollmentExpiresAt: expiresAt };
   }
 
@@ -150,6 +151,60 @@ export class DeviceProvisioningService {
     const challenge = await this.issueChallenge(deviceId, user.vistaUserId);
     await this.audit(user.vistaUserId, organizationId, "device.credential_rotation_requested", deviceId);
     return { device: view(await this.loadDevice(organizationId, deviceId)), ...challenge };
+  }
+
+  /**
+   * Change the robot a station serves, by the existing revoke-and-register path done as ONE transaction: the old device is revoked for good and a new device bound to the
+   * chosen robot is registered with a fresh one-time enrollment code. Nothing is edited in place (no identity, ownership, entitlement, calibration or limit is touched).
+   * Refused, with nothing changed, when the old device serves no robot (the Simulation Edge), when the robot is the same, when the new robot is not entitled to this school,
+   * or while the old robot has an open Lab Session or an approved, claimed or running execution: such work is never cancelled to make the change possible.
+   */
+  async replaceRobot(user: AuthenticatedUser, organizationId: string, deviceId: string, dto: ReplaceDeviceRobotDto) {
+    this.assertEnabled(); this.authorize(user, organizationId); await this.activeOrganization(organizationId);
+    const name = dto.name.trim();
+    const refuse = (code: string, message: string) => new ConflictException({ code, message });
+    const ids = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${deviceId}::text, 5))`;
+      const found = await tx.$queryRaw<Array<{ id: string; status: string; robot_id: string | null }>>`
+        SELECT id, status, robot_id FROM public.robot_devices WHERE id=${deviceId}::uuid AND organization_id=${organizationId}::uuid FOR UPDATE`;
+      const old = found[0];
+      if (!old) throw new NotFoundException("Device was not found.");
+      if (old.status === "revoked") throw refuse("DEVICE_ALREADY_REVOKED", "This device is already revoked. If you just changed its robot, use the new device that was created then.");
+      if (!old.robot_id) throw refuse("DEVICE_SERVES_NO_ROBOT", "This device serves no robot (a simulation device), so there is no robot to change. Nothing was changed.");
+      if (old.robot_id === dto.robotId) throw refuse("SAME_ROBOT", "This device already serves that robot. Nothing was changed.");
+      const entitled = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT r.id FROM public.robots r JOIN public.org_entitlements e ON e.robot_id=r.id
+        WHERE r.id=${dto.robotId}::uuid AND e.organization_id=${organizationId}::uuid AND e.resource_type='robot' AND e.valid_from<=now() AND (e.valid_to IS NULL OR e.valid_to>now())
+          AND r.status<>'retired' AND ${ownerPermits("e")} LIMIT 1`;
+      if (!entitled[0]) throw new NotFoundException("Robot was not found for this organization.");
+      const [tables] = await tx.$queryRaw<Array<{ lab: boolean; python: boolean }>>`SELECT to_regclass('public.classroom_lab_sessions') IS NOT NULL AS lab, to_regclass('public.python_robot_executions') IS NOT NULL AS python`;
+      if (tables?.lab) {
+        const open = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.classroom_lab_sessions WHERE robot_id=${old.robot_id}::uuid AND organization_id=${organizationId}::uuid AND state IN ('active','terminating','quarantined') LIMIT 1`;
+        if (open[0]) throw refuse("ROBOT_IN_ACTIVE_USE", "The current robot has an open Lab Session. End it first; nothing was changed.");
+      }
+      const control = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.control_sessions WHERE robot_id=${old.robot_id}::uuid AND organization_id=${organizationId}::uuid AND ended_at IS NULL LIMIT 1`;
+      if (control[0]) throw refuse("ROBOT_IN_ACTIVE_USE", "The current robot has an unfinished control session. Wait for it to finish or stop it first; nothing was changed.");
+      if (tables?.python) {
+        const waiting = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM public.python_robot_executions WHERE robot_id=${old.robot_id}::uuid AND organization_id=${organizationId}::uuid AND (state IN ('CLAIMED','RUNNING') OR (state='APPROVED' AND start_before>now())) LIMIT 1`;
+        if (waiting[0]) throw refuse("ROBOT_IN_ACTIVE_USE", "The current robot has an approved or running program. Let it finish or stop it first; nothing was changed.");
+      }
+      const newId = randomUUID();
+      try {
+        await tx.$executeRaw`INSERT INTO public.robot_devices(id, organization_id, name, device_kind, robot_id, created_by_user_id)
+          SELECT ${newId}::uuid, organization_id, ${name}, device_kind, ${dto.robotId}::uuid, ${user.vistaUserId}::uuid FROM public.robot_devices WHERE id=${deviceId}::uuid`;
+      } catch (error) {
+        if (isUniqueViolation(error)) throw refuse("DEVICE_NAME_EXISTS", "A device with this name already exists in the school. Choose another name; nothing was changed.");
+        throw error;
+      }
+      await tx.$executeRaw`UPDATE public.robot_devices SET status='revoked', revoked_at=now(), revoked_by_user_id=${user.vistaUserId}::uuid, revoke_reason=${dto.reason?.trim() || "Robot changed"}, credential_version=credential_version+1, auth_nonce_hash=NULL, auth_nonce_expires_at=NULL, updated_at=now() WHERE id=${deviceId}::uuid`;
+      await tx.$executeRaw`UPDATE public.device_enrollment_challenges SET consumed_at=now() WHERE device_id=${deviceId}::uuid AND consumed_at IS NULL`;
+      const challenge = await this.issueChallenge(newId, user.vistaUserId, tx);
+      await tx.$executeRaw`INSERT INTO public.audit_logs(actor_user_id, organization_id, action, target_type, target_id, details) VALUES(${user.vistaUserId}::uuid, ${organizationId}::uuid, 'device.robot_replaced', 'robot_device', ${newId}::uuid, ${JSON.stringify({ replacedDeviceId: deviceId, fromRobotId: old.robot_id, toRobotId: dto.robotId })}::jsonb)`;
+      return { newId, challenge };
+    });
+    this.events?.deviceRegistered(ids.newId);
+    return { device: view(await this.loadDevice(organizationId, ids.newId)), replaced: view(await this.loadDevice(organizationId, deviceId)), ...ids.challenge };
   }
 
   // ---------------------------------------------------------------- device-facing (public, rate limited)

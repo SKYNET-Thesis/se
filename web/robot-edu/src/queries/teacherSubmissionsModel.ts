@@ -1,3 +1,4 @@
+import type { StatusKey } from '../components/ui/statusTones';
 import type { ApiInstructorSubmission } from '../lib/api';
 
 /** Review pipeline of one submitted attempt, derived only from fields the API returns. */
@@ -10,6 +11,10 @@ export function submissionStage(item: Pick<ApiInstructorSubmission, 'grading_rel
 }
 
 export const stageLabel: Record<SubmissionStage, string> = { awaiting: 'Awaiting assessment', assessed: 'Assessed · not released', released: 'Released' };
+export const stageStatus: Record<SubmissionStage, StatusKey> = { awaiting: 'awaitingAssessment', assessed: 'gradedUnreleased', released: 'released' };
+
+/** The submissions page filtered to work waiting for assessment, for one classroom when it is known. */
+export const awaitingSubmissionsPath = (classroomId?: string) => `/teacher/submissions?${classroomId ? `classroomId=${classroomId}&` : ''}stage=awaiting`;
 
 export function summarizeSubmissions(items: ApiInstructorSubmission[]) {
   const counts = { total: items.length, awaiting: 0, assessed: 0, released: 0 };

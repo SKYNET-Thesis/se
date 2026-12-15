@@ -193,9 +193,9 @@ describe('Student Assignments Workspace (/assignments)', () => {
       (l) => l.getAttribute('href') === '/my-learning'
     );
 
-    expect(assignmentsLink?.className).toContain('bg-accent-soft');
-    expect(assignmentsLink?.className).toContain('text-accent-ink');
-    expect(myLearningLink?.className).not.toContain('bg-accent-soft');
+    expect(assignmentsLink?.getAttribute('aria-current')).toBe('page');
+    expect(assignmentsLink?.className).toContain('before:bg-ocean');
+    expect(myLearningLink?.hasAttribute('aria-current')).toBe(false);
   });
 
   // 9. default tab is In Progress
@@ -265,6 +265,12 @@ describe('Student Assignments Workspace (/assignments)', () => {
     expect(container.textContent).toContain('C1-L1 — Meet Your Robot');
     expect(container.textContent).toContain('Pick Object Challenge');
     expect(container.textContent).toContain('Robotics Fundamentals Class A');
+  });
+
+  it('gives only one card the primary action: the work already started', async () => {
+    await renderRoute('/assignments');
+    const primary = Array.from(container.querySelectorAll('main button')).filter((b) => /(^|\s)bg-accent(\s|$)/.test(b.className));
+    expect(primary.map((b) => b.textContent)).toEqual(['Continue Assignment']);
   });
 
   // 15. due date renders when available

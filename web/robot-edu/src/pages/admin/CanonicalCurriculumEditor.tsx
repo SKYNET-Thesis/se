@@ -106,6 +106,11 @@ export function moduleUpdate(current: { content?: Record<string, unknown> | null
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Could not save curriculum changes.');
 
+const draftActivities = (section: Section | undefined) => (section?.learning_activities ?? []).filter((item) => item.status !== 'published');
+
+/** How a notice names a lesson, without repeating "Lesson" when the title already starts with it. */
+const lessonName = (title: string | undefined) => (!title ? 'Lesson' : /^lesson\b/i.test(title) ? title : `Lesson “${title}”`);
+
 const defaultRef = (type: string): ContentRef =>
   assignmentTypes.has(type) ? { kind: 'assignment', id: '' } : { kind: 'lesson_content', key: 'summary' };
 
@@ -179,6 +184,8 @@ export function CanonicalCurriculumEditor({
   const [activityDraft, setActivityDraft] = useState<ActivityDraft | null>(null);
   const [editId, setEditId] = useState<{ kind: 'lesson' | 'section' | 'activity'; id: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Shown after publishing a lesson that still has draft activities; the bulk publish report lives and dies with it.
+  const [draftNotice, setDraftNotice] = useState<{ moduleId: string; sectionId: string; running: boolean; report: { id: string; title: string; reason: string | null }[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Failure of the lesson/section/activity dialog that is currently open; shown inside the dialog, draft kept.
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -230,6 +237,9 @@ export function CanonicalCurriculumEditor({
   const section = sectionList.find((x) => x.id === sectionId);
 
   const activityList = reorderedActivities ?? section?.learning_activities ?? [];
+  // Derived from the loaded lessons, so publishing an activity from its own row also updates the count.
+  const noticeSection = draftNotice && draftNotice.moduleId === lessonId ? sectionList.find((item) => item.id === draftNotice.sectionId) : undefined;
+  const remainingDrafts = noticeSection?.status === 'published' ? draftActivities(noticeSection) : [];
   const activeActivity = activityList.find((x) => x.id === activeActivityId);
 
   const dirty = Boolean(lessonDraft || sectionDraft || activityDraft);
@@ -245,6 +255,7 @@ export function CanonicalCurriculumEditor({
     setEditId(null);
     setNotice(null);
     setError(null);
+    setDraftNotice(null);
     setReorderedLessons(null);
     setReorderedSections(null);
     setReorderedActivities(null);
@@ -364,22 +375,64 @@ export function CanonicalCurriculumEditor({
   });
 
   const toggleSectionStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: 'draft' | 'published' }) =>
+    mutationFn: ({ id, status }: { id: string; status: 'draft' | 'published'; moduleId: string; title: string }) =>
       curriculumApi.setSectionStatus(id, token, status),
-    onSuccess: (_, vars) => {
-      done(vars.status === 'published' ? 'Lesson published.' : 'Lesson unpublished.', invalidateSections)();
+    onSuccess: async (_, vars) => {
+      setDraftNotice(null);
+      const queryKey = ['curriculum', vars.moduleId, 'sections'];
+      setError(null);
+      const published = vars.status === 'published';
+      const done = `${lessonName(vars.title)} ${published ? 'published' : 'unpublished'}.`;
+      // Read the published lesson's activities from the server, not from whatever the cache holds: a plain
+      // invalidation swallows a failed refetch, and "published." alone would then wrongly mean "nothing is draft".
+      await qc.cancelQueries({ queryKey });
+      let sectionsNow: Section[];
+      try {
+        sectionsNow = await qc.fetchQuery({ queryKey, queryFn: () => curriculumApi.sections(vars.moduleId, token) as Promise<Section[]>, staleTime: 0 });
+      } catch {
+        void qc.invalidateQueries({ queryKey });
+        setNotice(published ? `${done} Could not check it for draft activities. Reload the page to check.` : done);
+        return;
+      }
+      // Activities publish independently of their lesson, so say which ones students still cannot see.
+      if (published && draftActivities(sectionsNow.find((item) => item.id === vars.id)).length) { setNotice(null); setDraftNotice({ moduleId: vars.moduleId, sectionId: vars.id, running: false, report: [] }); }
+      else setNotice(done);
     },
     onError: fail,
   });
 
   const toggleActivityStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: 'draft' | 'published' }) =>
+    // `quiet`: the bulk publish below reports each activity itself.
+    mutationFn: ({ id, status }: { id: string; status: 'draft' | 'published'; quiet?: boolean }) =>
       curriculumApi.setActivityStatus(id, token, status),
     onSuccess: (_, vars) => {
-      done(vars.status === 'published' ? 'Activity published.' : 'Activity unpublished.', invalidateSections)();
+      if (!vars.quiet) done(vars.status === 'published' ? 'Activity published.' : 'Activity unpublished.', invalidateSections)();
     },
-    onError: fail,
+    onError: (e, vars) => { if (vars.quiet) onAuthoringError?.(e); else fail(e); },
   });
+
+  const publishDraftActivities = async (moduleId: string, sectionId: string, activities: Activity[]) => {
+    // A report that was dismissed meanwhile stays dismissed, and never lands in another lesson's notice.
+    const update = (change: (current: NonNullable<typeof draftNotice>) => Partial<NonNullable<typeof draftNotice>>) =>
+      setDraftNotice((current) => (current?.sectionId === sectionId ? { ...current, ...change(current) } : current));
+    update(() => ({ running: true }));
+    setError(null);
+    for (const activity of activities) {
+      let reason: string | null = null;
+      try { await toggleActivityStatus.mutateAsync({ id: activity.id, status: 'published', quiet: true }); }
+      catch (e) { reason = errorMessage(e); }
+      update((current) => ({ report: [...current.report.filter((item) => item.id !== activity.id), { id: activity.id, title: activity.title, reason }] }));
+    }
+    await qc.invalidateQueries({ queryKey: ['curriculum', moduleId, 'sections'] });
+    update(() => ({ running: false }));
+  };
+
+  /** Selecting another lesson (or module) dismisses notices, so none appears to describe the newly selected one. */
+  const dismissNotices = (keepSectionId?: string) => {
+    if (keepSectionId && draftNotice?.sectionId === keepSectionId) return;
+    setNotice(null);
+    setDraftNotice(null);
+  };
 
   // --- Lessons Reorder Handlers ---
   const handleLessonDragStart = () => {
@@ -741,6 +794,31 @@ export function CanonicalCurriculumEditor({
           {notice}
         </div>
       )}
+      {draftNotice && noticeSection && (remainingDrafts.length > 0 || draftNotice.report.length > 0) && (
+        <div role="status" className="space-y-2 rounded-lg border border-accent/20 bg-accent-soft p-3 text-sm text-ink">
+          <p>
+            {lessonName(noticeSection.title)} published.{remainingDrafts.length > 0 && ` ${remainingDrafts.length} ${remainingDrafts.length === 1 ? 'activity is' : 'activities are'} still draft and hidden from students.`}
+          </p>
+          {draftNotice.report.length > 0 && (
+            <ul className="space-y-1">
+              {draftNotice.report.map((item) => {
+                // Published from its own row after failing here: no longer report the old failure.
+                const reason = remainingDrafts.some((draft) => draft.id === item.id) ? item.reason : null;
+                return (
+                  <li key={item.id} className={`break-words ${reason ? 'text-danger' : 'text-ok'}`}>
+                    {item.title} — {reason ? `not published: ${reason}` : 'published'}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {remainingDrafts.length > 0 && (
+            <Button size="sm" variant="secondary" loading={draftNotice.running} onClick={() => void publishDraftActivities(draftNotice.moduleId, draftNotice.sectionId, remainingDrafts)}>
+              Publish these activities
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Dual-View Switch Tabs */}
       <div className="flex items-center gap-2 border-b border-line" role="tablist" aria-label="Curriculum View Mode">
@@ -892,6 +970,7 @@ export function CanonicalCurriculumEditor({
                     disabled={readOnly}
                     orderLocked={builtIn}
                     onSelect={() => {
+                      if (x.id !== lessonId) dismissNotices();
                       setLessonId(x.id);
                       setSectionId(undefined);
                       setActiveActivityId(undefined);
@@ -970,10 +1049,13 @@ export function CanonicalCurriculumEditor({
                         toggleSectionStatus.mutate({
                           id: x.id,
                           status: x.status === 'published' ? 'draft' : 'published',
+                          moduleId: lessonId ?? '', // lessons are listed only under a selected module
+                          title: x.title,
                         }),
                       loading: toggleSectionStatus.isPending,
                     }}
                     onSelect={() => {
+                      if (x.id !== sectionId) dismissNotices(x.id);
                       setSectionId(x.id);
                       setActiveActivityId(undefined);
                       setReorderedActivities(null);

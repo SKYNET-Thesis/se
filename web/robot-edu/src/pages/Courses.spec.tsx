@@ -86,8 +86,8 @@ describe('Courses role routing defense', () => {
     });
 
     expect(container.textContent).toContain('Admin Courses Page');
-    expect(container.textContent).not.toContain('My learning');
-    expect(container.textContent).not.toContain('Teacher assigned');
+    expect(container.textContent).not.toContain('Welcome back');
+    expect(container.textContent).not.toContain('Not enrolled');
   });
 
   it('renders student course page for student role', async () => {
@@ -103,8 +103,8 @@ describe('Courses role routing defense', () => {
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain('My learning');
-    expect(container.textContent).toContain('Welcome back, student.');
+    expect(container.querySelector('h1')?.textContent).toBe('Welcome back, student.');
+    expect(container.textContent).not.toContain('My learning');
   });
 
   it('course cards state their progress honestly: ready, in progress, completed', async () => {
@@ -123,5 +123,22 @@ describe('Courses role routing defense', () => {
     expect(cards[0]).toContain('Ready to start'); expect(cards[0]).toContain('Open course');
     expect(cards[1]).toContain('In progress'); expect(cards[1]).toContain('Continue course');
     expect(cards[2]).toContain('Completed'); expect(cards[2]).toContain('Review course'); expect(cards[2]).not.toContain('Continue course');
+  });
+
+  it('names only what differs from a normal enrolled, published course; level and tags are plain words', async () => {
+    mocks.role = 'student';
+    const c = (id: string, status: string) => ({ id, title: id, description: null, status, level: 'BEGINNER', tags: ['SO-101', 'Blockly'] });
+    mocks.courses.mockResolvedValue({ items: [c('a', 'published'), c('b', 'draft')] });
+    mocks.lessons.mockResolvedValue([]);
+    mocks.enrollments.mockResolvedValue([{ id: 'e-a', course_id: 'a', status: 'active' }]);
+    await act(async () => {
+      root.render(<MemoryRouter initialEntries={['/courses']}><Routes><Route path="/courses" element={<Courses />} /></Routes></MemoryRouter>);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const [enrolled, draft] = Array.from(container.querySelectorAll('article'));
+    for (const gone of ['Enrolled', 'published', 'Not enrolled']) expect(enrolled.textContent).not.toContain(gone);
+    expect(draft.textContent).toContain('draft'); expect(draft.textContent).toContain('Not enrolled');
+    expect(enrolled.querySelector('[data-testid="level-badge"]')?.textContent).toBe('Beginner');
+    expect(enrolled.querySelector('[aria-label="Course tags"]')?.textContent).toBe('SO-101,Blockly');
   });
 });

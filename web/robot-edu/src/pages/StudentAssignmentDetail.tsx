@@ -3,8 +3,9 @@ import { useRef, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AttemptHistory } from '../components/submission/AttemptHistory';
-import { assignmentKind, kindLabel, nextAction, windowLabel, windowState } from '../components/submission/submissionState';
-import { Badge } from '../components/ui/Badge';
+import { assignmentKind, kindLabel, nextAction, windowLabel, windowState, type WindowState } from '../components/submission/submissionState';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import type { StatusKey } from '../components/ui/statusTones';
 import { LevelBadge } from '../components/academic/LevelBadge';
 import { PhysicalDemonstration } from '../components/robot/PhysicalDemonstration';
 import { Alert } from '../components/ui/Alert';
@@ -18,6 +19,7 @@ import { STUDENT_ROBOT_DEMO_NOTE, isRobotDemoOnly } from '../lib/studentPhysical
 import { practicalLabPath } from '../lib/pythonLabModel';
 import { studentGradingText } from '../queries/assignmentEvaluation';
 
+const WINDOW_STATUS: Record<WindowState, StatusKey> = { not_open: 'notOpen', open: 'open', due_soon: 'dueSoon', past_due: 'pastDue', closed: 'closed' };
 const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : null);
 
 /**
@@ -57,6 +59,8 @@ export function StudentAssignmentDetail() {
   // The server refuses runs and attempts for a locked module; the page says why instead of offering them.
   const locked = item.lock_reason ?? null;
   const action = locked ? { kind: 'blocked' as const, reason: 'Module locked' } : nextAction(attempts, win, max);
+  // A failed result turns red only when no further try exists: closed, or every attempt used with none still open.
+  const noRetry = win === 'closed' || (typeof max === 'number' && attempts.length >= max && !attempts.some((a) => a.status === 'in_progress'));
   // A Python practical is worked on in the Python Lab; the Lab creates the attempt when the student submits a run.
   const openAttempt = (attemptId: string) => navigate(kind === 'python' || kind === 'blockly' ? practicalLabPath(kind, classroomAssignmentId, attemptId) : `/practice/${attemptId}`, { state: { kind } });
   const proceed = () => {
@@ -73,9 +77,9 @@ export function StudentAssignmentDetail() {
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
     <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>
-    <p className="mt-6 text-2xs font-semibold uppercase tracking-wide text-accent-ink">{kindLabel[kind]}</p>
-    <h1 className="mt-1.5 text-page-title text-ink">{item.title}</h1>
-    <div className="mt-3 flex flex-wrap items-center gap-2"><Badge tone={win === 'closed' ? 'danger' : win === 'past_due' || win === 'due_soon' ? 'warn' : 'ok'}>{windowLabel[win]}</Badge></div>
+    <p className="mt-6 text-[13px] text-ink-muted">{kindLabel[kind]}</p>
+    <h1 className="mt-1.5 text-balance break-words text-page-title text-ink">{item.title}</h1>
+    <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge status={WINDOW_STATUS[win]}>{windowLabel[win]}</StatusBadge></div>
     <p className="mt-4 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-ink-muted">{item.instructions ?? 'Follow the lesson instructions and submit your work.'}</p>
     {locked && <Alert tone="warn" className="mt-4 max-w-prose">{locked}</Alert>}
     {!locked && isRobotDemoOnly(item.constraints, item.assignment_type) && <p role="status" className="mt-4 rounded-lg border border-line bg-sunken p-4 text-sm text-ink-muted" data-testid="robot-demo-note">{STUDENT_ROBOT_DEMO_NOTE}</p>}
@@ -113,7 +117,7 @@ export function StudentAssignmentDetail() {
       </div>
       {start.error && <Alert tone="danger" className="mt-4">{start.error instanceof Error ? start.error.message : 'Unable to start attempt.'}</Alert>}
       {history.error && <Alert tone="danger" className="mt-4" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button>}>Your attempts could not be loaded.</Alert>}
-      {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} onOpen={openAttempt} />}
+      {history.data && <AttemptHistory attempts={attempts} kind={kind} token={token} noRetry={noRetry} onOpen={openAttempt} />}
     </section>
     {submittedPractical?.submission_id && <PhysicalDemonstration submissionId={submittedPractical.submission_id} earlierSubmissionIds={earlierPracticals.map((a) => a.submission_id!)} token={token} />}
   </main>;

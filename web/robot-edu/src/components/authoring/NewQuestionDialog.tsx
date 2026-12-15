@@ -3,15 +3,21 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { quizAuthoringApi } from '../../lib/api';
+import { QUIZ_LOCKED_MESSAGE, QUIZ_MISSING_MESSAGE, type AddToQuiz } from './addToQuiz';
 
 type QuestionType = 'single_choice' | 'multiple_choice' | 'true_false';
-type Props = { open: boolean; onClose: () => void; lessonId: string; token: string; onCreated: () => void };
+type Props = { open: boolean; onClose: () => void; lessonId: string; token: string; onCreated: () => void; /** Present only when the quiz draft exists and can be edited. */ addToQuiz?: AddToQuiz; /** The lesson is known to have no quiz draft yet. */ quizMissing?: boolean };
 
 const field = 'mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink';
 const letters = ['a', 'b', 'c', 'd', 'e', 'f'];
 
 /** Authors a school-owned question for this lesson and publishes it (school authors publish their own school's questions). */
-export function NewQuestionDialog({ open, onClose, lessonId, token, onCreated }: Props) {
+export function NewQuestionDialog({ open, onClose, lessonId, token, onCreated, addToQuiz, quizMissing }: Props) {
+  const [addChecked, setAddChecked] = useState(true);
+  const [adding, setAdding] = useState(false);
+  // Set when the question exists but could not be added: only adding may be retried, never creating.
+  const [unadded, setUnadded] = useState<{ versionId: string; locked: boolean; reason?: string } | null>(null);
+  const willAdd = Boolean(addToQuiz) && addChecked;
   const [type, setType] = useState<QuestionType>('single_choice');
   const [stem, setStem] = useState('');
   const [options, setOptions] = useState<string[]>(['', '']);
@@ -25,13 +31,21 @@ export function NewQuestionDialog({ open, onClose, lessonId, token, onCreated }:
   const items = type === 'true_false' ? ['True', 'False'] : options;
   // The API requires the fixed option IDs `true` and `false` for True/False questions; other types use a, b, c...
   const ids = type === 'true_false' ? ['true', 'false'] : items.map((_, i) => letters[i]);
-  const reset = () => { setStem(''); setOptions(['', '']); setCorrect([]); setExplanation(''); setObjectiveId(''); setNewObjective(''); setLocalError(null); setType('single_choice'); };
+  const reset = () => { setStem(''); setOptions(['', '']); setCorrect([]); setExplanation(''); setObjectiveId(''); setNewObjective(''); setLocalError(null); setType('single_choice'); setAddChecked(true); setUnadded(null); };
+  const finish = () => { reset(); onClose(); };
+  const addSaved = async (versionId: string) => {
+    if (!addToQuiz) return;
+    setAdding(true);
+    const [outcome] = await addToQuiz([{ versionId }]);
+    setAdding(false);
+    if (outcome.status === 'failed' || outcome.status === 'locked') setUnadded({ versionId, locked: outcome.status === 'locked', reason: outcome.message }); else finish();
+  };
   const create = useMutation({
     mutationFn: () => quizAuthoringApi.authorQuestion(lessonId, token, {
       content: { type, difficulty, cognitiveLevel: 'understand', stem: stem.trim(), options: items.map((text, i) => ({ id: ids[i], text: text.trim() })), answerKey: correct, ...(explanation.trim() ? { explanation: explanation.trim() } : {}) },
       ...(objectiveId ? { objectiveId } : { newObjective: newObjective.trim() }),
     }),
-    onSuccess: () => { onCreated(); reset(); onClose(); },
+    onSuccess: (created) => { onCreated(); if (willAdd) void addSaved(created.versionId); else finish(); },
   });
   const submit = () => {
     setLocalError(null);
@@ -45,9 +59,13 @@ export function NewQuestionDialog({ open, onClose, lessonId, token, onCreated }:
   };
   const toggle = (id: string) => setCorrect((current) => type === 'multiple_choice' ? (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]) : [id]);
   const message = localError ?? (create.error instanceof Error ? create.error.message : null);
-  return <Dialog open={open} onClose={() => { reset(); onClose(); }} title="New question" size="lg" description="Saved to this course's Question Bank and published for this quiz."
-    footer={<><Button variant="secondary" onClick={() => { reset(); onClose(); }}>Cancel</Button><Button loading={create.isPending} onClick={submit}>Save and publish question</Button></>}>
-    <div className="space-y-3">
+  const busy = adding || (willAdd && create.isPending);
+  const close = () => { if (!busy) finish(); };
+  return <Dialog open={open} onClose={close} title="New question" size="lg" description="Saved to this course's Question Bank and published for this quiz."
+    footer={unadded
+      ? <><Button variant="secondary" onClick={close} disabled={busy}>Close</Button>{!unadded.locked && <Button loading={adding} onClick={() => void addSaved(unadded.versionId)}>Retry</Button>}</>
+      : <><Button variant="secondary" onClick={close} disabled={busy}>Cancel</Button><Button loading={create.isPending || adding} onClick={submit}>{willAdd ? 'Save, publish and add' : 'Save and publish question'}</Button></>}>
+    {unadded ? <div role="alert" className="rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">{unadded.locked ? <p>{QUIZ_LOCKED_MESSAGE}</p> : <><p className="font-medium">Question saved and published, but not added to the quiz.</p>{unadded.reason && <p className="mt-1">{unadded.reason}</p>}</>}</div> : <div className="space-y-3">
       <label className="block text-sm font-medium">Question type
         <select className={field} value={type} onChange={(e) => { setType(e.target.value as QuestionType); setCorrect([]); }}>
           <option value="single_choice">Single choice</option><option value="multiple_choice">Multiple choice</option><option value="true_false">True / false</option>
@@ -71,7 +89,9 @@ export function NewQuestionDialog({ open, onClose, lessonId, token, onCreated }:
           {objectives.data?.map((o) => <option key={o.id} value={o.id}>{o.code} · {o.description}</option>)}
         </select></label>
       {!objectiveId && <label className="block text-sm font-medium">New learning outcome<input className={field} value={newObjective} onChange={(e) => setNewObjective(e.target.value)} placeholder="Learners can …" /></label>}
+      {addToQuiz && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={addChecked} onChange={(e) => setAddChecked(e.target.checked)} />Add to this quiz</label>}
+      {quizMissing && <p className="text-sm text-ink-muted">{QUIZ_MISSING_MESSAGE}</p>}
       {message && <p role="alert" className="text-sm text-danger">{message}</p>}
-    </div>
+    </div>}
   </Dialog>;
 }

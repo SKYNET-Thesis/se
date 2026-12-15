@@ -1,11 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { progressionApi, type QuizPerformanceRating, type QuizResultAnalytics, type QuizResultBucket } from '../../lib/api';
-import { Badge, type BadgeTone } from '../ui/Badge';
+import { assignmentApi, learnerApi, progressionApi, type QuizResultAnalytics, type QuizResultBucket } from '../../lib/api';
+import { studentLearningKeys } from '../../queries/studentLearningQueries';
+import { nextAction, windowState } from '../submission/submissionState';
+import { notPassedStatus } from '../ui/statusTones';
+import { Alert } from '../ui/Alert';
+import { LoadingState } from '../ui/LoadingState';
+import { StatusBadge } from '../ui/StatusBadge';
 import { formatPercent } from '../../utils/format';
 
-const RATING_TONE: Record<QuizPerformanceRating, BadgeTone> = { Excellent: 'ok', Good: 'ok', Satisfactory: 'accent', 'Needs Improvement': 'warn', 'Needs Review': 'danger' };
-const SEGMENT_CLASS = ['text-accent', 'text-warn', 'text-ink-muted'];
+// Question types are categories, not states: shades of one hue, never a status colour.
+const SEGMENT_CLASS = ['text-accent', 'text-ink-subtle', 'text-line-strong'];
 const pct = (value: number | null) => formatPercent(value, 'N/A');
 const pts = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
@@ -44,7 +49,7 @@ export function reviewPath(target: { courseId: string; lessonId: string; activit
   return `/courses/${target.courseId}/lessons/${target.lessonId}${target.activityId ? `/activities/${target.activityId}` : ''}`;
 }
 
-export function QuizResultView({ data, retakeTo }: { data: QuizResultAnalytics; retakeTo?: string }) {
+export function QuizResultView({ data, retakeTo, noRetry }: { data: QuizResultAnalytics; retakeTo?: string; /** True when no further attempt is possible. */ noRetry?: boolean }) {
   const { overall, byType, byDifficulty, byTopic, byObjective, metadata } = data.analytics;
   const rec = data.recommendations;
   return <section aria-label="Quiz performance" className="mt-6 space-y-6 border-t border-line pt-6">
@@ -52,9 +57,9 @@ export function QuizResultView({ data, retakeTo }: { data: QuizResultAnalytics; 
     <div className="flex flex-wrap items-center gap-6">
       <ScoreRing value={overall.weightedScore} label={`Weighted score ${pct(overall.weightedScore)}`} />
       <div className="space-y-2 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={data.passed ? 'ok' : 'danger'} dot><span data-testid="quiz-pass-fail">{data.passed ? 'PASS' : 'FAIL'}</span></Badge>
-          {overall.rating && <Badge tone={RATING_TONE[overall.rating]}><span data-testid="quiz-rating">{overall.rating}</span></Badge>}
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusBadge status={data.passed ? 'passed' : notPassedStatus(noRetry)} className="font-semibold"><span data-testid="quiz-pass-fail">{data.passed ? 'PASS' : 'FAIL'}</span></StatusBadge>
+          {overall.rating && <span data-testid="quiz-rating" className="text-[13px] text-ink-muted">{overall.rating}</span>}
         </div>
         <p data-testid="quiz-points-summary"><strong>{pts(data.earnedPoints)}</strong> of <strong>{pts(data.possiblePoints)}</strong> points earned{data.passPercent !== null && <> · pass mark {data.passPercent}%</>}</p>
         <p data-testid="quiz-counts">{overall.correct} correct · {overall.incorrect} incorrect · {overall.unanswered} unanswered ({overall.total} questions)</p>
@@ -87,22 +92,27 @@ export function QuizResultView({ data, retakeTo }: { data: QuizResultAnalytics; 
       {rec.items.length === 0
         ? <p className="mt-1 text-sm text-ink-muted" role="status">{rec.note}</p>
         : <>
-          <ul className="mt-2 space-y-3">{rec.items.map((item) => <li key={item.objectiveId} className="rounded-lg border border-line p-3 text-sm" data-testid="quiz-recommendation">
-            <div className="flex flex-wrap items-center gap-2"><Badge tone={item.priority === 'High' ? 'danger' : item.priority === 'Medium' ? 'warn' : 'neutral'}>{item.priority} priority</Badge><span className="font-medium">{item.topic}</span>{item.target.lessonTitle !== item.topic && <span className="text-ink-subtle">· {item.target.lessonTitle}</span>}</div>
+          <ul className="mt-2 divide-y divide-line border-y border-line">{rec.items.map((item) => <li key={item.objectiveId} className="py-3 text-sm" data-testid="quiz-recommendation">
+            <div className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium">{item.topic}</span>{item.target.lessonTitle !== item.topic && <span className="text-ink-subtle">· {item.target.lessonTitle}</span>}<span className={`ml-auto text-xs ${item.priority === 'High' ? 'font-medium text-warn' : 'text-ink-muted'}`}>{item.priority} priority</span></div>
             <p className="mt-1">{item.reason}</p>
-            <Link className="mt-2 inline-block font-medium text-accent-ink underline" to={reviewPath(item.target)}>Review Lesson{item.targetKind === 'section' ? ': ' + item.topic : ''}</Link>
+            <Link className="mt-2 inline-block font-medium text-accent-ink underline underline-offset-4 hover:text-accent-hover" to={reviewPath(item.target)}>Review Lesson{item.targetKind === 'section' ? ': ' + item.topic : ''}</Link>
           </li>)}</ul>
           <p className="mt-2 text-2xs text-ink-subtle">{rec.note}</p>
         </>}
     </div>
-    {retakeTo && <p className="text-sm"><Link className="font-medium text-accent-ink underline" to={retakeTo}>Retake quiz (if attempts remain) or review attempts</Link></p>}
+    {retakeTo && <p className="text-sm"><Link className="font-medium text-accent-ink underline underline-offset-4 hover:text-accent-hover" to={retakeTo}>Retake quiz (if attempts remain) or review attempts</Link></p>}
   </section>;
 }
 
 /** Fetches the learner's own released quiz result analytics; the basic result above stays usable if this is unavailable. */
-export function QuizResultDashboard({ attemptId, token, retakeTo }: { attemptId: string; token: string; retakeTo?: string }) {
+export function QuizResultDashboard({ attemptId, token, classroomAssignmentId, retakeTo }: { attemptId: string; token: string; classroomAssignmentId: string; retakeTo?: string }) {
+  // Same rule and cache as the assignment page. Until both are known, a fail stays a warning.
+  const enabled = !!token && !!classroomAssignmentId;
+  const assignment = useQuery({ queryKey: studentLearningKeys.assignment(classroomAssignmentId), queryFn: () => assignmentApi.detail(classroomAssignmentId, token), enabled });
+  const history = useQuery({ queryKey: studentLearningKeys.history(classroomAssignmentId), queryFn: () => learnerApi.attemptHistory(classroomAssignmentId, token), enabled, refetchOnMount: 'always' });
+  const noRetry = !!assignment.data && !!history.data && nextAction(history.data, windowState(assignment.data), assignment.data.max_attempts).kind === 'blocked';
   const query = useQuery({ queryKey: ['quiz-result-analytics', attemptId], queryFn: () => progressionApi.quizResult(attemptId, token), enabled: !!token && !!attemptId, retry: 1, staleTime: Infinity });
-  if (query.isPending) return <p className="mt-4 text-sm text-ink-muted" role="status">Loading performance analysis…</p>;
-  if (query.isError || !query.data) return <p className="mt-4 text-sm text-ink-muted" role="status">Detailed performance analysis is not available right now.</p>;
-  return <QuizResultView data={query.data} retakeTo={retakeTo} />;
+  if (query.isPending) return <LoadingState compact className="mt-4 justify-start px-0" label="Loading performance analysis…" />;
+  if (query.isError || !query.data) return <Alert tone="info" className="mt-4">Detailed performance analysis is not available right now.</Alert>;
+  return <QuizResultView data={query.data} retakeTo={retakeTo} noRetry={noRetry} />;
 }

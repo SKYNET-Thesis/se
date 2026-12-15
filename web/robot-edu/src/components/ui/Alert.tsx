@@ -17,13 +17,15 @@ interface AlertProps {
   children?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
+  /** -1 lets a page move focus to the message. */
+  tabIndex?: number;
 }
 
 /** Inline message. Errors and warnings are announced (role=alert); info/success are polite status. */
-export function Alert({ tone = 'info', title, children, action, className }: AlertProps) {
+export const Alert = React.forwardRef<HTMLDivElement, AlertProps>(function Alert({ tone = 'info', title, children, action, className, tabIndex }, ref) {
   const { box, icon: Icon } = STYLE[tone];
   return (
-    <div role={tone === 'danger' || tone === 'warn' ? 'alert' : 'status'} className={cn('flex items-start gap-3 rounded-lg border px-4 py-3 text-sm', box, className)}>
+    <div ref={ref} tabIndex={tabIndex} role={tone === 'danger' || tone === 'warn' ? 'alert' : 'status'} className={cn('flex items-start gap-3 rounded-lg border px-4 py-3 text-sm', box, className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
@@ -32,4 +34,4 @@ export function Alert({ tone = 'info', title, children, action, className }: Ale
       {action && <div className="shrink-0">{action}</div>}
     </div>
   );
-}
+});

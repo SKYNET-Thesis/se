@@ -1,0 +1,37 @@
+VISTA - acceptance without robot hardware, 2026-12-15
+Code: tree of main 56d73807ff9726b1c30d6736f6e4308e6a618d16 (se#363). Isolated local stack: PostgreSQL 17 on tmpfs, API, local sign-in stub,
+Simulation Edge process (MuJoCo), fake follower. Desktop: the INSTALLED VISTA Lab Station 0.3.13 with a throwaway profile. No robot, no Production write.
+
+Browser runs on this machine (one spec at a time):
+  ten-student-chain            10/10  submit (MuJoCo) -> instructor -> approve/reject -> Desktop queue -> approval safety -> fake run -> Stop
+  python-lab                    6/6   (the defense fixture has no lessonId; one lesson of the class was added to a copy of the fixture)
+  python-editor-qa              1/1
+  blockly-drawer                4/4
+  ide-ux-browser                4/4   Python IDE with twin beside the editor; Blockly generation and simulation
+  notification-center           3/3   four kinds, read state, deep link, other people's notices never shown, device toast only for the admin
+  notification-visual           3/3
+  ai-models-browser             3/3
+  edge-devices-robot            1/1
+  course-import-export-browser  3/4   the XLSX case needs the Python package openpyxl, absent on this machine; CI installs it and passed
+A first batch was invalid: two Playwright runs were started at once and fought over port 4273. The numbers above are the sequential rerun.
+
+CI on se#363 (same tree): fresh-bootstrap, e2e-lms (incl. lms-security-matrix, lab-session-management, website-notifications),
+e2e-demo, e2e-robot-sim (web-closure, fake-follower-chain, ide-ux-browser) all SUCCESS.
+
+Not run: blockly-simulation.spec (needs the older WF-03 fixture), digital-twin-*.spec (separate twin service, not set up here),
+any logged-in smoke on Production, anything on a physical arm.
+
+Follow-up (same day, after the request to finish the software acceptance):
+  course-import-export-browser  4/4   with openpyxl 3.1.5 in an isolated venv (the XLSX case now passes)
+  edge-devices-robot            1/1
+  lab-session-management        NOT PASSED here (1 failed on the defense dataset; CI runs it on the integration stack and passed). Not investigated.
+Open PRs #351 + #364 + #365 merged together on top of main 56d7380 in a throwaway worktree: no conflicts, tsc clean, Web unit tests 234 files / 1714 tests passed.
+
+== Vòng cuối 2026-12-15 (bản gộp main+#364+#365+#351, stack tích hợp cô lập, PostgreSQL/API thật) ==
+- F11 trình duyệt: 2/2 đạt. e2e-lms trên bản gộp: 37/38 → hỏng qb-import do mặc định mới của #351; thêm 3 spec cùng lý do; sửa tương thích ngược trong se#367 (4/4 đạt trên main và trên bản gộp).
+- lab-session-management: hỏng trên bộ dữ liệu defense nhưng đạt 4/4 trên stack tích hợp → lỗi fixture (thiếu dữ liệu), không phải sản phẩm.
+- Đổi robot cho trạm (se#366): DB spec 6/6 + unit 2/2, Web vitest 5/5, Playwright edge-device-change-robot đạt; ảnh trong robot-management/.
+- blockly-simulation: đạt (fixture WF-03). Digital Twin: attempt-scope 1/1, browser-viewer 1/1 (Twin thật, uv --frozen --offline từ cache, venv ngoài repo), revocation 6/6, websocket-revocation 11/11 → VERIFIED (mô phỏng). Hai spec revocation dùng chung dữ liệu nên phải chạy mỗi file trên stack sạch (chạy chồng thì 409 phân bổ trùng, lỗi dữ liệu không phải sản phẩm). WF03 mujoco/safety: không chạy lại vòng này.
+- Production smoke các PR mới: NOT_RUN (chưa deploy). Robot SO-101 thật: BLOCKED_BY_HARDWARE.
+
+- Change robot (se#366) sau khi thêm tiến trình/Done: Web vitest 5/5, Playwright đạt; ảnh trước/trong (loading)/xung đột/sau (Done + mã) trong robot-management/.

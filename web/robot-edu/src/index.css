@@ -37,6 +37,9 @@
   --highlight-ink: 199 74 18;
   --highlight-soft: 254 236 226;
   --ocean: 196 231 229;
+  /* Foreground on the ink navigation surface. Kept apart from on-accent so the accent can change without repainting it.
+     On ink: full 15.6:1, /75 about 9:1, /60 about 6:1. */
+  --on-ink: 255 255 255;
 }
 html,
 body,

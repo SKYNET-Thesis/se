@@ -1,10 +1,10 @@
 import type { ApiAttemptHistoryItem } from '../../lib/api';
+import type { StatusKey } from '../ui/statusTones';
 import { isBlocklyAssignment, isPythonAssignment } from '../../lib/pythonLabModel';
 
 /** Pure presentation rules for the student assignment lifecycle (no I/O, unit tested). */
 export type AssignmentKind = 'quiz' | 'programming' | 'python' | 'blockly' | 'other';
 export type WindowState = 'not_open' | 'open' | 'due_soon' | 'past_due' | 'closed';
-export type AttemptTone = 'neutral' | 'accent' | 'ok' | 'warn';
 
 export function assignmentKind(constraints: unknown): AssignmentKind {
   const kind = constraints && typeof constraints === 'object' && !Array.isArray(constraints) ? (constraints as { kind?: unknown }).kind : undefined;
@@ -40,12 +40,12 @@ export const windowLabel: Record<WindowState, string> = {
   not_open: 'Not open yet', open: 'Open', due_soon: 'Due soon', past_due: 'Past due (late work still accepted)', closed: 'Closed',
 };
 
-export function attemptPresentation(attempt: Pick<ApiAttemptHistoryItem, 'status' | 'grading_released' | 'passed' | 'submission_id'>, kind: AssignmentKind): { label: string; tone: AttemptTone; final: boolean } {
-  if (attempt.status === 'in_progress') return { label: 'In progress', tone: 'accent', final: false };
-  if (attempt.status === 'abandoned') return { label: 'Abandoned', tone: 'neutral', final: true };
-  if (kind === 'quiz') return { label: attempt.passed ? 'Passed' : 'Not passed', tone: attempt.passed ? 'ok' : 'warn', final: true };
-  if (attempt.grading_released) return { label: 'Graded', tone: 'ok', final: true };
-  return { label: attempt.status === 'evaluated' ? 'Evaluated · awaiting review' : 'Submitted · awaiting review', tone: 'neutral', final: true };
+export function attemptPresentation(attempt: Pick<ApiAttemptHistoryItem, 'status' | 'grading_released' | 'passed' | 'submission_id'>, kind: AssignmentKind): { label: string; status: StatusKey; final: boolean } {
+  if (attempt.status === 'in_progress') return { label: 'In progress', status: 'inProgress', final: false };
+  if (attempt.status === 'abandoned') return { label: 'Abandoned', status: 'abandoned', final: true };
+  if (kind === 'quiz') return { label: attempt.passed ? 'Passed' : 'Not passed', status: attempt.passed ? 'passed' : 'notPassed', final: true };
+  if (attempt.grading_released) return { label: 'Graded', status: 'released', final: true };
+  return { label: attempt.status === 'evaluated' ? 'Evaluated · awaiting review' : 'Submitted · awaiting review', status: 'awaitingReview', final: true };
 }
 
 /** Which action the primary button offers: resume the open attempt, start a new one, or nothing. */

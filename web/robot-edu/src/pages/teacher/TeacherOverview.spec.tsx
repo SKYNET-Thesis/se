@@ -30,14 +30,15 @@ describe('TeacherOverview', () => {
       : []));
     await mount();
     const text = container.textContent!;
-    expect(text).toContain('Robotics A'); expect(text).toContain('12 students · 4 assignments'); expect(text).toContain('8 students · 1 assignment');
-    expect(text).toContain('2 to review'); expect(text).toContain('Nothing to review');
+    expect(text).toContain('Robotics A');
+    const rows = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rows).toEqual([['Robotics AVISTA Demo School', '12', '4', '2', 'Open'], ['Robotics BVISTA Demo School', '8', '1', '—', 'Open']]);
     const summary = container.querySelector('section[aria-label="Summary"]')!.textContent!;
     expect(summary).toContain('20'); // students 12 + 8
     expect(summary).toContain('Awaiting your review2');
     const links = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-    expect(links).toContain('/teacher/classes/c1'); expect(links).toContain('/teacher/submissions?classroomId=c1');
-    expect(links).not.toContain('/teacher/submissions?classroomId=c2'); // nothing to review there
+    expect(links).toContain('/teacher/classes/c1'); expect(links).toContain('/teacher/submissions?classroomId=c1&stage=awaiting');
+    expect(links.filter((href) => href?.includes('classroomId=c2'))).toEqual([]); // nothing to review there
   });
 
   it('never invents a count: while a classroom cannot be counted the total is a dash', async () => {
@@ -45,7 +46,8 @@ describe('TeacherOverview', () => {
     mocks.submissions.mockRejectedValue(new Error('boom'));
     await mount();
     expect(container.querySelector('section[aria-label="Summary"]')!.textContent).toContain('Awaiting your review—');
-    expect(container.textContent).not.toContain('to review');
+    expect(container.querySelector('tbody')?.textContent).toContain('Unavailable');
+    expect(container.querySelector('a[href*="stage=awaiting"]')).toBeNull();
   });
 
   it('shows the empty state and the API error', async () => {

@@ -72,6 +72,19 @@ describe('Badge / Alert / LoadingState', () => {
   });
 });
 
+describe('Tabs counts', () => {
+  it('shows a pill by default and plain muted text when asked', async () => {
+    const items = [{ id: 'a', label: 'A', count: 3 }];
+    await render(<Tabs label="Demo" value="a" onChange={() => undefined} items={items} />);
+    expect(container.querySelector('[role="tab"] span')?.className).toContain('bg-sunken');
+    await render(<Tabs label="Demo" value="a" onChange={() => undefined} items={items} plainCounts />);
+    const count = container.querySelector('[role="tab"] span');
+    expect(count?.textContent).toBe('3');
+    expect(count?.className).toContain('text-ink-muted');
+    expect(count?.className).not.toContain('bg-');
+  });
+});
+
 describe('Tabs keyboard', () => {
   const tabs = () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
   it('arrows wrap, Home/End jump, roving tabindex follows selection', async () => {

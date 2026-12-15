@@ -6,10 +6,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PracticalTemplatePicker } from '../../components/assignments/PracticalTemplatePicker';
 import { CriteriaEditor, PracticalTypePicker, ProgrammingContent } from '../../components/assignments/PracticalAuthoring';
+import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Field, inputClasses } from '../../components/ui/Field';
+import { LoadingState } from '../../components/ui/LoadingState';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { UNSAVED_MESSAGE, useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning';
 import { AssignmentConfigPanel } from '../../components/assignments/AssignmentConfigPanel';
@@ -75,7 +77,7 @@ export function TeacherAssignmentEditor() {
   const [touched, setTouched] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   // The Publish button sits in the sticky footer and the reason for a refusal at the top of the form: bring it into view.
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [publishRequests, setPublishRequests] = useState(0);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -218,8 +220,9 @@ export function TeacherAssignmentEditor() {
       </div>
       <p className="mt-1.5 text-[15px] text-ink-muted">{readOnly && existingMode ? 'Published assignments are read-only so that students always see the content they were given.' : 'Drafts are saved in the classroom and stay hidden from students until you publish them.'}</p>
 
-      {(queryError || actionError) && <p ref={errorRef} tabIndex={-1} role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">{actionError ?? (queryError instanceof Error ? queryError.message : 'Assignment data could not be loaded.')}</p>}
-      {missing && <p role="alert" className="mt-5 border-l-4 border-danger bg-danger-soft p-3 text-sm text-danger">Assignment was not found in this classroom.</p>}
+      {(queryError || actionError) && <Alert ref={errorRef} tabIndex={-1} tone="danger" className="mt-5">{actionError ?? (queryError instanceof Error ? queryError.message : 'Assignment data could not be loaded.')}</Alert>}
+      {missing && <Alert tone="danger" className="mt-5">Assignment was not found in this classroom.</Alert>}
+      {existingMode && assignments.isLoading && <LoadingState compact className="mt-4 justify-start px-0" label="Loading assignment…" />}
       {existingMode && existing?.status === 'published' && (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' && (
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-md border border-line p-3 text-sm">
           <Button variant="secondary" size="sm" loading={unpublish.isPending} disabled={unpublish.isPending} onClick={() => unpublish.mutate()}>Unpublish assignment</Button>

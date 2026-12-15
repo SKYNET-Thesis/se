@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -10,7 +10,7 @@ import { edgeDevicesApi, type SchoolRobotOption } from '../../lib/edgeDevicesApi
 import { CONNECTIVITY_LABEL, STATUS_LABEL, absoluteApiBase, actionsFor, codeExpired, connectivity, enrollCommand, lastSeenText, validName, type Connectivity, type EdgeDevice } from '../../lib/edgeDevicesModel';
 
 const TONE: Record<Connectivity, 'ok' | 'neutral' | 'warn' | 'danger'> = { online: 'ok', offline: 'warn', waiting: 'neutral', blocked: 'danger' };
-type Issued = { deviceName: string; code: string; expiresAt: string; robotName: string | null };
+type Issued = { deviceName: string; code: string; expiresAt: string; robotName: string | null; done?: string };
 const apiBase = () => absoluteApiBase(((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL) ?? '/api/v1', window.location.origin);
 
 /** School Admin: manage the Edge devices of THEIR school. The enrolment code is shown once, kept only in memory, and never written to storage. */
@@ -29,6 +29,9 @@ export function EdgeDevices() {
   const [issued, setIssued] = useState<Issued | null>(null);
   const [confirming, setConfirming] = useState<{ id: string; reason: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  // "Change robot": one request does the whole job, so there is one real loading state and one result; the ref stops a double click from sending it twice.
+  const [changing, setChanging] = useState<{ id: string; robotId: string; name: string; error: string | null } | null>(null);
+  const changeInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!token || !orgId) return;
@@ -51,6 +54,18 @@ export function EdgeDevices() {
     try { const r = await edgeDevicesApi.register(token, orgId, name, robotId || undefined); setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(robotId) }); setName(''); setRobotId(''); setCopied(false); await refresh(); }
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not add the device.'); }
     finally { setBusy(null); }
+  };
+  const changeRobot = async () => {
+    if (!orgId || !changing || changeInFlight.current || !changing.robotId || !validName(changing.name)) return;
+    changeInFlight.current = true; setBusy(`c${changing.id}`); setError(null); setChanging({ ...changing, error: null });
+    try {
+      const r = await edgeDevicesApi.replaceRobot(token, orgId, changing.id, changing.robotId, changing.name);
+      setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(changing.robotId), done: `Done. The robot was changed: “${r.replaced.name}” is revoked and “${r.device.name}” is ready for ${robotName(changing.robotId)}.` });
+      setChanging(null); setCopied(false); await refresh();
+    } catch (e) {
+      // Nothing is half-done: the server either replaced the device or changed nothing. Keep the form so the user can fix the cause and try again.
+      setChanging((current) => (current ? { ...current, error: e instanceof ApiError ? e.message : 'The robot could not be changed. Nothing was changed; try again.' } : current));
+    } finally { changeInFlight.current = false; setBusy(null); }
   };
   // A station for a real robot is set up inside VISTA Lab Station, which takes the code itself; a simulation computer runs the agent command.
   const command = issued ? (issued.robotName ? issued.code : enrollCommand(apiBase(), issued.code)) : '';
@@ -76,6 +91,7 @@ export function EdgeDevices() {
         </div>
         {issued && (
           <div className="space-y-2 rounded-md border border-warn/40 bg-warn-soft p-3" role="status" data-testid="enrollment-panel">
+            {issued.done && <p className="text-sm font-semibold text-success" data-testid="change-done">{issued.done}</p>}
             <p className="text-sm font-medium">Enrollment code for “{issued.deviceName}” — shown once, valid until {new Date(issued.expiresAt).toLocaleString()}{codeExpired(issued.expiresAt) ? ' (expired)' : ''}.</p>
             <p className="text-sm text-ink-muted">{issued.robotName ? `For the station of ${issued.robotName}: open VISTA Lab Station → Robot Setup and paste this code.` : 'On the Ubuntu computer, run:'}</p>
             <pre className="overflow-x-auto rounded bg-surface p-2 text-xs" data-testid="enroll-command">{command}</pre>
@@ -107,8 +123,28 @@ export function EdgeDevices() {
                         {actionsFor(d.status).includes('suspend') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`s${d.id}`, () => edgeDevicesApi.suspend(token, orgId, d.id))}>Suspend</Button>}
                         {actionsFor(d.status).includes('resume') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`r${d.id}`, () => edgeDevicesApi.resume(token, orgId, d.id))}>Resume</Button>}
                         {actionsFor(d.status).includes('reenroll') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`e${d.id}`, async () => { const r = await edgeDevicesApi.reenroll(token, orgId, d.id); setIssued({ deviceName: d.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(d.robotId) }); setCopied(false); })}>Re-enroll</Button>}
+                        {d.robotId && d.status !== 'revoked' && robots.some((r) => r.id !== d.robotId) && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => { const next = robots.find((r) => r.id !== d.robotId); setChanging({ id: d.id, robotId: next?.id ?? '', name: next ? `${next.name} station` : '', error: null }); }}>Change robot</Button>}
                         {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
                       </div>
+                      {changing?.id === d.id && (
+                        <div className="mt-2 w-72 max-w-full space-y-2 rounded border border-line p-2" role="group" aria-label={`Change the robot of ${d.name}`}>
+                          <p className="text-xs">Now serving <strong>{robotName(d.robotId)}</strong>. Choose the robot this station should serve instead.</p>
+                          <label className="block text-xs">New robot
+                            <select className="mt-1 block h-8 w-full rounded border border-line bg-surface px-2 text-xs" value={changing.robotId} aria-label="New robot" onChange={(e) => { const next = robots.find((r) => r.id === e.target.value); setChanging({ ...changing, robotId: e.target.value, name: next ? `${next.name} station` : changing.name, error: null }); }}>
+                              {robots.filter((r) => r.id !== d.robotId).map((r) => <option key={r.id} value={r.id}>{r.name} · {r.serialNo}</option>)}
+                            </select>
+                          </label>
+                          <label className="block text-xs">Name of the new device
+                            <input className="mt-1 block h-8 w-full rounded border border-line px-2 text-xs" value={changing.name} maxLength={120} aria-label="Name of the new device" onChange={(e) => setChanging({ ...changing, name: e.target.value, error: null })} />
+                          </label>
+                          <p className="text-xs text-ink-muted">This device is revoked (it keeps its record) and a new device for the chosen robot is created with a one-time code. It is refused, and nothing changes, while the current robot has an open Lab Session or an approved or running program. Calibration, limits and ownership are not touched.</p>
+                          {busy === `c${d.id}` && <p role="status" className="text-xs text-ink-muted" data-testid="change-progress">Changing the robot and creating the new code… please wait.</p>}
+                          {changing.error && <p role="alert" className="text-xs text-danger">{changing.error}</p>}
+                          <div className="flex flex-wrap gap-1">
+                            <Button size="sm" variant="danger" loading={busy === `c${d.id}`} disabled={busy !== null || !changing.robotId || !validName(changing.name)} onClick={() => void changeRobot()}>Change robot and generate code</Button>
+                            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setChanging(null)}>Cancel</Button>
+                          </div>
+                        </div>)}
                       {confirming?.id === d.id && (
                         <div className="mt-2 space-y-1 rounded border border-danger/30 p-2" role="group" aria-label={`Revoke ${d.name}`}>
                           <p className="text-xs">Revoking permanently stops this device from receiving jobs. This cannot be undone (register a new device instead).</p>
