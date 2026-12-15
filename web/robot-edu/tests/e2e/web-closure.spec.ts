@@ -182,7 +182,7 @@ test('Instructor Approval in the UI: eligible submission -> Approve (fake follow
   await expect(page.getByRole('dialog')).toContainText('Approved'); await expect(page.getByRole('button', { name: /^Start/ })).toHaveCount(0);   // the Instructor can only follow or Stop: the Operator starts it
   await page.keyboard.press('Escape');
   const again = await call(page, itoken, 'POST', `/submissions/${bl}/robot-executions`, { robotId: robot });
-  expect(again.status).toBe(409); expect(again.body.code).toBe('ROBOT_BUSY');
+  expect(again.status).toBe(409); expect(again.body.code).toBe('ALREADY_APPROVED');
   const physical = await call(page, itoken, 'POST', `/submissions/${py}/robot-executions`, { robotId: robot, physical: true });
   expect(physical.status).toBe(403); expect(physical.body.code).toBe('PHYSICAL_EXECUTION_BLOCKED');
 

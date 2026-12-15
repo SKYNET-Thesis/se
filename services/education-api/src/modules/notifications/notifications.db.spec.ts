@@ -201,6 +201,23 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       expect(rows[0]!.action_url).toBe('/python-lab');
     });
 
+    it('a student is never told about stations or waiting robot runs, although the student role holds robot.control', async () => {
+      if (!present) return;
+      const w = await world(); const student = w.student.user.id;
+      const studentRole = (await db.roles.findFirst({ where: { code: 'student', scope: 'organization' } })) ?? await db.roles.create({ data: { code: 'student', name: 'Student', scope: 'organization' } });
+      const control = await db.permissions.upsert({ where: { code: 'robot.control' }, create: { code: 'robot.control' }, update: {} });
+      await db.role_permissions.createMany({ data: [{ role_id: studentRole.id, permission_id: control.id }], skipDuplicates: true });
+      await db.memberships.update({ where: { id: w.student.membership.id }, data: { role_id: studentRole.id } });
+      expect(await notifications.operators(w.x.org.id)).toEqual([w.operator.user.id]);
+      await w.session();
+      await executions.approve(w.teacherUser, w.submission.id, { robotId: w.robot.id });
+      expect(await types(w.operator.user.id)).toEqual(['execution.ready']);
+      const dev = await w.device();
+      await db.$executeRaw`UPDATE public.robot_devices SET status='active', public_key=${`pk-${randomUUID()}`}, key_fingerprint=${`fp-${randomUUID()}`}, last_seen_at=now()-interval '20 minutes' WHERE id=${(dev as unknown as { id: string }).id}::uuid`;
+      await sweeper.devices();
+      expect((await mine(w.operator.user.id)).some((n) => n.event_type === 'device.disconnected')).toBe(true);
+      expect((await mine(student)).filter((n) => /^(device|execution)\./.test(n.event_type))).toEqual([]);
+    });
     it('school admin: new device, AI model registered / activated / failed; operator + admin: device lost and back; members; deadlines; pending grading', async () => {
       if (!present) return;
       const w = await world(); const adminId = w.admin.user.id;

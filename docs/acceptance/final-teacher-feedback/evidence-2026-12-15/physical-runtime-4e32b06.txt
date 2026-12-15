@@ -1,0 +1,6 @@
+Physical Edge runtime on the station, 2026-12-15. No robot connected; no motor command.
+Runtime: ~/.local/share/vista-edge/release-4e32b06 (execution.json agentDir; previous: release-5415cb2)
+Python:  ~/.local/share/vista-edge/venv-physical-mj317 (previous: venv-physical)
+         lerobot 0.6.0 (from the LeLab install), mujoco 3.17.0 (the pinned version), numpy 2.2.6, cryptography 51.0.0
+Tests:   full source extract at 4e32b06, station environment: Ran 145 tests, OK, none skipped (SO-101 adapter tests use a fake bus)
+Unchanged: commissioning.json, so101-pair.json, edge identities, profiles. Rollback copies: execution.json.before-4e32b06, execution.json.before-mj317

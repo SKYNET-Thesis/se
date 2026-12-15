@@ -27,7 +27,7 @@ export function NotificationToasts() {
   }, [items, ready]);
   const dismiss = useCallback((id: string) => setToasts((list) => list.filter((toast) => toast.id !== id)), []);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed right-3 top-[4.25rem] z-[60] flex w-[min(92vw,380px)] flex-col gap-2.5" data-testid="notification-toasts">
+    <div aria-live="polite" className="pointer-events-none fixed bottom-3 right-3 z-[60] flex w-[min(92vw,380px)] flex-col-reverse gap-2.5 lg:bottom-auto lg:top-[4.25rem] lg:flex-col" data-testid="notification-toasts">
       <AnimatePresence initial={false}>
         {toasts.map((toast) => <Toast key={toast.id} toast={toast} onDismiss={dismiss} />)}
       </AnimatePresence>

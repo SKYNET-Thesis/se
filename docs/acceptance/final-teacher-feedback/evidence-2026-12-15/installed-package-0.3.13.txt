@@ -1,0 +1,10 @@
+PASS startup: the Operator sign-in screen renders
+PASS login 3D SO-101: URDF and all meshes loaded, canvas drawn
+PASS offline assets: 20 page requests, none outside the package
+PASS no renderer errors. Screenshot: /tmp/vista-installed-login.png
+PASS Wrong or missing Follower: exact failed step, recovery hint, no stack trace, nothing provisioned
+PASS one click: confirmation, real stages, ROBOT CONNECTED, binding verified, calibration untouched, physical off
+PASS Advanced Diagnostics are read only and show the configuration
+PASS a second run reuses the identity, changes no file and creates no device
+PASS no renderer errors
+5 checks passed. Screenshots: /tmp/vista-installed-shots

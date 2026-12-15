@@ -6,11 +6,11 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { ApiError } from '../../lib/api';
-import { edgeDevicesApi } from '../../lib/edgeDevicesApi';
+import { edgeDevicesApi, type SchoolRobotOption } from '../../lib/edgeDevicesApi';
 import { CONNECTIVITY_LABEL, STATUS_LABEL, absoluteApiBase, actionsFor, codeExpired, connectivity, enrollCommand, lastSeenText, validName, type Connectivity, type EdgeDevice } from '../../lib/edgeDevicesModel';
 
 const TONE: Record<Connectivity, 'ok' | 'neutral' | 'warn' | 'danger'> = { online: 'ok', offline: 'warn', waiting: 'neutral', blocked: 'danger' };
-type Issued = { deviceName: string; code: string; expiresAt: string };
+type Issued = { deviceName: string; code: string; expiresAt: string; robotName: string | null };
 const apiBase = () => absoluteApiBase(((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL) ?? '/api/v1', window.location.origin);
 
 /** School Admin: manage the Edge devices of THEIR school. The enrolment code is shown once, kept only in memory, and never written to storage. */
@@ -23,6 +23,8 @@ export function EdgeDevices() {
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [robots, setRobots] = useState<SchoolRobotOption[]>([]);
+  const [robotId, setRobotId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [confirming, setConfirming] = useState<{ id: string; reason: string } | null>(null);
@@ -35,15 +37,23 @@ export function EdgeDevices() {
   }, [token, orgId]);
   useEffect(() => { void refresh(); const id = window.setInterval(() => { void refresh(); }, 10_000); return () => window.clearInterval(id); }, [refresh]);
 
+  useEffect(() => {
+    if (!token || !orgId) return;
+    // Without the list only a simulation device can be added; the rest of the page does not depend on it.
+    edgeDevicesApi.robots(token, orgId).then((rows) => setRobots(rows.filter((r) => r.adminState !== 'retired'))).catch(() => setRobots([]));
+  }, [token, orgId]);
+  const robotName = (id: string | null) => (id ? robots.find((r) => r.id === id)?.name ?? 'Assigned robot' : null);
+
   const act = async (key: string, fn: () => Promise<unknown>) => { setBusy(key); setError(null); try { await fn(); await refresh(); } catch (e) { setError(e instanceof ApiError ? e.message : 'The action failed.'); } finally { setBusy(null); } };
   const add = async () => {
     if (!orgId || !validName(name)) return;
     setBusy('add'); setError(null);
-    try { const r = await edgeDevicesApi.register(token, orgId, name); setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt }); setName(''); setCopied(false); await refresh(); }
+    try { const r = await edgeDevicesApi.register(token, orgId, name, robotId || undefined); setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(robotId) }); setName(''); setRobotId(''); setCopied(false); await refresh(); }
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not add the device.'); }
     finally { setBusy(null); }
   };
-  const command = issued ? enrollCommand(apiBase(), issued.code) : '';
+  // A station for a real robot is set up inside VISTA Lab Station, which takes the code itself; a simulation computer runs the agent command.
+  const command = issued ? (issued.robotName ? issued.code : enrollCommand(apiBase(), issued.code)) : '';
 
   if (!orgId) return <div className="mx-auto max-w-5xl p-6"><EmptyState title="No school to manage" description="Your account has no active School Admin membership." /></div>;
   return (
@@ -56,15 +66,21 @@ export function EdgeDevices() {
         <h2 className="text-sm font-semibold">Add an Edge device</h2>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-sm">Device name<input className="mt-1 block h-9 w-64 rounded-md border border-line bg-surface px-2 text-sm" value={name} maxLength={120} placeholder="e.g. Lab room 1 PC" onChange={(e) => setName(e.target.value)} aria-label="Device name" /></label>
+          <label className="text-sm">Robot
+            <select className="mt-1 block h-9 w-64 rounded-md border border-line bg-surface px-2 text-sm" value={robotId} onChange={(e) => setRobotId(e.target.value)} aria-label="Robot served by this device">
+              <option value="">None (simulation computer)</option>
+              {robots.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.serialNo}</option>)}
+            </select>
+          </label>
           <Button variant="primary" onClick={add} loading={busy === 'add'} disabled={busy !== null || !validName(name)}>Generate enrollment code</Button>
         </div>
         {issued && (
           <div className="space-y-2 rounded-md border border-warn/40 bg-warn-soft p-3" role="status" data-testid="enrollment-panel">
             <p className="text-sm font-medium">Enrollment code for “{issued.deviceName}” — shown once, valid until {new Date(issued.expiresAt).toLocaleString()}{codeExpired(issued.expiresAt) ? ' (expired)' : ''}.</p>
-            <p className="text-sm text-ink-muted">On the Ubuntu computer, run:</p>
+            <p className="text-sm text-ink-muted">{issued.robotName ? `For the station of ${issued.robotName}: open VISTA Lab Station → Robot Setup and paste this code.` : 'On the Ubuntu computer, run:'}</p>
             <pre className="overflow-x-auto rounded bg-surface p-2 text-xs" data-testid="enroll-command">{command}</pre>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(command); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy command'}</Button>
+              <Button variant="secondary" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(command); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : issued.robotName ? 'Copy code' : 'Copy command'}</Button>
               <Button variant="ghost" size="sm" onClick={() => setIssued(null)}>I have copied it — hide</Button>
             </div>
             <p className="text-xs text-ink-muted">The code works once. If it is lost or expires, use “Re-enroll” on the device to get a new one. Never share it outside your school.</p>
@@ -85,12 +101,12 @@ export function EdgeDevices() {
                     <td className="px-3 py-2"><Badge tone={TONE[c]} dot>{CONNECTIVITY_LABEL[c]}</Badge></td>
                     <td className="px-3 py-2 text-ink-muted">{lastSeenText(d, now)}</td>
                     <td className="px-3 py-2">{STATUS_LABEL[d.status]}{d.status === 'revoked' && d.revokeReason ? <span className="block text-xs text-ink-muted">{d.revokeReason}</span> : null}</td>
-                    <td className="px-3 py-2 text-xs">{c === 'online' ? 'Python + MuJoCo simulation' : '—'}<span className="block text-ink-muted">Physical robot: never</span></td>
+                    <td className="px-3 py-2 text-xs">{c === 'online' ? 'Python + MuJoCo simulation' : '—'}<span className="block text-ink-muted">{d.robotId ? `Robot: ${robotName(d.robotId)}` : 'Physical robot: never'}</span></td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-1">
                         {actionsFor(d.status).includes('suspend') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`s${d.id}`, () => edgeDevicesApi.suspend(token, orgId, d.id))}>Suspend</Button>}
                         {actionsFor(d.status).includes('resume') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`r${d.id}`, () => edgeDevicesApi.resume(token, orgId, d.id))}>Resume</Button>}
-                        {actionsFor(d.status).includes('reenroll') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`e${d.id}`, async () => { const r = await edgeDevicesApi.reenroll(token, orgId, d.id); setIssued({ deviceName: d.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt }); setCopied(false); })}>Re-enroll</Button>}
+                        {actionsFor(d.status).includes('reenroll') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`e${d.id}`, async () => { const r = await edgeDevicesApi.reenroll(token, orgId, d.id); setIssued({ deviceName: d.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(d.robotId) }); setCopied(false); })}>Re-enroll</Button>}
                         {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
                       </div>
                       {confirming?.id === d.id && (

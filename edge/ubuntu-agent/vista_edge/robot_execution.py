@@ -16,6 +16,7 @@ from . import commissioning as C
 from . import executor as X
 from . import plan as P
 from . import result_outbox as O
+from .telemetry import TelemetryEmitter
 
 STOP_POLL_S = 0.5
 RETRIES = 5                # claim and result are idempotent on the server for the same device, so a lost response is retried
@@ -106,9 +107,9 @@ def settle_result(call, outbox, execution_id, report, retry_sleep, say):
     return verdict
 
 
-def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None):
+def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_factory=FakeFollower, sleep=time.sleep, clock=time.monotonic, poll_s=STOP_POLL_S, retry_sleep=time.sleep, stop_requested=None, execution_id=None, commissioning=None, physical_driver=None, path_check=None, on_sample=None):
     """`call(method, path, body=None)` is the authenticated device client. Returns the reported result, or None when nothing was run."""
-    waiting = call('GET', '/devices/me/robot-executions')['executions']
+    waiting = _queue(call)
     if execution_id is not None:
         waiting = [e for e in waiting if e['id'] == execution_id]
     if not waiting:
@@ -169,7 +170,7 @@ def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_fa
     try:
         driver = (physical_driver or _commissioned_driver)(commissioning) if physical else driver_factory()
         result = X.execute_plan(plan, request_id=item['id'], approval=approval, driver=driver, stop=stop, clock=clock, sleep=sleep,
-                                commissioning=commissioning if physical else None, path_check=path_check if physical else None)
+                                commissioning=commissioning if physical else None, path_check=path_check if physical else None, on_sample=on_sample)
     except KeyboardInterrupt:
         result = {'state': 'STOPPED', 'code': 'OPERATOR_INTERRUPT', 'stepsDone': 0, 'engine': 'so101-follower' if physical else 'fake-follower', 'physical': physical}
     except Exception as error:   # the commissioned arm could not even be opened (not connected, port busy)
@@ -183,17 +184,47 @@ def run_one(call, *, outbox=None, ask=input, say=print, simulate=None, driver_fa
     return report
 
 
+QUEUE_PAGE = 50
+QUEUE_MAX_PAGES = 40
+
+
+def _queue(call):
+    """EVERY approved execution of this station's robot: the server pages the queue (keyset cursor), so follow nextCursor until it ends. Nothing is skipped or listed twice;
+    an error on any page fails the whole listing (a partial queue is never shown as the complete one)."""
+    seen, items, cursor = set(), [], None
+    for _ in range(QUEUE_MAX_PAGES):
+        path = f'/devices/me/robot-executions?limit={QUEUE_PAGE}' + (f'&cursor={cursor}' if cursor else '')
+        page = call('GET', path)
+        for item in page['executions']:
+            if item['id'] not in seen:
+                seen.add(item['id']); items.append(item)
+        cursor = page.get('nextCursor')
+        if not cursor:
+            return items
+    raise RuntimeError('the approved queue has more pages than this station reads')
+
+
 def pending(call):
     """For the Desktop: what is waiting, each with the plan it would run. A plan that does not match its fingerprint or is invalid is marked refused."""
     out = []
-    for item in call('GET', '/devices/me/robot-executions')['executions']:
+    for item in _queue(call):
         try:
             ok = wire_sha256(item['plan']) == item['planSha256'] and bool(P.validate_plan(item['plan']))
         except Exception:
             ok = False
-        out.append({'id': item['id'], 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
+        out.append({'id': item['id'], 'submissionId': item.get('submissionId'), 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
                     'physical': item.get('physical') is True, 'context': item.get('context'), 'steps': item['plan'].get('steps', []), 'valid': ok})
     return out
+
+
+def refused(run, api_error):
+    """A 409 means the server would not hand the program over (changed, superseded, student inactive, robot busy, session ended): nothing moved. Report which, not a traceback."""
+    try:
+        return run()
+    except api_error as error:
+        if error.status != 409: raise
+        code = error.body.get('code') if isinstance(error.body, dict) else None
+        return {'state': 'NOT_STARTED', 'code': code or 'CLAIM_REFUSED'}
 
 
 def stop_on_input(stream, stop):
@@ -229,7 +260,11 @@ def main(argv=None):
     if os.stat(a.identity).st_mode & 0o077: raise SystemExit('identity file must be readable only by its owner (chmod 600)')
     ident = Identity(a.identity)
     session = Session(ident, TokenStore(os.path.join(os.path.dirname(os.path.abspath(a.identity)), 'tokens'), ident))
-    emit = lambda **data: print(json.dumps(data), flush=True)
+    output = threading.Lock()   # the telemetry thread and the main thread share stdout; the control loop never takes this lock
+
+    def emit(**data):
+        with output:
+            print(json.dumps(data), flush=True)
     outbox = O.Outbox(os.path.join(os.path.dirname(os.path.abspath(a.identity)), 'outbox'), session.ident.device_id, session.ident.api)
     def flush_stored():
         try: return O.flush(session.call, outbox)
@@ -254,7 +289,13 @@ def main(argv=None):
         return run_one(session.call, outbox=outbox, simulate=simulate, commissioning=profile, stop_requested=stop, path_check=path_check)
     stop_on_input(sys.stdin, stop)
     confirmed = f'ROBOT {a.run[:8]}' if a.confirm_physical else a.run[:8]   # a physical run needs the separate physical confirmation
-    report = run_one(session.call, outbox=outbox, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile, path_check=path_check)
+    # opt-in by environment (not a flag) so a newer Desktop keeps working with an older installed agent
+    telemetry = TelemetryEmitter(lambda message: emit(**message)) if os.environ.get('VISTA_EXECUTION_TELEMETRY') == '1' else None
+    try:
+        report = refused(lambda: run_one(session.call, outbox=outbox, execution_id=a.run, ask=lambda _: confirmed, say=lambda text: emit(type='log', text=text), simulate=simulate, stop_requested=stop, commissioning=profile,
+                                         path_check=path_check, on_sample=telemetry.offer if telemetry else None), ApiError)
+    finally:
+        if telemetry: telemetry.close()
     emit(type='result', **(report or {'state': 'NOT_STARTED'}))
     stored = flush_stored()   # after the run, never before: an older stored result must not delay the Operator's run
     if stored: emit(type='delivery', results=stored)

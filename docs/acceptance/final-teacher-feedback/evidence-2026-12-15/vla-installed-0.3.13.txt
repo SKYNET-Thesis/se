@@ -1,0 +1,7 @@
+Installed app /opt/VISTA Lab Station (0.3.13, build 28cf1b6, byte-identical to the released .deb), isolated test profile, 2026-12-15. Observation is a recorded sample; no motor, no camera.
+PASS runtime: Môi trường VLA sẵn sàng: LeRobot 0.6.2 · torch 2.11.0+cu130 · NVIDIA GeForce GTX 1650
+PASS import from Hugging Face
+PASS inference "Pick up the cube and place it in the box.": 50 x 6 | Thiết bị: NVIDIA GeForce GTX 1650 | Thời gian suy luận: 1.476 s (nạp model 22.39 s)
+PASS inference "Pick up the cube and place it in the box.": 50 x 6 | Thiết bị: NVIDIA GeForce GTX 1650 | Thời gian suy luận: 0.992 s (nạp model 16.71 s)
+PASS inference "Move the arm back to the home position.": 50 x 6 | Thiết bị: NVIDIA GeForce GTX 1650 | Thời gian suy luận: 1.038 s (nạp model 16.89 s)
+PASS reproducible (diff 0) and prompt-dependent (max diff 4.85)

@@ -93,7 +93,10 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
 
     idx = {r["n"]: r["d"] for r in base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('n',indexname,'d',indexdef)),'[]'::json)::text FROM pg_indexes WHERE schemaname='public' AND tablename='{TABLE}'""")}
     one_open = idx.get("ux_python_robot_executions_one_open_per_robot", "")
-    check("partial UNIQUE index: one open execution per robot", "UNIQUE" in one_open and "(robot_id)" in one_open and all(s in one_open for s in ("'APPROVED'", "'CLAIMED'", "'RUNNING'")), one_open or "missing")
+    one_active = idx.get("ux_python_robot_executions_one_active_per_robot", "")   # migration AC narrows the exclusivity to CLAIMED/RUNNING so several approvals can wait
+    check("partial UNIQUE index: one open execution per robot (AA) or one claimed/running execution per robot (AC)",
+          ("UNIQUE" in one_open and "(robot_id)" in one_open and all(s in one_open for s in ("'APPROVED'", "'CLAIMED'", "'RUNNING'")))
+          or ("UNIQUE" in one_active and "(robot_id)" in one_active and all(s in one_active for s in ("'CLAIMED'", "'RUNNING'")) and "'APPROVED'" not in one_active), one_open or one_active or "missing")
     check("lookup indexes present", "ix_python_robot_executions_submission" in idx and "ix_python_robot_executions_student" in idx)
 
     fks = base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('t',c.relname,'d',k.confdeltype::text) ORDER BY c.relname),'[]'::json)::text
