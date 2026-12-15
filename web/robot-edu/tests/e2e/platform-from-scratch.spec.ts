@@ -182,6 +182,8 @@ test('Journey: a brand-new school teaches a brand-new course from creation to co
   await dialog.getByLabel('Correct answer 1').check();
   await dialog.getByLabel('Explanation').fill('Stop motion halts every joint immediately.');
   await dialog.getByLabel('New learning outcome', { exact: true }).fill('Learners can stop a robot safely.');
+  // F11 adds a new question to the quiz draft by default; this journey keeps the original path (save, then pick from the bank).
+  if (await dialog.getByLabel('Add to this quiz').count()) await dialog.getByLabel('Add to this quiz').uncheck();
   await dialog.getByRole('button', { name: 'Save and publish question' }).click();
   await expect(dialog).not.toBeVisible();
   await workspace.getByRole('button', { name: 'New question' }).click();
@@ -193,6 +195,8 @@ test('Journey: a brand-new school teaches a brand-new course from creation to co
   await dialog.getByLabel('Correct answer 1').check(); await dialog.getByLabel('Correct answer 2').check();
   await dialog.getByLabel('Explanation').fill('Both checks happen before every move.');
   await dialog.getByRole('combobox').last().selectOption({ index: 1 });
+  // F11 adds a new question to the quiz draft by default; this journey keeps the original path (save, then pick from the bank).
+  if (await dialog.getByLabel('Add to this quiz').count()) await dialog.getByLabel('Add to this quiz').uncheck();
   await dialog.getByRole('button', { name: 'Save and publish question' }).click();
   await expect(dialog).not.toBeVisible();
   const multiCard = workspace.locator('article', { hasText: 'Select the safety checks before moving the robot.' });
@@ -268,7 +272,7 @@ test('Journey: a brand-new school teaches a brand-new course from creation to co
   await page.getByRole('button', { name: /^Safe robot motion/ }).first().click();
   await page.getByRole('button', { name: 'Read and check', exact: true }).click();
   await page.getByRole('button', { name: 'Publish Read and check' }).click();
-  await expect(page.getByText('Lesson published.')).toBeVisible();
+  await expect(page.getByText(/^Lesson\b.*published\./).first()).toBeVisible();
   for (const activity of ['Safety reading', 'Demo video', 'Safety quiz']) {
     await page.getByRole('button', { name: new RegExp(`^Publish ${activity}`) }).click();
     await expect(page.getByText('Activity published.')).toBeVisible();

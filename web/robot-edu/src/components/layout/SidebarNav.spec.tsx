@@ -33,12 +33,12 @@ describe('SidebarNav role-based navigation', () => {
     container.remove();
   });
 
-  const renderNav = async (role: Role, path = '/') => {
+  const renderNav = async (role: Role, path = '/', collapsed = false) => {
     currentRole = role;
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[path]}>
-          <SidebarNav />
+          <SidebarNav collapsed={collapsed} />
         </MemoryRouter>,
       );
       await Promise.resolve();
@@ -100,5 +100,42 @@ describe('SidebarNav role-based navigation', () => {
     expect(hrefs).not.toContain('/');
     expect(hrefs).toContain('/my-learning');
     expect(Array.from(container.querySelectorAll('a[aria-current="page"]')).map((a) => a.textContent)).toEqual(['My Learning']);
+  });
+
+  it('marks exactly one current page, for assistive technology and for the eye', async () => {
+    await renderNav('teacher', '/teacher/classes/c1');
+    const current = container.querySelectorAll('a[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0].textContent).toBe('My Classes');
+    expect(current[0].className).toContain('before:bg-ocean');
+    const other = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Overview');
+    expect(other?.hasAttribute('aria-current')).toBe(false);
+    expect(other?.className).not.toContain('before:bg-ocean');
+  });
+
+  it('labels both student groups and gives the catalogue its own icon', async () => {
+    await renderNav('student');
+    expect([...container.querySelectorAll('nav p')].map((p) => p.textContent)).toEqual(['Learning', 'Build']);
+    const icon = (href: string) => container.querySelector(`a[href="${href}"] svg`)?.innerHTML;
+    expect(icon('/catalog')).toBeTruthy();
+    expect(icon('/catalog')).not.toBe(icon('/courses'));
+  });
+
+  it('names every icon-only row, and shows that name on keyboard focus until Escape', async () => {
+    await renderNav('student', '/', false);
+    const names = [...container.querySelectorAll('a')].map((link) => link.textContent);
+    await renderNav('student', '/', true);
+    const links = [...container.querySelectorAll('a')];
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(names);
+    expect(links.some((link) => link.hasAttribute('title'))).toBe(false);
+    for (const link of links) {
+      await act(async () => { link.focus(); });
+      const tips = container.querySelectorAll('[data-testid="nav-tooltip"]');
+      expect(tips).toHaveLength(1);
+      expect(tips[0].textContent).toBe(link.getAttribute('aria-label'));
+      expect(tips[0].getAttribute('aria-hidden')).toBe('true');
+    }
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(container.querySelector('[data-testid="nav-tooltip"]')).toBeNull();
   });
 });

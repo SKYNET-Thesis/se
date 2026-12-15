@@ -8,7 +8,11 @@ type Viewer = HTMLElement & {
   setJointValue?: (name: string, value: number) => void;
   robot?: THREE.Object3D;
   camera?: THREE.PerspectiveCamera;
-  controls?: { target: THREE.Vector3; update: () => void };
+  controls?: {
+    target: THREE.Vector3; update: () => void;
+    minDistance: number; maxDistance: number; maxPolarAngle: number;
+    addEventListener: (type: 'change', listener: () => void) => void;
+  };
   redraw?: () => void;
 };
 
@@ -67,8 +71,24 @@ export function So101Viewer3D({ state, learningTarget = null, targetZone = null 
           loadedViewer.camera.position.copy(center).add(
             new THREE.Vector3(1, 1, 1).normalize().multiplyScalar(maxDimension * 1.35),
           );
-          loadedViewer.controls.target.copy(center);
-          loadedViewer.controls.update();
+          const { controls, camera } = loadedViewer;
+          controls.target.copy(center);
+          // Zoom limits scale with the robot, so they hold whether its meshes are in mm or metres.
+          controls.minDistance = maxDimension * 0.9;
+          controls.maxDistance = maxDimension * 3;
+          controls.maxPolarAngle = Math.PI / 2; // never orbit below the table plane
+          // Pan may not carry the robot out of frame: keep the orbit target within half a robot size of the centre.
+          const panLimit = maxDimension * 0.5;
+          const clamp = (value: number, mid: number) => Math.min(Math.max(value, mid - panLimit), mid + panLimit);
+          controls.addEventListener('change', () => {
+            const dx = clamp(controls.target.x, center.x) - controls.target.x;
+            const dz = clamp(controls.target.z, center.z) - controls.target.z;
+            if (dx === 0 && dz === 0) return;
+            controls.target.x += dx; controls.target.z += dz;
+            camera.position.x += dx; camera.position.z += dz;
+            loadedViewer.redraw?.();
+          });
+          controls.update();
           loadedViewer.redraw?.();
         }
         if (failedMeshes > 0) { setError(`${failedMeshes} robot part${failedMeshes === 1 ? '' : 's'} could not be downloaded.`); return; }
