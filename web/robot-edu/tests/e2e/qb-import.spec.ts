@@ -127,6 +127,8 @@ test('Question Bank import: template, preview with row errors and duplicates, im
   await expect(dialog.getByRole('button', { name: /^Import 2 valid questions/ })).toBeDisabled();
   await dialog.getByLabel('New Learning Outcome').fill('Learners can name basic robot controls.');
   await expect(dialog.getByRole('button', { name: /^Import 2 valid questions/ })).toBeDisabled(); // outcome chosen, preview not yet confirmed
+  // F11 adds imported questions to an existing quiz draft by default (covered by f11-publish-and-quiz.spec.ts); this test keeps the original path: import as published, then pick from the bank.
+  if (await dialog.getByLabel('Add imported questions to this quiz').count()) await dialog.getByLabel('Add imported questions to this quiz').uncheck();
   await dialog.getByLabel('Publish immediately (otherwise questions are imported as drafts)').check(); // the quiz below needs published questions
   await dialog.getByLabel('I reviewed this preview and want to import the valid rows.').check();
 
@@ -174,7 +176,7 @@ test('Question Bank import: template, preview with row errors and duplicates, im
   await page.getByRole('button', { name: /^Safe robot motion/ }).first().click();
   await page.getByRole('button', { name: 'Read and check', exact: true }).click();
   await page.getByRole('button', { name: 'Publish Read and check' }).click();
-  await expect(page.getByText('Lesson published.')).toBeVisible();
+  await expect(page.getByText(/^Lesson\b.*published\./).first()).toBeVisible();
   await page.getByRole('button', { name: /^Publish Imported quiz/ }).click();
   await expect(page.getByText('Activity published.')).toBeVisible();
   await page.getByRole('button', { name: 'Review & Publish' }).click();
