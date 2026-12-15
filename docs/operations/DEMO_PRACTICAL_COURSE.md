@@ -1,7 +1,7 @@
 # SO-101 demo course (PR-W4)
 
 Course "Introduction to Robotics Programming — SO-101 Demo": 4 modules (Robot Fundamentals, Blockly Level 1, Python Level 2, Practical Robotics),
-19 reading lessons, a 6-question theory quiz and four practicals (2 Blockly, 2 Python). Content: `services/education-api/src/scripts/so101-practical-demo.data.ts`.
+20 reading lessons, a 6-question theory quiz and four practicals (2 Blockly, 2 Python). Content: `services/education-api/src/scripts/so101-practical-demo.data.ts`.
 
 ## Run (isolated local database only)
 

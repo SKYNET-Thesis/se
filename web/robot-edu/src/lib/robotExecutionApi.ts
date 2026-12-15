@@ -18,6 +18,8 @@ export const robotExecutionApi = {
   forMySubmission: (token: string, submissionId: string) => apiGet<StudentRobotExecution[]>(`/submissions/${submissionId}/robot-executions`, token),
   capabilities: (token: string) => apiGet<{ physicalEnabled: boolean }>('/robot-execution-capabilities', token),
   approve: (token: string, submissionId: string, robotId: string, physical = false) => apiRequest<RobotExecution>(`/submissions/${submissionId}/robot-executions`, token, 'POST', physical ? { robotId, physical: true } : { robotId }),
+  /** The Instructor's separate decision: reject physical execution for this submission and robot (recorded; nothing is queued). */
+  reject: (token: string, submissionId: string, robotId: string) => apiRequest<RobotExecution>(`/submissions/${submissionId}/robot-executions/reject`, token, 'POST', { robotId }),
   stop: (token: string, id: string) => apiRequest<RobotExecution>(`/robot-executions/${id}/stop`, token, 'POST', {}),
   mine: (token: string) => apiGet<StudentRobotExecution[]>('/me/robot-executions', token),
 };

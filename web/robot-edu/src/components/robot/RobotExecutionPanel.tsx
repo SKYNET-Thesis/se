@@ -13,7 +13,7 @@ const LABEL: Record<RobotExecution['state'], string> = {
   FAILED: 'Failed', STOPPED: 'Stopped', TIMED_OUT: 'Not started in time', CANCELLED: 'Cancelled',
 };
 export const executionText = (e: RobotExecution) =>
-  `${LABEL[e.state]}${e.engine === 'fake-follower' ? ' · fake follower (no real robot moved)' : e.engine === 'so101-follower' ? ' · REAL robot' : e.physical ? ' · approved for the REAL robot' : ''}${e.resultCode ? ` · ${e.resultCode}` : ''}`;
+  `${LABEL[e.state]}${e.engine === 'fake-follower' ? ' · fake follower (no real robot moved)' : e.engine === 'so101-follower' ? ' · REAL robot' : e.physical ? ' · approved for the REAL robot' : ''}${e.resultCode === 'REJECTED_BY_INSTRUCTOR' ? ' · rejected by the Instructor' : e.resultCode ? ` · ${e.resultCode}` : ''}`;
 
 export interface ApprovalSummary { student?: string | null; assignment?: string | null; language?: string | null; commands?: number | null; sourceSha256?: string | null }
 
@@ -73,6 +73,7 @@ export function RobotExecutionPanel({ submissionId, classroomId, token, summary 
         description="Approving creates a request for the Desktop Operator. It does not start the robot."
         footer={<>
           <Button variant="secondary" disabled={act.isPending} onClick={closeDialog}>Close</Button>
+          {!open && reserved.length > 0 ? <Button variant="secondary" loading={act.isPending} disabled={!chosen || act.isPending} onClick={() => { if (inflight.current) return; inflight.current = true; act.mutate(() => robotExecutionApi.reject(token, submissionId, chosen)); }}>Reject Physical Execution</Button> : null}
           {!open && reserved.length > 0 ? <Button variant={real ? 'danger' : 'primary'} loading={act.isPending} disabled={!canSubmit} onClick={() => { if (inflight.current) return; inflight.current = true; const useReal = real; act.mutate(() => robotExecutionApi.approve(token, submissionId, chosen, useReal), { onSuccess: () => { setMode('simulation'); setConfirmReal(false); } }); }}>{real ? 'Approve for Real Robot' : 'Approve for Simulation Run'}</Button> : null}
         </>}>
         <div className="space-y-5 text-sm">

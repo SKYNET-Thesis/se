@@ -60,7 +60,7 @@ describeDb('real PostgreSQL WF-03 robot execution', () => {
     await expect(service.approve(w.stranger, w.submission.id, { robotId: w.robot.id })).rejects.toBeDefined();
     const approved = await service.approve(w.teacher, w.submission.id, { robotId: w.robot.id });
     expect(approved).toMatchObject({ state: 'APPROVED', physical: false });
-    await expect(service.approve(w.teacher, w.submission.id, { robotId: w.robot.id })).rejects.toMatchObject({ response: { code: 'ROBOT_BUSY' } });
+    await expect(service.approve(w.teacher, w.submission.id, { robotId: w.robot.id })).rejects.toMatchObject({ response: { code: 'ALREADY_APPROVED' } });
     const foreign = await createWorld(db);
     const otherDevice = await w.device(foreign.org.id); const mine = await w.device(w.x.org.id);
     expect(await service.pending(otherDevice)).toEqual([]);

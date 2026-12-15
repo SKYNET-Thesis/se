@@ -10,6 +10,7 @@ const signOut = vi.hoisted(() => vi.fn());
 vi.mock('./SidebarNav', () => ({ SidebarNav: ({ onNavigate }: { onNavigate?: () => void }) => <nav aria-label="Global navigation"><a href="#x" onClick={onNavigate}>Courses</a></nav> }));
 vi.mock('./VistaMark', () => ({ VistaMark: () => <span>VISTA</span> }));
 vi.mock('./NotificationBell', () => ({ NotificationBell: () => null }));
+vi.mock('./NotificationToasts', () => ({ NotificationToasts: () => null }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ client: { auth: { signOut } }, session: { user: { email: 'ada@school.edu', user_metadata: { full_name: 'Ada Lovelace' } } } }) }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ role: 'school_admin' }) }));
 

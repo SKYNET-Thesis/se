@@ -1,0 +1,11 @@
+  ✓   1 tests/e2e/ten-student-chain.spec.ts:77:1 › 0. setup: ten Students in the Level 2 classroom, the robot allocated, one Lab Session (5.0s)
+  ✓   2 tests/e2e/ten-student-chain.spec.ts:104:1 › 1. Students: sign in, open the Python assignment, run it in Simulation (MuJoCo), submit - student 1 in the real UI, 2-10 through the same API calls 
+  ✓   3 tests/e2e/ten-student-chain.spec.ts:145:1 › 2. Instructor: opens the class, reviews all 10, grades with feedback, releases - and grading alone authorizes nothing (6.7s)
+  ✓   4 tests/e2e/ten-student-chain.spec.ts:182:1 › 3. Instructor: approves 6 for the Operator (first one in the real dialog), rejects 2, leaves 2 pending (13.8s)
+  ✓   5 tests/e2e/ten-student-chain.spec.ts:215:1 › 4. Operator queue (what the Desktop lists): exactly the 6 approved, complete, no duplicates, correct fields, stable across repeated fetches (2.9s)
+  ✓   6 tests/e2e/ten-student-chain.spec.ts:249:1 › 5. Desktop Operator window: signs in, sees the 6 approved programs with the right facts, none of the rejected or pending (7.6s)
+  ✓   7 tests/e2e/ten-student-chain.spec.ts:271:1 › 6. Approval safety: revoked, student removed, changed plan hash, newer version, Lab Session ended - none of them ever runs, none is re-queued (5.4s)
+  ✓   8 tests/e2e/ten-student-chain.spec.ts:308:1 › 7. Execution on the fake follower: duplicate claim, one program at a time, COMPLETED reaches the Student; a late report never rewrites it (16.0s)
+  ✓   9 tests/e2e/ten-student-chain.spec.ts:347:1 › 8. Stop synchronization: Operator presses Stop in the Desktop -> STOPPED at the Edge, in the Desktop, on the Web LMS and for the Student; a delayed 
+  ✓  10 tests/e2e/ten-student-chain.spec.ts:372:1 › 9. After Stop: the delayed completion is refused, the Web LMS and the Student show the same final state; the Lab Session ending removes what still w
+  10 passed (1.7m)

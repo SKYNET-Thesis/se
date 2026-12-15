@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import type { ApiInstructorSubmission, ApiMyLearning } from '../lib/api';
-import { studentNotifications, teacherNotifications } from './notificationModel';
+import type { ApiNotification } from '../lib/api';
+import { categoryOf, detailsOf, internalPath, toItem } from './notificationModel';
 
-const learning = (status: string, id: string) => ({ classroom_assignment_id: id, title: `T-${id}`, classroom_name: 'Robotics Class A', status }) as unknown as ApiMyLearning;
-const sub = (over: Partial<ApiInstructorSubmission>) => ({ id: 's', assignment_id: 'a', learner_user_id: 'u', status: 'submitted', submitted_at: null, review_status: 'unreviewed', ...over }) as ApiInstructorSubmission;
+const api = (extra: Partial<ApiNotification> = {}): ApiNotification => ({ id: 'n1', organizationId: 'o', eventType: 'grade.published', severity: 'success', title: 'Grade published', message: 'Pick and place: 9 / 10 points.', resourceType: 'attempt', resourceId: null, actionUrl: '/my-learning/ca1', metadata: { assignment: 'Pick and place', score: 9, maxScore: 10, apiKey: 'x' }, createdAt: '2026-12-12T10:00:00.000Z', readAt: null, ...extra });
 
-describe('notification summaries use only real actionable work', () => {
-  it('counts a student’s assigned and in-progress work, not submitted or evaluated', () => {
-    const summary = studentNotifications([learning('assigned', '1'), learning('in_progress', '2'), learning('submitted', '3'), learning('evaluated', '4')]);
-    expect(summary.count).toBe(2); expect(summary.items.map((item) => item.to)).toEqual(['/my-learning/1', '/my-learning/2']);
+describe('notification model', () => {
+  it('groups server event names into the categories the centre filters by', () => {
+    expect(['assignment.assigned', 'submission.new', 'grade.published', 'feedback.available', 'simulation.failed', 'execution.completed', 'device.disconnected', 'ai_model.activated', 'member.registered'].map(categoryOf))
+      .toEqual(['assignments', 'submissions', 'submissions', 'submissions', 'simulations', 'robot', 'devices', 'admin', 'admin']);
   });
-  it('is empty — not fabricated — without data', () => {
-    expect(studentNotifications(undefined).count).toBe(0); expect(teacherNotifications([], []).items).toEqual([]);
+  it('only ever links to a path inside the app', () => {
+    expect(internalPath('/teacher/classes/1/submissions/2')).toBe('/teacher/classes/1/submissions/2');
+    for (const bad of [null, undefined, '', 'https://evil.example', '//evil.example', 'javascript:alert(1)', '/a\\b', '/a\nb', 'my-learning/1']) expect(internalPath(bad as string)).toBeNull();
   });
-  it('counts only submissions still awaiting assessment per classroom', () => {
-    const summary = teacherNotifications([{ id: 'c1', name: 'A' }, { id: 'c2', name: 'B' }], [[sub({}), sub({ review_status: 'assessed' }), sub({})], [sub({ grading_released_at: 'x' })]]);
-    expect(summary.count).toBe(2); expect(summary.items).toEqual([{ id: 'c1', title: '2 submissions awaiting review', detail: 'A', to: '/teacher/submissions?classroomId=c1' }]);
+  it('turns a stored record into what is displayed: read state from readAt, a labelled action, and only known detail fields', () => {
+    const item = toItem(api());
+    expect(item).toMatchObject({ id: 'n1', kind: 'success', category: 'submissions', read: false, cta: { label: 'Open assignment', to: '/my-learning/ca1' } });
+    expect(item.details).toEqual([{ label: 'Assignment', value: 'Pick and place' }, { label: 'Score', value: '9' }, { label: 'Out of', value: '10' }]);   // apiKey is never displayed
+    expect(toItem(api({ readAt: '2026-12-12T11:00:00Z' })).read).toBe(true);
+    expect(toItem(api({ actionUrl: 'https://evil.example' })).cta).toBeNull();
+    expect(toItem(api({ actionUrl: '/teacher/classes/c/submissions/s' })).cta?.label).toBe('Open submission');
   });
+  it('ignores empty or non-scalar metadata', () => { expect(detailsOf({ assignment: '', robot: { a: 1 }, student: 'Ada' })).toEqual([{ label: 'Student', value: 'Ada' }]); });
 });

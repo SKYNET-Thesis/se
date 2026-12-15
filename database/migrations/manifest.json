@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "f5040456737a3a0120a03a04432e62e8dc855441",
+  "sourceCommit": "72c48c85895ae88a2babc4ea7cce5a3c34ec257c",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -146,6 +146,12 @@
       "path": "database/migrations/20261210_ab_school_ai_models.sql",
       "sha256": "78e027c8292406e1ce7c86d1eb9799a890b89399eb46c0924d6a802f6a4f0bc2",
       "order": 24
+    },
+    {
+      "version": "20261213_ac_robot_execution_queue",
+      "path": "database/migrations/20261213_ac_robot_execution_queue.sql",
+      "sha256": "dd13353877559393f4af5201f828952d9c9084594b56c359b3b59f058bfa49ac",
+      "order": 25
     }
   ]
 }

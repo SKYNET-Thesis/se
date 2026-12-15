@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
@@ -30,7 +31,7 @@ const COLUMNS = `d.id, d.organization_id, d.name, d.device_kind, d.robot_id, d.s
  */
 @Injectable()
 export class DeviceProvisioningService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly events?: NotificationEvents) {}
 
   private get enabled() { return process.env.DEVICE_PROVISIONING_ENABLED?.trim().toLowerCase() === "true"; }
   private assertEnabled() { if (!this.enabled) throw new NotFoundException("Not found."); }
@@ -91,6 +92,7 @@ export class DeviceProvisioningService {
     }
     const challenge = await this.issueChallenge(id, user.vistaUserId);
     await this.audit(user.vistaUserId, organizationId, "device.registered", id, { name: dto.name.trim(), deviceKind: dto.deviceKind });
+    this.events?.deviceRegistered(id);
     return { device: view(await this.loadDevice(organizationId, id)), ...challenge };
   }
 

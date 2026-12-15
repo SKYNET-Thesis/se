@@ -114,6 +114,9 @@ describeDb('course prerequisite enforcement (PostgreSQL)', () => {
   });
 
   describe('authoring validation (impossible prerequisite configurations)', () => {
+    // coursePrerequisiteOptions is called twice over EVERY course in the database, and this database is shared by the whole run: by the second CI pass it
+    // holds about 1,100 courses left by other suites. Measured: 0.8 s with about 650 courses, 4.4 s at the end of a full run (1,144), over 5 s when run
+    // again afterwards. Production has a few dozen courses. The longer limit is for this test only; the other tests keep Jest's default.
     it('shows the prerequisite courses that the author can save for the target course', async () => {
       const world = await createWorld(db);
       const globalAdmin = await createSystemAdmin(db);
@@ -139,7 +142,7 @@ describeDb('course prerequisite enforcement (PostgreSQL)', () => {
       expect(schoolOptions).not.toContain(emptyGlobal.id);
       await expect(learning.updateGlobalCourse(author, schoolTarget.id, { prerequisiteCourseIds: [world.course.id, schoolCourse.id] }))
         .resolves.toMatchObject({ prerequisite_course_ids: [world.course.id, schoolCourse.id] });
-    });
+    }, 30_000);
 
     it('reports missing, archived, cross-school, draft and lesson-less prerequisites; published ones pass', async () => {
       const x = await createWorld(db, { deliverable: false });

@@ -1,5 +1,6 @@
 import { pointsForLevel, summarizeRubric } from "./rubric-score";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import { classifyExecution } from "./execution-provenance";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
@@ -13,7 +14,7 @@ interface SubmissionScope { attempt_id:string; id:string; assignment_id:string; 
 
 @Injectable()
 export class AssessmentService {
-  constructor(private readonly prisma:PrismaService, private readonly scope:LearningScopeService, private readonly evidenceArtifacts?:ExperimentEvidenceService) {}
+  constructor(private readonly prisma:PrismaService, private readonly scope:LearningScopeService, private readonly evidenceArtifacts?:ExperimentEvidenceService, @Optional() private readonly events?:NotificationEvents) {}
 
   async teacherEvidenceDownload(user:AuthenticatedUser,submissionId:string,experimentId:string,artifactId:string){
     const submission=await this.submissionScope(submissionId);
@@ -200,7 +201,7 @@ export class AssessmentService {
 
   private async releaseAttemptGrading(user:AuthenticatedUser,attemptId:string,classroomId:string) {
     await this.scope.assertTeacherClassroomPermission(user,classroomId,["learning.work.review","learning.assessment.assess"]);
-    return this.prisma.$transaction(async tx=>{
+    const outcome=await this.prisma.$transaction(async tx=>{
       const rows=await tx.$queryRaw<{id:string;status:string;grading_released_at:Date|null;graded:boolean;rubric_total:number;rubric_scored:number}[]>`
         SELECT a.id,a.status,a.grading_released_at,
           (EXISTS(SELECT 1 FROM public.learning_submissions s JOIN public.learning_assessments x ON x.submission_id=s.id WHERE s.attempt_id=a.id)
@@ -220,6 +221,8 @@ export class AssessmentService {
         WHERE id=${attemptId}::uuid AND grading_released_at IS NULL RETURNING grading_released_at`;
       return { attemptId, released:true, releasedAt:released[0].grading_released_at };
     });
+    this.events?.gradeReleased(attemptId,outcome.releasedAt);   // observation only; the same release is never announced twice
+    return outcome;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
@@ -20,6 +20,7 @@ export class ExecutionResultDto {
 export class RobotExecutionController {
   constructor(private readonly executions: RobotExecutionService) {}
   @Post("submissions/:submissionId/robot-executions") approve(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string, @Body() dto: ApproveExecutionDto) { return this.executions.approve(user, id, dto); }
+  @Post("submissions/:submissionId/robot-executions/reject") @HttpCode(200) reject(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string, @Body() dto: ApproveExecutionDto) { return this.executions.reject(user, id, dto); }
   @Get("submissions/:submissionId/robot-executions") forSubmission(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string) { return this.executions.forSubmission(user, id); }
   @Get("submissions/:submissionId/robot-executions/eligibility") eligibility(@CurrentUser() user: AuthenticatedUser, @Param("submissionId", ParseUUIDPipe) id: string) { return this.executions.eligibility(user, id); }
   @Get("robot-execution-capabilities") capabilities() { return this.executions.capabilities(); }
@@ -31,7 +32,7 @@ export class RobotExecutionController {
 @ApiTags("Robot execution Edge") @Controller("devices/me/robot-executions")
 export class RobotExecutionDeviceController {
   constructor(private readonly executions: RobotExecutionService) {}
-  @Get() @UseGuards(DeviceAuthGuard) async pending(@Req() req: DeviceRequest) { return { executions: await this.executions.pending(req.device) }; }
+  @Get() @UseGuards(DeviceAuthGuard) pending(@Req() req: DeviceRequest, @Query() q: { limit?: string; cursor?: string; classroomId?: string; labSessionId?: string; q?: string }) { return this.executions.queue(req.device, { ...q, limit: q.limit ? Number(q.limit) : undefined }); }
   @Post(":id/claim") @HttpCode(200) @UseGuards(DeviceAuthGuard) claim(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.claim(req.device, id); }
   @Post(":id/heartbeat") @HttpCode(200) @UseGuards(DeviceAuthGuard) heartbeat(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.heartbeat(req.device, id); }
   @Post(":id/result") @HttpCode(200) @UseGuards(DeviceAuthGuard) result(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string, @Body() body: ExecutionResultDto) { return this.executions.result(req.device, id, body); }

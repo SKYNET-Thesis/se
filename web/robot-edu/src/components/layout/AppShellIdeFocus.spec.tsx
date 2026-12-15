@@ -9,6 +9,7 @@ import { IdeNavButton } from './ideChrome';
 vi.mock('./SidebarNav', () => ({ SidebarNav: () => <nav aria-label="Global navigation">My Learning</nav> }));
 vi.mock('./VistaMark', () => ({ VistaMark: () => <span>VISTA</span> }));
 vi.mock('./NotificationBell', () => ({ NotificationBell: () => null }));
+vi.mock('./NotificationToasts', () => ({ NotificationToasts: () => null }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ client: { auth: { signOut: vi.fn() } }, session: { user: { email: 'student@example.com', user_metadata: {} } } }) }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ role: 'student' }) }));
 
@@ -35,5 +36,26 @@ describe('IDE focus mode', () => {
     await open('/my-learning');
     expect(container.querySelector('aside')?.className).toContain('lg:flex');
     expect(container.querySelectorAll('header').length).toBe(2);
+  });
+
+  it('the drawer is the only navigation on screen: workspace inert behind it, one nav, closes on Escape, overlay and X', async () => {
+    await open('/blockly-lab');
+    const settled = async () => { await new Promise((r) => setTimeout(r, 30)); }; // the exit animation is not driven in jsdom: the state (workspace no longer inert) is the closed signal
+    const workspace = () => container.querySelector('main')!.parentElement!;
+    const openDrawer = () => act(async () => { (container.querySelector('[aria-label="Open navigation"]') as HTMLButtonElement).click(); });
+    await openDrawer();
+    expect(workspace().hasAttribute('inert')).toBe(true);
+    const shown = [...container.querySelectorAll('nav')].filter((nav) => !nav.closest('.hidden')); // the desktop sidebar is display:none in focus mode
+    expect(shown.length).toBe(1); expect(shown[0].closest('[role="dialog"]')).not.toBeNull();
+    expect(container.querySelectorAll('[role="dialog"][aria-label="Navigation"]').length).toBe(1);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await settled(); });
+    expect(workspace().hasAttribute('inert')).toBe(false);
+    await openDrawer();
+    await act(async () => { (container.querySelector('[aria-label="Close navigation"]') as HTMLButtonElement).click(); await settled(); });
+    expect(workspace().hasAttribute('inert')).toBe(false);
+    await openDrawer();
+    expect(workspace().hasAttribute('inert')).toBe(true);
+    await act(async () => { (container.querySelector('[role="dialog"][aria-label="Navigation"]')!.previousElementSibling as HTMLElement).click(); await settled(); });
+    expect(workspace().hasAttribute('inert')).toBe(false);
   });
 });

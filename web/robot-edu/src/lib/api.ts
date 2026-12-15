@@ -1015,3 +1015,20 @@ export const robotExecutionApi = {
 export const evaluationRunApi = { mine: (token: string, page = 1, pageSize = 20) => apiGet<ApiCollection<ApiRecord>>(`/me/evaluation-runs?page=${page}&pageSize=${pageSize}`, token), metrics: (id: string, token: string) => apiGet<ApiRecord>(`/me/evaluation-runs/${id}/metrics`, token) };
 /** Training-data lineage of a model version the caller may see (SRS FR-08): dataset name, version, source and frozen state only. */
 export const modelLineageApi = { trainingData: (checkpointId: string, token: string) => apiGet<ApiRecord>(`/model-checkpoints/${checkpointId}/training-data`, token) };
+
+/** The server-persisted Notification Center (`/me/notifications`): own notifications only, read state kept on the server. */
+export interface ApiNotification {
+  id: string; organizationId: string; eventType: string; severity: "success" | "error" | "warning" | "info"; title: string; message: string;
+  resourceType: string | null; resourceId: string | null; actionUrl: string | null; metadata: Record<string, unknown>; createdAt: string; readAt: string | null;
+}
+export interface ApiNotificationPage { items: ApiNotification[]; nextCursor: string | null; unreadCount: number }
+export const notificationApi = {
+  list: (token: string, params: { limit?: number; cursor?: string | null; unread?: boolean } = {}) => {
+    const query = new URLSearchParams({ limit: String(params.limit ?? 30) });
+    if (params.cursor) query.set("cursor", params.cursor);
+    if (params.unread) query.set("unread", "true");
+    return apiGet<ApiNotificationPage>(`/me/notifications?${query.toString()}`, token);
+  },
+  markRead: (id: string, token: string) => apiRequest<{ notification: ApiNotification; unreadCount: number }>(`/me/notifications/${id}/read`, token, "POST"),
+  markAllRead: (token: string) => apiRequest<{ updated: number; unreadCount: number }>("/me/notifications/read-all", token, "POST"),
+};

@@ -33,8 +33,8 @@ function service(evidence: { student_active: boolean; job_id: string | null; job
       if (/to_regclass/.test(sql)) return [{ ok: true }];
       if (/FROM public.learning_submissions s\s+JOIN public.learning_assignment_attempts/.test(sql)) return [{ classroom_id: "c1", organization_id: "o1", student_user_id: "stu", robot_program: program }];
       if (/student_active/.test(sql)) return [evidence];
-      if (/classroom_lab_sessions/.test(sql)) return openSession ? [{ id: "ls1" }] : [];
       if (/INSERT INTO public.python_robot_executions/.test(sql)) return [{ id: "e1", submission_id: "sub", classroom_id: "c1", robot_id: "r1", state: "APPROVED" }];
+      if (/classroom_lab_sessions/.test(sql)) return openSession ? [{ id: "ls1" }] : [];
       return [];
     }),
     $executeRaw: jest.fn(async () => 0),

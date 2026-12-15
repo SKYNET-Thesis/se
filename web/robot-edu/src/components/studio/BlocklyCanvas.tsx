@@ -77,5 +77,5 @@ export function BlocklyCanvas({ initialState, toolbox, readOnly = false, onReady
     };
   }, [readOnly, toolbox]);
 
-  return <div ref={hostRef} className="vista-blockly absolute inset-0" aria-label={readOnly ? 'Program blocks (read-only)' : 'Blockly programming canvas'} />;
+  return <div ref={hostRef} className="vista-blockly isolate absolute inset-0" aria-label={readOnly ? 'Program blocks (read-only)' : 'Blockly programming canvas'} />;
 }

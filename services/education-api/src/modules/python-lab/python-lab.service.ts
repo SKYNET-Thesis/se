@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { NotificationEvents } from "../notifications/notification-events.service";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/database/prisma.service";
@@ -39,7 +40,7 @@ export function project(row: JobRow) {
 
 @Injectable()
 export class PythonLabService {
-  constructor(private readonly prisma: PrismaService, private readonly progression: ProgressionService) {}
+  constructor(private readonly prisma: PrismaService, private readonly progression: ProgressionService, @Optional() private readonly events?: NotificationEvents) {}
 
   private async event(tx: Tx, jobId: string, from: string | null, to: string, actorType: "student" | "device" | "system" | "instructor", actorId: string | null, detail: Record<string, unknown> = {}) {
     await tx.$executeRaw`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES (${jobId}::uuid, ${from}, ${to}, ${actorType}, ${actorId}::uuid, ${JSON.stringify(detail)}::jsonb)`;
@@ -134,7 +135,7 @@ export class PythonLabService {
   }
 
   async cancel(user: AuthenticatedUser, id: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE id=$1::uuid AND learner_user_id=$2::uuid FOR UPDATE`, id, user.vistaUserId);
       const job = rows[0];
       if (!job) throw new NotFoundException({ code: "PYTHON_JOB_NOT_FOUND", message: "Job not found." });
@@ -148,6 +149,8 @@ export class PythonLabService {
       await this.event(tx, id, job.state, job.state, "student", user.vistaUserId, { cancelRequested: true });
       return project(marked[0]);
     });
+    this.events?.simulationFinished(id);   // announces only once the job is really CANCELLED
+    return cancelled;
   }
 
   /**
@@ -256,7 +259,7 @@ export class PythonLabService {
     if (!body || !["completed", "failed", "cancelled"].includes(body.status)) throw new BadRequestException({ code: "RESULT_INVALID", message: "status must be completed, failed or cancelled." });
     const stdout = typeof body.stdout === "string" ? body.stdout.slice(0, 8192) : "";
     const digest = createHash("sha256").update(JSON.stringify({ s: body.status, p: body.plan ?? null, o: stdout, d: body.diagnostic ?? null, m: body.simulation ?? null })).digest("hex");
-    return this.prisma.$transaction(async (tx) => {
+    const reported = await this.prisma.$transaction(async (tx) => {
       const job = await this.owned(tx, device, id);
       if (TERMINAL.has(job.state)) {
         const prior = (job.result as { reportSha256?: string } | null)?.reportSha256;
@@ -299,5 +302,7 @@ export class PythonLabService {
       await this.event(tx, id, job.state, state, "device", device.id, { reportSha256: digest });
       return project(rows[0]);
     });
+    this.events?.simulationFinished(id);   // observation only; the same outcome is never announced twice
+    return reported;
   }
 }

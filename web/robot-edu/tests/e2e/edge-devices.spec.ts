@@ -18,7 +18,11 @@ const children: ChildProcess[] = [];
 const run = Date.now().toString(36);
 // Any OTHER enrolled agent of school A (for example the systemd service on this machine) would legitimately take school A's jobs and make the routing assertions racy:
 // pause it for the duration of the test and restore it afterwards.
-const systemctl = (verb: string) => { try { execFileSync('systemctl', ['--user', verb, 'vista-edge-agent'], { stdio: 'ignore' }); } catch { /* service not installed */ } };
+// Only when asked: on a computer whose service serves a real deployment (it cannot take jobs from this local stack anyway) it must never be stopped.
+const systemctl = (verb: string) => {
+  if (process.env.VISTA_E2E_MANAGE_EDGE_SERVICE !== '1') return;
+  try { execFileSync('systemctl', ['--user', verb, 'vista-edge-agent'], { stdio: 'ignore' }); } catch { /* service not installed */ }
+};
 test.beforeAll(() => systemctl('stop'));
 test.afterAll(() => { for (const c of children) c.kill('SIGKILL'); systemctl('start'); });
 

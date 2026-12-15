@@ -62,6 +62,7 @@ class TrackedFollower:
         self._driver, self._authorize, self._limits, self._span = driver, authorize, limits, span or limits
         self._max_speed, self._max_error = max_speed, max_error
         self._target = dict(start) if start is not None else None
+        self.measured = self.expected = None   # the last reading and the target it was compared with (telemetry only; no extra read)
 
     def send_action(self, action, dt, transit=False):
         if not self._authorize():
@@ -69,6 +70,7 @@ class TrackedFollower:
         measured = self._driver.get_observation()
         if self._target is None:
             self._target = dict(measured)
+        self.measured, self.expected = measured, self._target
         bounds = self._span if transit else self._limits
         for joint, (low, high) in bounds.items():
             key = f'{joint}.pos'
