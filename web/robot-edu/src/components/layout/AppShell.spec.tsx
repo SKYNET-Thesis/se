@@ -58,7 +58,7 @@ describe('AppShell focused learning navigation', () => {
     await renderAt('/courses/course-1/lessons/lesson-2/activities/reading-1');
 
     const persistentSidebar = container.querySelector('aside');
-    expect(persistentSidebar?.className).not.toContain('w-[240px]');
+    expect(persistentSidebar?.className).not.toContain('w-[264px]');
     expect(persistentSidebar?.className).not.toContain('lg:flex');
     expect(container.querySelector('button[aria-label="Open navigation"]')?.getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).toContain('Activity content');
@@ -115,8 +115,31 @@ describe('AppShell focused learning navigation', () => {
   it('keeps the persistent global sidebar on a normal course route', async () => {
     await renderAt('/courses/course-1');
 
-    expect(container.querySelector('aside')?.className).toContain('w-[240px]');
+    expect(container.querySelector('aside')?.className).toContain('w-[264px]');
     expect(container.textContent).toContain('Course path');
+  });
+
+  it('draws the line under both top bars only while the page is scrolled', async () => {
+    await renderAt('/courses/course-1');
+    const bars = () => [...container.querySelectorAll('header')];
+    const main = container.querySelector('main') as HTMLElement;
+    const scrollTo = async (node: HTMLElement, top: number) => { node.scrollTop = top; await act(async () => { node.dispatchEvent(new Event('scroll')); }); };
+    const lined = () => bars().map((bar) => bar.className.split(' ').includes('border-line'));
+
+    expect(bars()).toHaveLength(2);
+    expect(bars().every((bar) => bar.className.includes('bg-canvas'))).toBe(true);
+    expect(lined()).toEqual([false, false]);
+    await scrollTo(main, 40);
+    expect(lined()).toEqual([true, true]);
+    await scrollTo(main, 0);
+    expect(lined()).toEqual([false, false]);
+
+    const panel = document.createElement('div'); const inner = document.createElement('div'); panel.appendChild(inner); main.appendChild(panel);
+    await scrollTo(inner, 40);
+    expect(lined()).toEqual([false, false]);                         // a panel deeper inside the page is not the page
+    await scrollTo(panel, 40);
+    expect(lined()).toEqual([true, true]);                           // a page that brings its own scroller is
+    panel.remove();
   });
 
   it('A07: the account menu closes with Escape (focus back on the avatar), with an outside click and when focus leaves it', async () => {
