@@ -35,7 +35,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 let container: HTMLDivElement; let root: Root;
-const mount = async (ui: React.ReactElement) => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/teacher/submissions']}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); return client; };
+const mount = async (ui: React.ReactElement, entry = '/teacher/submissions') => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => { root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}>{ui}</MemoryRouter></QueryClientProvider>); }); await flush(); return client; };
 const button = (name: string) => [...container.querySelectorAll('button')].find((el) => el.textContent?.trim() === name) as HTMLButtonElement | undefined;
 const typeInto = async (el: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
 
@@ -205,11 +205,26 @@ describe('TeacherSubmissions list', () => {
       { id: 's2', assignment_id: 'a1', learner_user_id: 'u2', status: 'submitted', submitted_at: '2026-11-13T01:10:00Z', attempt_number: 1, full_name: 'Other', review_status: 'assessed', grading_released_at: '2026-11-13T02:00:00Z', assignment_title: 'Gripper' },
     ]);
     await mount(<TeacherSubmissions />);
-    const summary = container.querySelector('[aria-label="Submission summary"]')!.textContent!;
-    expect(summary).toContain('Total submitted2'); expect(summary).toContain('Awaiting assessment1'); expect(summary).toContain('Released1');
+    const tabs = container.querySelectorAll('[aria-label="Filter by status"] button');
+    expect([...tabs].map((tab) => tab.textContent)).toEqual(['All 2', 'Awaiting assessment 1', 'Assessed 0', 'Released 1']);
+    await act(async () => { button('Released 1')?.click(); });
+    expect(button('Released 1')?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('tbody')?.textContent).toContain('Other');
+    expect(container.querySelector('tbody')?.textContent).not.toContain('VISTA Demo Student');
+    await act(async () => { button('All 2')?.click(); });
+    expect([...container.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Student', 'Assignment', 'Submitted', 'Status', 'Review']);
     expect(container.textContent).toContain('VISTA Demo Student');
     expect(button('Save Assessment')).toBeUndefined(); expect(button('Release Grade')).toBeUndefined(); expect(container.querySelector('textarea')).toBeNull();
     expect(container.textContent).toContain('No submission selected');
+  });
+
+  it('opens on the filter named in the link', async () => {
+    mocks.teachingClassrooms.mockResolvedValue([{ id: 'c1', name: 'Robotics Class A', student_count: 1 }]);
+    mocks.list.mockResolvedValue([{ id: 'ca1', assignment_id: 'a1', title: 'Gripper', status: 'published' }]);
+    mocks.submissions.mockResolvedValue([{ id: 's1', assignment_id: 'a1', learner_user_id: 'u1', status: 'submitted', submitted_at: null, full_name: 'VISTA Demo Student', review_status: 'unreviewed' }]);
+    await mount(<TeacherSubmissions />, '/teacher/submissions?classroomId=c1&stage=awaiting');
+    expect(button('Awaiting assessment 1')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('All 1')?.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('asks for a classroom when none is selected', async () => {

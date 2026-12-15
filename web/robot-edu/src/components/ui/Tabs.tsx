@@ -15,9 +15,11 @@ interface TabsProps<T extends string> {
   label: string;
   className?: string;
   size?: 'sm' | 'md';
+  /** Counts as muted text beside the label instead of a filled pill. */
+  plainCounts?: boolean;
 }
 
-export function Tabs<T extends string>({ items, value, onChange, label, className, size = 'md' }: TabsProps<T>) {
+export function Tabs<T extends string>({ items, value, onChange, label, className, size = 'md', plainCounts = false }: TabsProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   // aria-controls must reference an element that exists; pages that swap content without a labelled panel get no dangling reference.
   const [panels, setPanels] = useState<Record<string, boolean>>({});
@@ -57,7 +59,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
             {item.label}
             {item.count !== undefined && item.count > 0 &&
             <span
-              className={cn(
+              className={plainCounts ? 'tabular font-normal text-ink-muted' : cn(
                 'tabular rounded px-1.5 text-2xs font-semibold',
                 item.tone === 'danger' ? 'bg-danger-soft text-danger' : item.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-muted'
               )}>

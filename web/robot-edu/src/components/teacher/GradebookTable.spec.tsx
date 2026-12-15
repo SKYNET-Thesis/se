@@ -59,3 +59,19 @@ it('shows a score just under the pass mark as the lower whole percent, next to t
   expect(text('gradebook-best-fail')).toBe('79.5%'); expect(text('gradebook-result-fail')).toBe('79.5%'); expect(rows[0]).toContain('Not passed');
   expect(text('gradebook-best-pass')).toBe('80%'); expect(text('gradebook-result-pass')).toBe('80%'); expect(rows[1]).toContain('Passed');
 });
+
+it('counts rows released, and colours a partly graded draft apart from a released incomplete one', async () => {
+  mocks.gradebook.mockResolvedValue([
+    { ...base, attemptId: 'w', title: 'Waiting', resultKind: 'rubric' },
+    { ...base, attemptId: 'd', title: 'Half draft', resultKind: 'rubric', graded: 'partial' },
+    { ...base, attemptId: 'i', title: 'Half released', resultKind: 'rubric', graded: 'partial', released: true },
+  ]);
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><GradebookTable classroomId="c" token="t" /></QueryClientProvider>));
+  await vi.waitFor(() => expect(host.textContent).toContain('Half draft'));
+  expect(host.textContent).toContain('Rows released1');
+  expect(host.textContent).not.toContain('awaiting assessment');
+  const badge = (label: string) => [...host.querySelectorAll('tbody span')].find((el) => el.textContent === label)?.className;
+  expect(badge('Awaiting grading')).toContain('text-info');
+  expect(badge('Draft · partly graded')).toContain('text-accent-ink');
+  expect(badge('Released (incomplete)')).toContain('text-warn');
+});

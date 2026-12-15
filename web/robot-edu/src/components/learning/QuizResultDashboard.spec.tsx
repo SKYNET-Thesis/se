@@ -28,9 +28,9 @@ const base = (over: Partial<QuizResultAnalytics> = {}): QuizResultAnalytics => (
 describe('QuizResultView', () => {
   let root: Root | undefined;
   afterEach(() => { root?.unmount(); root = undefined; document.body.innerHTML = ''; });
-  const mount = async (data: QuizResultAnalytics, retakeTo?: string) => {
+  const mount = async (data: QuizResultAnalytics, retakeTo?: string, noRetry?: boolean) => {
     const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    await act(async () => { root?.render(createElement(MemoryRouter, null, createElement(QuizResultView, { data, retakeTo }))); });
+    await act(async () => { root?.render(createElement(MemoryRouter, null, createElement(QuizResultView, { data, retakeTo, noRetry }))); });
     return host;
   };
   const text = () => document.body.textContent ?? '';
@@ -51,6 +51,14 @@ describe('QuizResultView', () => {
     await mount(d);
     expect(document.querySelector('[data-testid="quiz-pass-fail"]')?.textContent).toBe('PASS');
     expect(document.querySelector('[data-testid="quiz-rating"]')?.textContent).toBe('Satisfactory');
+  });
+  it('keeps a fail as a warning while a retry is possible and turns it red when none is left', async () => {
+    const verdict = () => document.querySelector('[data-testid="quiz-pass-fail"]')?.parentElement?.className;
+    await mount(base());
+    expect(verdict()).toContain('text-warn');
+    root?.unmount(); document.body.innerHTML = '';
+    await mount(base(), undefined, true);
+    expect(verdict()).toContain('text-danger');
   });
   it('lists only question types that are present and shows correct/total with accuracy', async () => {
     await mount(base());

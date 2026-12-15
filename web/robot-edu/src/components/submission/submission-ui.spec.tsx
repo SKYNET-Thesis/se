@@ -24,6 +24,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
 import { AttachmentUploader } from './AttachmentUploader';
 import { GradingFeedbackPanel } from './GradingFeedbackPanel';
 import { StudentAssignmentDetail } from '../../pages/StudentAssignmentDetail';
+import { AttemptHistory } from './AttemptHistory';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -202,6 +203,18 @@ describe('D03 submission UI', () => {
       await act(async () => { toggle.click(); }); await flush();
       expect(container.textContent).toContain('report.pdf'); expect(container.textContent).toContain('Awaiting review');
       expect([...container.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Remove');
+    });
+  });
+
+  describe('AttemptHistory status colour', () => {
+    const failed = { id: 'a1', classroom_assignment_id: 'ca1', attempt_number: 1, status: 'evaluated', started_at: '2026-11-01T10:00:00Z', submitted_at: '2026-11-02T10:00:00Z', score: 40, passed: false, has_draft: false, draft_saved_at: null, grading_released: true, grading_released_at: null, submission_id: 's1', submission_origin: 'original' as const, file_count: 0 };
+    const badge = () => [...container.querySelectorAll('span')].find((el) => el.textContent === 'Not passed')?.className;
+
+    it('keeps a failed quiz as a warning while a retry is possible, and red once none is', async () => {
+      await render(<AttemptHistory attempts={[failed]} kind="quiz" token="tok" onOpen={() => undefined} />);
+      expect(badge()).toContain('text-warn');
+      await render(<AttemptHistory attempts={[failed]} kind="quiz" token="tok" noRetry onOpen={() => undefined} />);
+      expect(badge()).toContain('text-danger');
     });
   });
 });

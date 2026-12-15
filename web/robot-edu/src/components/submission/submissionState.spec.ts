@@ -53,7 +53,7 @@ describe('attemptPresentation', () => {
     expect(attemptPresentation({ ...base, status: 'in_progress' }, 'programming')).toMatchObject({ label: 'In progress', final: false });
     expect(attemptPresentation(base, 'programming')).toMatchObject({ label: 'Submitted · awaiting review', final: true });
     expect(attemptPresentation({ ...base, status: 'evaluated' }, 'programming').label).toBe('Evaluated · awaiting review');
-    expect(attemptPresentation({ ...base, grading_released: true }, 'programming')).toMatchObject({ label: 'Graded', tone: 'ok' });
+    expect(attemptPresentation({ ...base, grading_released: true }, 'programming')).toMatchObject({ label: 'Graded', status: 'released' });
     expect(attemptPresentation({ ...base, status: 'evaluated', passed: true, grading_released: true }, 'quiz')).toMatchObject({ label: 'Passed' });
     expect(attemptPresentation({ ...base, status: 'evaluated', passed: false, grading_released: true }, 'quiz')).toMatchObject({ label: 'Not passed' });
   });

@@ -1,19 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DownloadIcon, LockIcon } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning';
 import { ApiError, instructorApi, type ApiInstructorSubmission } from '../../lib/api';
-import { attemptHistory, criterionError, formatDateTime, scoreTotals, stageLabel, submissionStage } from '../../queries/teacherSubmissionsModel';
+import { attemptHistory, criterionError, formatDateTime, scoreTotals, stageLabel, stageStatus, submissionStage } from '../../queries/teacherSubmissionsModel';
 import { buildAssessmentScores, evaluationPresentation, isRubricComplete } from '../../queries/teacherSubmissionReview';
 import { teacherLearningKeys, teacherReviewInvalidations } from '../../queries/teacherLearningQueries';
-import { Badge } from '../ui/Badge';
+import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { inputClasses } from '../ui/Field';
+import { StatusBadge } from '../ui/StatusBadge';
 import { formatBytes } from '../submission/submissionState';
 import { AttachmentLoadError } from '../submission/AttachmentLoadError';
-import { EvidenceCard, Meta } from './EvidenceCard';
+import { EvidenceCard, Meta, ReviewCard as Card } from './EvidenceCard';
 import { WrittenAnswers } from './WrittenAnswers';
 import { RobotExecutionPanel } from '../robot/RobotExecutionPanel';
 import { PythonSourceViewer } from '../learning/PythonSourceViewer';
@@ -26,13 +27,6 @@ const commandCount = (program: unknown, simulation: unknown): number | null => {
 };
 
 const BlocklyCanvas = lazy(() => import('../studio/BlocklyCanvas').then((module) => ({ default: module.BlocklyCanvas })));
-
-const Card = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
-  <section aria-label={title} className="rounded-lg border border-line bg-surface p-5">
-    <div className="flex items-center justify-between gap-3"><h3 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">{title}</h3>{aside}</div>
-    <div className="mt-3">{children}</div>
-  </section>
-);
 
 /** `key: value` for scalars; nested parameters (for example a position) are spelled out instead of being hidden. */
 export function formatStepParameters(step: Record<string, unknown>): string {
@@ -127,7 +121,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
-        <Card title="Submission" aside={<Badge tone={released ? 'ok' : stage === 'assessed' ? 'accent' : 'warn'} dot>{stageLabel[stage]}</Badge>}>
+        <Card title="Submission" aside={<StatusBadge status={stageStatus[stage]}>{stageLabel[stage]}</StatusBadge>}>
           <dl className="grid gap-4 sm:grid-cols-3">
             <Meta plain label="Student" value={item.full_name ?? 'Student'} />
             <Meta plain label="Assignment" value={item.assignment_title ?? '—'} />
@@ -163,7 +157,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
                       </div>
                     </details>)}
                   <h4 className="mb-2 mt-4 text-[13px] font-semibold text-ink">Simulated robot plan ({(item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps?.length ?? 0} commands)</h4>
-                  <ol className="max-h-48 list-decimal overflow-auto rounded-md border border-line bg-white py-2 pl-8 pr-3 text-xs text-ink">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
+                  <ol className="max-h-48 list-decimal overflow-auto rounded-md border border-line bg-surface py-2 pl-8 pr-3 text-xs text-ink">{((item.program_version.robotProgram as { steps?: unknown[] } | null)?.steps ?? []).map((step, index) => <li key={index}><code>{JSON.stringify(step)}</code></li>)}</ol>
                 </div>
               ) : (<>
               <div className="relative h-96 overflow-hidden rounded-md border border-line" data-testid="readonly-blockly">
@@ -181,7 +175,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
 
         <Card title="Machine validation and simulation evidence">
           <p className="text-[13px] text-ink-muted">Deterministic checks and persisted runs are evidence for you. They never assign a grade.</p>
-          <p className={`mt-3 text-lg font-bold ${verdict.tone === 'pass' ? 'text-ok' : verdict.tone === 'fail' ? 'text-danger' : 'text-ink-muted'}`}>{verdict.label === 'PASS' ? 'Symbolic checks: PASS' : verdict.label === 'FAIL' ? 'Symbolic checks: FAIL' : 'No symbolic evaluation recorded'}</p>
+          <p className="mt-3"><StatusBadge status={verdict.tone === 'pass' ? 'passed' : verdict.tone === 'fail' ? 'submittedCheckFailed' : 'none'} className="text-sm font-semibold">{verdict.label === 'PASS' ? 'Symbolic checks: PASS' : verdict.label === 'FAIL' ? 'Symbolic checks: FAIL' : 'No symbolic evaluation recorded'}</StatusBadge></p>
           {item.symbolic_evaluation && <ul className="mt-2 space-y-1 text-sm">{item.symbolic_evaluation.ruleResults.map((rule) => <li key={rule.ordinal}><strong>{rule.passed ? 'Passed' : 'Failed'}:</strong> {rule.reason}</li>)}</ul>}
           {item.experiments.length ? <div className="mt-4 space-y-3">{item.experiments.map((experiment) => <EvidenceCard key={experiment.id} evidence={experiment} />)}</div> : item.python_simulation ? null : <p className="mt-3 text-sm text-ink-muted">No simulation or experiment evidence is stored for this submission.</p>}
           {item.python_simulation && <PythonSimulationEvidence evidence={item.python_simulation} />}
@@ -205,7 +199,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           <ul className="divide-y divide-line text-sm">{history.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-2">
               <span>Attempt {entry.attempt_number ?? '—'} · {formatDateTime(entry.submitted_at)}</span>
-              <span className="flex items-center gap-2"><Badge tone={submissionStage(entry) === 'released' ? 'ok' : submissionStage(entry) === 'assessed' ? 'accent' : 'warn'}>{stageLabel[submissionStage(entry)]}</Badge>
+              <span className="flex items-center gap-2"><StatusBadge status={stageStatus[submissionStage(entry)]}>{stageLabel[submissionStage(entry)]}</StatusBadge>
                 {entry.id === item.id ? <span className="text-xs text-ink-subtle">Viewing</span> : <Button size="sm" variant="ghost" onClick={() => onSelect(entry.id)}>Open</Button>}</span>
             </li>))}</ul>
         </Card>
@@ -216,7 +210,7 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           <div className="flex items-center justify-between"><h3 className="text-base font-semibold text-ink">Grading</h3>{criteria.length > 0 && <span className="text-sm tabular-nums text-ink-muted" aria-live="polite">{totals.total} / {totals.max}</span>}</div>
           {!released && <p data-testid="grading-privacy-note" className="mt-1 text-xs text-ink-muted">Scores and feedback are private until you press Release Grade.</p>}
 
-          {released && <p className="mt-3 flex items-start gap-2 rounded-md bg-ok-soft p-3 text-xs text-ok"><LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />Released {formatDateTime(item.attempt?.gradingReleasedAt)}. The student can see this grade, so it is locked here.</p>}
+          {released && <p className="mt-3 flex items-start gap-2 rounded-md bg-sunken p-3 text-xs text-ink-muted"><LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />Released {formatDateTime(item.attempt?.gradingReleasedAt)}. The student can see this grade, so it is locked here.</p>}
 
           {criteria.length === 0 ? (
             <div className="mt-4 space-y-3">
@@ -253,9 +247,9 @@ export function SubmissionReviewDetail({ submissionId, token, allSubmissions, cl
           )}
           {criteria.length === 0 && <div className="mt-4"><Button variant="primary" disabled={!canRelease} onClick={() => setConfirmRelease(true)}>Release Grade</Button></div>}
           {item.assessment && <p className="mt-3 text-xs text-ink-subtle">Assessment last saved {formatDateTime(item.assessment.reviewedAt)}.</p>}
-          {notice && <p role="status" className="mt-3 rounded-md bg-ok-soft p-3 text-sm text-ok">{notice}</p>}
-          {fileError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{fileError}</p>}
-          {mutationError && <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">{mutationError instanceof Error ? mutationError.message : 'The change could not be saved.'}</p>}
+          {notice && <Alert tone="ok" className="mt-3">{notice}</Alert>}
+          {fileError && <Alert tone="danger" className="mt-3">{fileError}</Alert>}
+          {mutationError && <Alert tone="danger" className="mt-3">{mutationError instanceof Error ? mutationError.message : 'The change could not be saved.'}</Alert>}
         </div>
       </aside>
 

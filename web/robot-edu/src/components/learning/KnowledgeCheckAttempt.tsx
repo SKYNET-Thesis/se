@@ -176,8 +176,8 @@ export function KnowledgeCheckAttempt({
   const retryDraft = () => { void flushDraft().catch(() => undefined); };
 
   return <main className="mx-auto max-w-3xl px-5 py-10">
-    <p className="text-xs font-medium uppercase tracking-wide text-accent-ink">Classroom knowledge check</p>
-    <h1 className="mt-2 text-3xl font-semibold text-ink">{title}</h1>
+    <p className="text-[13px] text-ink-muted">Classroom knowledge check</p>
+    <h1 className="mt-2 text-balance break-words text-3xl font-semibold text-ink">{title}</h1>
     <p className="mt-2 text-sm text-ink-muted">Answer each question. Your responses are graded by the server.</p>
     {snapshot.questions.every((question) => typeof question.points === 'number') && <p className="mt-1 text-sm text-ink-muted" data-testid="quiz-total-points">Total: {pointsLabel(snapshot.questions.reduce((sum, question) => sum + (question.points ?? 0), 0))} · Pass at {snapshot.passPercent}%</p>}
     {snapshot.questions.length > 1 && <QuestionMap questions={snapshot.questions.map((question) => ({ id: question.questionVersionId }))} answered={(id) => (answers[id]?.length ?? 0) > 0} disabled={navigationPending} locked={Boolean(submitted)}
@@ -186,7 +186,7 @@ export function KnowledgeCheckAttempt({
     <div className="mt-8 space-y-6">{snapshot.questions.map((question, index) => <fieldset id={`question-${question.questionVersionId}`} key={question.questionVersionId} disabled={Boolean(submitted) || Boolean(readOnly) || busy || navigationPending} className="rounded-xl border border-line p-5">
       <legend className="px-2 font-medium">Question {index + 1}{typeof question.points === 'number' && <span className="ml-2 text-sm font-normal text-ink-muted" data-testid="question-points">· {pointsLabel(question.points)}</span>}</legend>
       <p className="mb-4">{question.stem}</p>
-      {submitted?.feedback && (() => { const outcome = submitted.feedback.find((item) => item.questionVersionId === question.questionVersionId); return outcome ? <p data-testid="question-outcome" className={`mb-3 text-xs font-semibold ${outcome.correct ? 'text-success-ink' : 'text-danger'}`}>{outcome.correct ? 'Correct' : 'Not correct'} · {outcome.earnedPoints} / {outcome.possiblePoints}</p> : null; })()}
+      {submitted?.feedback && (() => { const outcome = submitted.feedback.find((item) => item.questionVersionId === question.questionVersionId); return outcome ? <p data-testid="question-outcome" className={`mb-3 text-xs font-semibold ${outcome.correct ? 'text-ok' : 'text-danger'}`}>{outcome.correct ? 'Correct' : 'Not correct'} · {outcome.earnedPoints} / {outcome.possiblePoints}</p> : null; })()}
       <div className="space-y-2">{question.options.map((option) => <label key={option.id} className="flex cursor-pointer items-center gap-3 rounded-md border border-line p-3 hover:bg-sunken focus-within:ring-2 focus-within:ring-accent">
         <input type={question.type === 'multiple_choice' ? 'checkbox' : 'radio'} name={question.questionVersionId} value={option.id} checked={(answers[question.questionVersionId] ?? []).includes(option.id)} onChange={(event) => {
           touched.current = true;
@@ -199,7 +199,7 @@ export function KnowledgeCheckAttempt({
             return updated;
           });
         }} />
-        <span>{option.text}</span>
+        <span className="min-w-0 break-words">{option.text}</span>
       </label>)}</div>
     </fieldset>)}</div>
     {error && <p role="alert" className="mt-4 rounded bg-danger-soft p-3 text-sm text-danger">{error}</p>}
@@ -209,12 +209,12 @@ export function KnowledgeCheckAttempt({
       {submitted.feedback && <ul className="mt-3 space-y-1 text-sm" aria-label="Points per question">{submitted.feedback.map((item, index) => <li key={item.questionVersionId} data-testid="question-result">Question {index + 1}: {item.correct ? 'correct' : 'not correct'} · {item.earnedPoints} / {item.possiblePoints}{item.explanation ? <span className="block text-ink-muted">{item.explanation}</span> : null}</li>)}</ul>}
       {analytics}
     </section>}
-    {(submitted || readOnly) && backTo && <p className="mt-4 text-sm"><Link to={backTo.to} className="font-medium text-accent-ink underline">{backTo.label}</Link></p>}
+    {(submitted || readOnly) && backTo && <p className="mt-4 text-sm"><Link to={backTo.to} className="font-medium text-accent-ink underline hover:text-accent-hover">{backTo.label}</Link></p>}
     <div className="mt-6 flex flex-wrap items-center gap-4">
-      <button type="button" className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-medium text-white disabled:opacity-50" onClick={() => (confirmSubmit ? setConfirming(true) : void submit())} disabled={!canSubmit || busy || navigationPending || Boolean(submitted) || Boolean(readOnly)}>{busy ? 'Submitting…' : submitted ? 'Submitted' : 'Submit quiz'}</button>
+      <button type="button" className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50" onClick={() => (confirmSubmit ? setConfirming(true) : void submit())} disabled={!canSubmit || busy || navigationPending || Boolean(submitted) || Boolean(readOnly)}>{busy ? 'Submitting…' : submitted ? 'Submitted' : 'Submit quiz'}</button>
       {onSaveDraft && !submitted && !readOnly && <div aria-live="polite" className="flex items-center gap-2 text-xs text-ink-subtle">
         <span>{draftState === 'saving' ? navigationPending ? 'Saving answers before leaving…' : 'Saving draft…' : draftState === 'saved' ? 'Draft saved' : draftState === 'error' ? 'Draft could not be saved. Your answers are still on this page.' : 'Your answers are saved as a draft while you work.'}</span>
-        {draftState === 'error' && <button type="button" className="font-medium text-accent-ink underline" disabled={busy || navigationPending} onClick={retryDraft}>Retry save</button>}
+        {draftState === 'error' && <button type="button" className="font-medium text-accent-ink underline hover:text-accent-hover" disabled={busy || navigationPending} onClick={retryDraft}>Retry save</button>}
       </div>}
     </div>
     <ConfirmDialog open={confirming} tone="primary" title="Submit this quiz?" description="Your answers are graded when you submit and cannot be changed afterwards." confirmLabel="Submit quiz" onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); void submit(); }} />

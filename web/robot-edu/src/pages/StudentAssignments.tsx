@@ -2,13 +2,14 @@ import { prefetchPracticeWorkspace } from '../lib/routePrefetch';
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Alert } from '../components/ui/Alert';
 import { LoadingState } from '../components/ui/LoadingState';
 import { Tabs } from '../components/ui/Tabs';
 import { PageHeader } from '../components/ui/PageHeader';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { notPassedStatus, type StatusKey } from '../components/ui/statusTones';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { learnerApi, type ApiMyLearning } from '../lib/api';
 import { assignmentKind, kindLabel } from '../components/submission/submissionState';
@@ -49,7 +50,7 @@ function AssignmentResult({ item, className }: { item: ApiMyLearning; className?
         <>
           <span className="text-ink-muted">Best score: <span className="font-bold tabular-nums text-ink">{formatPercent(item.best_score)}</span></span>
           <span className="text-ink-muted">Latest score: <span className="font-bold tabular-nums text-ink">{formatPercent(item.latest_score)}</span></span>
-          <Badge tone={item.passed ? 'ok' : 'warn'}>{item.passed ? 'Passed' : 'Not passed'}</Badge>
+          <StatusBadge status={item.passed ? 'passed' : notPassedStatus()}>{item.passed ? 'Passed' : 'Not passed'}</StatusBadge>
         </>
       ) : (
         <span className="text-ink-muted">
@@ -68,18 +69,27 @@ export function isAssignmentCompleted(item: ApiMyLearning): boolean {
 
 export function getAssignmentStatusBadge(
   status: ApiMyLearning['status']
-): { tone: BadgeTone; label: string } {
+): { status: StatusKey; label: string } {
   switch (status) {
     case 'evaluated':
-      return { tone: 'ok', label: 'Evaluated' };
+      return { status: 'evaluated', label: 'Evaluated' };
     case 'submitted':
-      return { tone: 'warn', label: 'Awaiting Evaluation' };
+      return { status: 'awaitingReview', label: 'Awaiting Evaluation' };
     case 'in_progress':
-      return { tone: 'accent', label: 'In Progress' };
+      return { status: 'inProgress', label: 'In Progress' };
     case 'assigned':
     default:
-      return { tone: 'neutral', label: 'Assigned' };
+      return { status: 'assigned', label: 'Assigned' };
   }
+}
+
+/** The one card to resume: work already started first, then the nearest due date. Submitted work has nothing to resume. */
+function nextToResume(items: ApiMyLearning[]): string | undefined {
+  const due = (item: ApiMyLearning) => (item.due_at ? new Date(item.due_at).getTime() : Number.MAX_SAFE_INTEGER);
+  const rank = (item: ApiMyLearning) => (item.status === 'in_progress' ? 0 : 1);
+  return items
+    .filter((item) => item.status === 'assigned' || item.status === 'in_progress')
+    .sort((a, b) => rank(a) - rank(b) || due(a) - due(b))[0]?.classroom_assignment_id;
 }
 
 export function StudentAssignments() {
@@ -104,6 +114,7 @@ export function StudentAssignments() {
   const completedAssignments = assignments.filter((a) => isAssignmentCompleted(a));
 
   const hasAnyAssignments = assignments.length > 0;
+  const primaryId = nextToResume(inProgressAssignments);
 
   const open = (item: ApiMyLearning) => navigate(`/my-learning/${item.classroom_assignment_id}`);
   const resume = (item: ApiMyLearning) => {
@@ -120,10 +131,10 @@ export function StudentAssignments() {
         return (
           <article key={item.classroom_assignment_id} className="flex flex-col rounded-lg border border-line bg-surface p-5" aria-labelledby={titleId}>
             <div className="flex items-start justify-between gap-3">
-              <p className="text-2xs font-semibold uppercase tracking-wide text-accent-ink">{kindLabel[assignmentKind(item.constraints)]}</p>
-              <Badge tone={badge.tone} dot>{badge.label}</Badge>
+              <p className="text-[13px] text-ink-muted">{kindLabel[assignmentKind(item.constraints)]}</p>
+              <StatusBadge status={badge.status}>{badge.label}</StatusBadge>
             </div>
-            <h3 id={titleId} className="mt-2 text-lg font-semibold leading-snug text-ink">{item.title}</h3>
+            <h2 id={titleId} className="mt-2 break-words text-lg font-semibold leading-snug text-ink">{item.title}</h2>
             <p className="mt-1 text-sm text-ink-muted">
               {item.course_title} · {item.lesson_title}
               {item.challenge_title && <span> · {item.challenge_title}</span>}
@@ -143,7 +154,7 @@ export function StudentAssignments() {
                 <AssignmentResult item={item} />
                 {item.teacher_feedback && (
                   <div className="rounded-md bg-sunken px-3 py-2.5">
-                    <span className="text-2xs font-semibold uppercase tracking-wide text-ink-muted">Teacher Feedback</span>
+                    <span className="text-xs font-medium text-ink-muted">Teacher Feedback</span>
                     <p className="mt-0.5 text-sm text-ink">{item.teacher_feedback}</p>
                   </div>
                 )}
@@ -151,10 +162,10 @@ export function StudentAssignments() {
             )}
 
             <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-              {item.status === 'assigned' && <Button variant="primary" onClick={() => open(item)}>Start Assignment</Button>}
+              {item.status === 'assigned' && <Button variant={item.classroom_assignment_id === primaryId ? 'primary' : 'secondary'} onClick={() => open(item)}>Start Assignment</Button>}
               {item.status === 'in_progress' && (
                 <>
-                  <Button variant="primary" onClick={() => resume(item)}>Continue Assignment</Button>
+                  <Button variant={item.classroom_assignment_id === primaryId ? 'primary' : 'secondary'} onClick={() => resume(item)}>Continue Assignment</Button>
                   <Button variant="ghost" onClick={() => open(item)}>View Assignment</Button>
                 </>
               )}
@@ -199,6 +210,7 @@ export function StudentAssignments() {
       {!loading && !error && hasAnyAssignments && (
         <div className="mt-6 space-y-5">
           <Tabs
+            plainCounts
             label="Assignments Sections"
             value={activeTab}
             onChange={setActiveTab}
