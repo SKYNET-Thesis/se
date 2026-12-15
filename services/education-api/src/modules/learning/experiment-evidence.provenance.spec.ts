@@ -4,7 +4,7 @@ import { ExperimentEvidenceService } from './experiment-evidence.service';
  * The evidence object and its metadata carry the execution provenance decided by the SERVER (classifyExecution over the persisted execution mode and the adapter mode the
  * runtime reported). The telemetry frame and the browser cannot choose it. `sourceMode` (the v1 frame mode) is unchanged.
  */
-type Scope = { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; execution_mode: string; runtime_adapter_mode: string | null };
+type Scope = { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; execution_mode: string; runtime_adapter_mode: string | null; physical_verified?: boolean };
 const baseScope: Scope = { experiment_id: 'e', learner_user_id: 'u', classroom_id: 'c', organization_id: 'o', assignment_id: 'a', execution_mode: 'real_robot', runtime_adapter_mode: 'fake_follower' };
 
 function harness(scope: Partial<Scope> | null, options: { existing?: Array<{ id: string }> } = {}) {
@@ -63,7 +63,7 @@ describe('experiment evidence provenance', () => {
 
   it('PHYSICAL_ROBOT: this simulation-only path stores nothing for an execution classified as physical', async () => {
     process.env.VISTA_PHYSICAL_RUNTIME_MODES = 'so101_follower';
-    const h = harness({ runtime_adapter_mode: 'so101_follower' });
+    const h = harness({ runtime_adapter_mode: 'so101_follower', physical_verified: true });
     await expect(h.svc.persistTelemetry('e', frame())).resolves.toEqual({ availability: 'unavailable' });
     expect(h.storage.put).not.toHaveBeenCalled();
     expect(h.prisma.$transaction).not.toHaveBeenCalled();
