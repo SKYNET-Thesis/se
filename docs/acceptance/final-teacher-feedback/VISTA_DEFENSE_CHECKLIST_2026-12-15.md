@@ -52,3 +52,10 @@ Làm theo `VISTA_REAL_ROBOT_ACCEPTANCE_SCRIPT_2026-12-15.md`. **STOP tắt torqu
 ## Bổ sung (vòng cuối)
 - Quản lý robot: Edge devices → **Change robot** (se#366, chờ merge) đổi robot của trạm trong một bước; không đổi quyền sở hữu. Khi trình bày chỉ làm trên robot/trạm mô phỏng.
 - Khi demo robot thật: không đổi robot của trạm ngay trước giờ bảo vệ; nếu phải đổi, đăng ký lại qua Robot Setup rồi chạy lại preflight (không có Lab Session mở).
+
+
+## Cập nhật chốt 15/12 (Production `a5b1bd4`, Desktop 0.3.15 chờ merge)
+- Web/API đã deploy `a5b1bd4`; health/ready, version, Simulation Edge kiểm chỉ đọc: DONE. Diễn tập có đăng nhập trên Production: NOT_RUN.
+- Bàn giao trạm A→B (Suspend/Revoke): VERIFIED_SIMULATION; hai máy thật BLOCKED_BY_HARDWARE.
+- Save & run phát preview 3D, zoom/pan có giới hạn (se#371): chờ Release PR; bằng chứng hiện có là CI của #371 và của Release PR (NOT_RUN trên Production).
+- Bước 7 (robot thật): BLOCKED_BY_HARDWARE. DEFENSE READY: chưa chốt.
