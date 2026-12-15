@@ -11,6 +11,8 @@ import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { NavDrawer } from '../../components/layout/NavDrawer';
+import { VistaMark } from '../../components/layout/VistaMark';
+import { navIconButton, navSurface } from '../../components/layout/sidebarStyles';
 import { MediaAssetLibraryModal } from '../../components/authoring/MediaAssetLibraryModal';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { useOptionalRole } from '../../contexts/RoleContext';
@@ -337,16 +339,22 @@ export function CourseBuilder() {
 
       {/* Top header */}
       <header className="z-30 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:gap-3 sm:px-4">
-        <button
-          ref={menuButtonRef}
-          type="button"
-          onClick={() => setNavOpen(true)}
-          className="rounded-md p-2 text-ink-muted hover:bg-sunken hover:text-ink"
-          aria-label="Open navigation"
-          aria-expanded={navOpen}
-        >
-          <MenuIcon className="h-5 w-5" />
-        </button>
+        {/* The builder has no sidebar: its corner carries the same ink surface and mark. */}
+        <div className={`${navSurface} -ml-3 flex shrink-0 items-center gap-2 self-stretch px-2 sm:-ml-4 sm:px-3`}>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            onClick={() => setNavOpen(true)}
+            className={navIconButton}
+            aria-label="Open navigation"
+            aria-expanded={navOpen}
+          >
+            <MenuIcon className="h-5 w-5" aria-hidden />
+          </button>
+          <Link to="/" aria-label="VISTA home" className="hidden rounded-md sm:block" onClick={(event) => { if (requestLeave('/') === false) event.preventDefault(); }}>
+            <VistaMark compact onDark />
+          </Link>
+        </div>
         <div className="flex min-w-0 items-center gap-2 text-sm">
           <span className="hidden shrink-0 font-semibold sm:inline">VISTA / Course Builder</span>
           <ChevronRightIcon className="hidden h-3.5 w-3.5 shrink-0 text-ink-subtle md:block" aria-hidden />

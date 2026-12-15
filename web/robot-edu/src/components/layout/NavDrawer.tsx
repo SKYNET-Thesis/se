@@ -1,9 +1,12 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { XIcon } from 'lucide-react';
 import { SidebarNav } from './SidebarNav';
 import { VistaMark } from './VistaMark';
+import { cn } from '../../utils/cn';
+import { navIconButton, navSurface } from './sidebarStyles';
+import { trapTab } from './trapTab';
 
 interface NavDrawerProps {
   open: boolean;
@@ -21,12 +24,14 @@ interface NavDrawerProps {
  */
 export function NavDrawer({ open, onClose, onNavigateRequest }: NavDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!open) return undefined;
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      else trapTab(event, drawerRef.current);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -40,6 +45,7 @@ export function NavDrawer({ open, onClose, onNavigateRequest }: NavDrawerProps) 
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-40">
@@ -53,10 +59,11 @@ export function NavDrawer({ open, onClose, onNavigateRequest }: NavDrawerProps) 
             aria-hidden
           />
           <motion.aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Admin navigation"
-            className="absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col bg-surface px-3 py-4 shadow-pop"
+            className={cn(navSurface, 'absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col px-3 py-4')}
             initial={{ x: -24, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -24, opacity: 0 }}
@@ -65,18 +72,19 @@ export function NavDrawer({ open, onClose, onNavigateRequest }: NavDrawerProps) 
           >
             <div className="mb-6 flex items-center justify-between px-2">
               <Link to="/" aria-label="VISTA home" className="rounded-md">
-                <VistaMark />
+                <VistaMark onDark />
               </Link>
-              <button ref={closeRef} type="button" onClick={onClose} className="rounded-md p-1.5 text-ink-muted hover:bg-sunken" aria-label="Close navigation">
-                <XIcon className="h-5 w-5" />
+              <button ref={closeRef} type="button" onClick={onClose} className={navIconButton} aria-label="Close navigation">
+                <XIcon className="h-5 w-5" aria-hidden />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto overscroll-contain">
               <SidebarNav onNavigate={onClose} />
             </div>
           </motion.aside>
         </div>
       )}
     </AnimatePresence>
+    </MotionConfig>
   );
 }
