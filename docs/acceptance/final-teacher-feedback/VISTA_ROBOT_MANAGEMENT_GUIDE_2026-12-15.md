@@ -30,3 +30,15 @@
 
 ## Chuyển quyền sở hữu giữa hai trường
 Không làm và không cần: quy tắc ownership giữ nguyên (Owner xác nhận). Muốn chuyển robot sang trường khác, vẫn phải tạo robot resource mới ở trường đó.
+
+
+## Bàn giao trạm từ máy A sang máy B (Suspend ≠ Revoke)
+| Hành động | Ở đâu | Hiệu lực | Đảo ngược |
+|---|---|---|---|
+| **Gỡ liên kết trạm này** (Suspend) | Desktop, School Admin | Edge Device của A tạm dừng: không đăng nhập, không nhận chương trình. Tệp cấu hình, calibration, giới hạn khớp, hồ sơ robot và Simulation Edge giữ nguyên | **Có**: "Tiếp tục dùng trạm này" (Resume) |
+| **Thu hồi / Change robot** (Revoke) | Web, School Admin (#366) | Thiết bị của A bị thu hồi vĩnh viễn; Change robot tạo thiết bị mới kèm mã đăng ký | **Không**: thiết bị đã thu hồi không Resume được (backend trả 409) |
+
+Quy trình bàn giao dứt điểm: (1) trên A bấm Gỡ liên kết; (2) trên Web thu hồi thiết bị của A hoặc dùng Change robot; (3) trên B mở Thiết lập robot, đăng nhập, chọn trường/robot (mã đăng ký nếu tài khoản không được tự tạo thiết bị), bấm Thiết lập; (4) kiểm thẻ "Trạm hiện tại" của B: tên trường, robot, Binding "Hợp lệ".
+Nếu A chỉ bị Suspend, backend vẫn cho B nhận robot và A có thể Resume; vì vậy bước (2) là bắt buộc cho bàn giao cuối.
+**Hai trạm không thể cùng chạy một robot**: cơ sở dữ liệu có ràng buộc `ux_python_robot_executions_one_active_per_robot` / `..._one_open_per_robot` (mỗi robot chỉ một lượt thực thi đang chờ hoặc chạy), nên lượt thứ hai nhận `ROBOT_BUSY`. Đây là chặn ở mức thực thi; không có ràng buộc "một thiết bị active mỗi robot", nên vẫn phải thu hồi A.
+Kiểm chứng: `tests/robot-setup-auto.test.cjs` (vista_lab#24): A→B, A không Resume được sau thu hồi, chỉ còn một thiết bị hoạt động; VERIFIED_SIMULATION (backend giả, Follower giả). Hai máy thật: BLOCKED_BY_HARDWARE.

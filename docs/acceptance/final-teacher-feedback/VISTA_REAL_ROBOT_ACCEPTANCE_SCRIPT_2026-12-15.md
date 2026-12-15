@@ -81,3 +81,12 @@ Lưu ý: đường teleoperation qua station **chưa từng được chạy vớ
 1. School Admin: Edge devices → Change robot trên trạm của SO-101, chọn robot mới → nhận mã mới (thiết bị cũ bị thu hồi).
 2. Desktop → Thiết lập robot: đăng ký bằng mã mới, chạy preflight. Không chạy chuyển động nếu chưa có Owner cho phép.
 3. Chỉ chuyển sang bước chuyển động của kịch bản chính khi preflight đạt. Kết quả: NOT_RUN cho tới khi có robot thật.
+
+
+## Bước bổ sung: bàn giao A → B (BLOCKED_BY_HARDWARE)
+Cần hai máy (hoặc hai lần cấu hình) và một School Admin. Không chạy motor trong bước này.
+1. Máy A: Thiết lập robot → thẻ Trạm hiện tại ghi đúng trường, robot, Binding Hợp lệ → Gỡ liên kết trạm này. Ghi kết quả: Edge Device Suspended, tệp cấu hình và calibration không đổi.
+2. Web: School → Edge devices → thu hồi thiết bị của A (hoặc Change robot). Ghi nhận thiết bị "revoked".
+3. Máy B: Thiết lập robot với tài khoản School Admin (hoặc mã đăng ký) → Done. Thẻ Trạm hiện tại của B: Binding Hợp lệ.
+4. Máy A: Thẻ Trạm hiện tại báo "Không còn hợp lệ"; Tiếp tục dùng trạm này bị từ chối. Simulation Edge của A vẫn chạy.
+5. Chưa có chương trình robot thật nào được chạy ở bước này; Physical Execution vẫn chờ Owner cho phép từng lần.
