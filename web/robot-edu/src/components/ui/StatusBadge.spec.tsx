@@ -25,6 +25,7 @@ describe('status tones', () => {
     expect(tones('closed', 'archived', 'notStarted', 'assigned')).toEqual(['neutral']);
     expect(STATUS_TONE.draft).toBe('outline');
     expect(STATUS_TONE.notPassedFinal).toBe('danger');
+    expect(STATUS_TONE.submittedCheckFailed).toBe('danger');
   });
 
   it('turns a failed result red only when no retry is possible', () => {

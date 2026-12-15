@@ -33,6 +33,8 @@ export const STATUS_TONE = {
   notPassed: 'warn',
 
   notPassedFinal: 'danger',
+  /** A failed check or simulation on submitted work: the attempt is locked, so it cannot change. */
+  submittedCheckFailed: 'danger',
 
   closed: 'neutral',
   archived: 'neutral',
