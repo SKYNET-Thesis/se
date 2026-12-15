@@ -1,0 +1,8 @@
+Production release, 2026-12-15
+main / API: 4e32b06431dc949eb0c16790ac1642764e7ab63f ; health/ready: database, academicMetadataColumns, mediaArchiveColumns, runtimeRole = true
+Schema gate refused the deploy before migration AC (run 49437785902); Production stayed on c0c820b.
+Database release AC: run 49437674093 ; logical backup, restoreTestPassed true (103 tables) ; queue index present, one-open index gone, no duplicates
+Deploy: Education CI run 49438895428, deploy-api and deploy-web success
+Notification Center SQL: 2 tables, RLS on, 1 policy each for vista_app_runtime, grants SELECT/INSERT/UPDATE only, none for anon/authenticated; catalog 105/63/62
+Desktop: vista_lab main 07a1429 (PR #22); installed 0.3.13
+Simulation Edge: active, NRestarts 0 (the computer itself was restarted during the day)
