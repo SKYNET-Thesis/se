@@ -60,6 +60,14 @@ describe('QuizResultView', () => {
     await mount(base(), undefined, true);
     expect(verdict()).toContain('text-danger');
   });
+  it('offers a retake only while attempts remain', async () => {
+    const retake = () => [...document.querySelectorAll('a')].some((a) => /Retake quiz/.test(a.textContent ?? ''));
+    await mount(base(), '/my-learning/ca1');
+    expect(retake()).toBe(true);
+    root?.unmount(); document.body.innerHTML = '';
+    await mount(base(), '/my-learning/ca1', true);
+    expect(retake()).toBe(false);
+  });
   it('lists only question types that are present and shows correct/total with accuracy', async () => {
     await mount(base());
     const section = document.querySelector('[data-testid="quiz-type-analytics"]')!;

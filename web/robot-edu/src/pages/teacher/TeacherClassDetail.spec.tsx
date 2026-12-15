@@ -45,6 +45,17 @@ describe('TeacherClassDetail', () => {
     expect(text).toContain('draft'); expect(text).toContain('published');
   });
 
+  it('lists submitted results with the stage as a status, not raw status words', async () => {
+    const row = (id: string, over: object) => ({ id, status: 'submitted', full_name: 'Ada', assignment_title: 'Gripper', attempt_number: 1, submitted_at: '2026-12-13T10:00:00Z', ...over });
+    mocks.submissions.mockResolvedValue([row('s1', {}), row('s2', { review_status: 'assessed' }), row('s3', { review_status: 'assessed', grading_released_at: '2026-12-14T10:00:00Z' })]);
+    await mount();
+    const section = [...container.querySelectorAll('section')].find((s) => s.querySelector('h2')?.textContent === 'Submitted results');
+    const rows = [...(section?.querySelectorAll('li') ?? [])].map((li) => li.textContent ?? '');
+    expect(rows[0]).toContain('Awaiting assessment'); expect(rows[1]).toContain('Assessed · not released'); expect(rows[2]).toContain('Released');
+    for (const raw of ['unreviewed', 'not released ·', 'released to student']) expect(section?.textContent).not.toContain(raw);
+    expect(section?.querySelectorAll('li span[aria-hidden]').length).toBe(3);
+  });
+
   it('counts active students, published assignments and submissions awaiting assessment', async () => {
     mocks.students.mockResolvedValue([{ id: 'm1', full_name: 'A', status: 'active' }, { id: 'm2', full_name: 'B', status: 'left' }]);
     mocks.submissions.mockResolvedValue([{ id: 's1', status: 'submitted', submitted_at: null }, { id: 's2', status: 'submitted', submitted_at: null, review_status: 'assessed' }]);

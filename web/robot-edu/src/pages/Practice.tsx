@@ -31,6 +31,7 @@ import { DemonstrationPractice } from './DemonstrationPractice';
 import { recoverEvidence, runC1Evidence, type EvidenceStage } from '../lib/c1EvidenceOrchestrator';
 import { KnowledgeCheckAttempt, type PublicQuizSnapshot } from '../components/learning/KnowledgeCheckAttempt';
 import { QuizResultDashboard } from '../components/learning/QuizResultDashboard';
+import { useQuizNoRetry } from '../components/learning/useQuizNoRetry';
 import { AttachmentUploader } from '../components/submission/AttachmentUploader';
 import { acceptsAttachments } from '../components/submission/submissionState';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -72,6 +73,7 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [data, setData] = useState<PracticeState | null>(null);
+  const quizNoRetry = useQuizNoRetry(data?.attempt.classroom_assignment_id ?? '', session?.access_token ?? '');
   // D03: a submitted/evaluated attempt is final (the server rejects further edits); retrying means starting a new attempt.
   const [attemptLocked, setAttemptLocked] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
@@ -450,7 +452,7 @@ export function Practice({ mode = 'physical-enabled' }: { mode?: 'learning'|'phy
     // `result_snapshot` is `{}` (NOT NULL default) until the server grades the attempt; only a graded snapshot is a prior result.
     const prior = data.attempt.result_snapshot && typeof data.attempt.result_snapshot === 'object' && typeof (data.attempt.result_snapshot as { score?: unknown }).score === 'number'
       ? data.attempt.result_snapshot as import('../lib/api').KnowledgeCheckSubmissionResult : null;
-    return <KnowledgeCheckAttempt title={data.assignment.title} snapshot={publicQuiz} result={prior} analytics={<QuizResultDashboard attemptId={data.attempt.id} token={session.access_token} classroomAssignmentId={data.attempt.classroom_assignment_id} retakeTo={`/my-learning/${data.attempt.classroom_assignment_id}`} />} initialDraft={data.attempt.draft_response?.answers} draftSavedAt={data.attempt.draft_saved_at} readOnly={data.attempt.status !== 'in_progress'} confirmSubmit backTo={{ to: `/my-learning/${data.attempt.classroom_assignment_id}`, label: 'Back to this quiz: attempts, remaining attempts and retake' }} onSaveDraft={(answers) => learnerApi.saveQuizDraft(data.attempt.id, answers, session.access_token).then(() => undefined)} onSubmit={(answers) => learnerApi.submitKnowledgeCheck(data.attempt.id, { answers }, session.access_token)} />;
+    return <KnowledgeCheckAttempt title={data.assignment.title} snapshot={publicQuiz} result={prior} analytics={<QuizResultDashboard attemptId={data.attempt.id} token={session.access_token} classroomAssignmentId={data.attempt.classroom_assignment_id} retakeTo={`/my-learning/${data.attempt.classroom_assignment_id}`} />} initialDraft={data.attempt.draft_response?.answers} draftSavedAt={data.attempt.draft_saved_at} readOnly={data.attempt.status !== 'in_progress'} confirmSubmit backTo={{ to: `/my-learning/${data.attempt.classroom_assignment_id}`, label: quizNoRetry ? 'Back to this quiz: attempts and results' : 'Back to this quiz: attempts, remaining attempts and retake' }} onSaveDraft={(answers) => learnerApi.saveQuizDraft(data.attempt.id, answers, session.access_token).then(() => undefined)} onSubmit={(answers) => learnerApi.submitKnowledgeCheck(data.attempt.id, { answers }, session.access_token).then((graded) => { void queryClient.invalidateQueries({ queryKey: studentLearningKeys.history(data.attempt.classroom_assignment_id) }); return graded; })} />;
     }
     const recorded = recordedKnowledgeCheck(data.attempt.result_snapshot);
     if (recorded) return <RecordedQuizResult title={data.assignment.title} result={recorded} submittedAt={data.attempt.submitted_at} attemptsTo={`/my-learning/${data.attempt.classroom_assignment_id}`} />;
