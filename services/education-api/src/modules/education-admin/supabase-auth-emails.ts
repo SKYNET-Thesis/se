@@ -6,12 +6,17 @@ import { renderEmailHtml, renderEmailText, type EmailContent } from "./email-lay
  * substituted by Supabase; the invitation data is set by SupabaseAdminService.invite (full_name, role_display).
  */
 const URL_PLACEHOLDER = "{{ .ConfirmationURL }}";
+/** The role shown by Supabase; falls back to a neutral label if an invitation was sent without role_display. */
+const ROLE = "{{ if .Data.role_display }}{{ .Data.role_display }}{{ else }}VISTA member{{ end }}";
+/** Go-template conditionals need literal quotes, which the HTML escaper would turn into &quot;. The sentinel is swapped in after rendering. */
+const ROLE_TEXT_SENTINEL = "@@ROLE_DESCRIPTION@@";
+const ROLE_TEXT_GO = '{{ if eq .Data.role_display "Instructor" }}Create courses, run your classes and review student work.{{ else if eq .Data.role_display "School Administrator" }}Manage your institution, instructors, students and learning resources.{{ else }}Access the VISTA Robotics & AI Education Platform.{{ end }}';
 
 export const supabaseInvitationContent: EmailContent = {
   preheader: "You have been invited to VISTA. Accept the invitation and choose your password.",
   title: "You are invited to VISTA",
-  paragraphs: ["Hello {{ .Data.full_name }},", "You have been invited to join VISTA as {{ .Data.role_display }}. Accept the invitation to choose your password and sign in."],
-  rows: [{ label: "E-mail", value: "{{ .Email }}" }, { label: "Role", value: "{{ .Data.role_display }}" }],
+  paragraphs: ["Hello {{ .Data.full_name }},", "You have been invited to join VISTA as " + ROLE + ". Accept the invitation to choose your password and sign in.", ROLE_TEXT_SENTINEL],
+  rows: [{ label: "E-mail", value: "{{ .Email }}" }, { label: "Role", value: ROLE }],
   notice: { title: "This invitation is personal.", text: "The link can be used once and expires. Do not forward this message." },
   cta: { label: "Accept invitation", url: URL_PLACEHOLDER },
   linkHint: "If the button does not work, copy this link into your browser:",
@@ -28,5 +33,10 @@ export const supabaseRecoveryContent: EmailContent = {
   footer: ["Never share this link with anyone."],
 };
 
-export const supabaseInvitationEmail = () => ({ subject: "You are invited to VISTA", html: renderEmailHtml(supabaseInvitationContent), text: renderEmailText(supabaseInvitationContent) });
+const withRoleText = (rendered: string, escape: boolean) => rendered.replaceAll(ROLE_TEXT_SENTINEL, escape ? ROLE_TEXT_GO.replace("&", "&amp;") : ROLE_TEXT_GO);
+export const supabaseInvitationEmail = () => ({
+  subject: "You are invited to VISTA",
+  html: withRoleText(renderEmailHtml(supabaseInvitationContent), true),
+  text: withRoleText(renderEmailText(supabaseInvitationContent), false),
+});
 export const supabaseRecoveryEmail = () => ({ subject: "Reset your VISTA password", html: renderEmailHtml(supabaseRecoveryContent), text: renderEmailText(supabaseRecoveryContent) });
