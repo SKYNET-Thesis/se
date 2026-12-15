@@ -1,5 +1,7 @@
 # VISTA — nghiệm thu feedback giảng viên, 15/12/2026
 
+> **Cập nhật tối 15/12:** bản đối chiếu theo 16 điểm của hội đồng, dựa trên Production `45148df`, nằm ở `VISTA_FEEDBACK_16_POINTS_2026-12-15.md` và thay thế các ghi chú `56d7380` bên dưới. Bảng F1–F7 dưới đây giữ làm lịch sử.
+
 Cập nhật chiều 15/12: Production là `56d7380` (đã deploy, health đạt). Chưa có robot SO-101 bên cạnh; chưa smoke bằng đăng nhập trên Production.
 F1–F7 lấy theo các báo cáo nghiệm thu trước (10/12, 11/12); trong repo không có nguyên văn lời thầy.
 
