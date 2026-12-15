@@ -69,3 +69,29 @@ Production re-test plan (**only after the owner approves and applies scope W and
 **Web regression (clean stack, 17 spec files incl. Python Lab with a live MuJoCo agent): 57 passed, 2 failed** in the single run; both failures were test-environment/spec-coupling defects, fixed and re-run green in a second run (`support` 2/2, `edge-devices` 1/1 → 3 passed): `edge-devices` failed because my own regression agent (also enrolled in school A) took a job that spec expects to stay unclaimed; `support` assumed a default classroom that other specs change (now selected explicitly on both sides). **There was no single run with all 59 green.** `lms-catalog-enrollment` is not idempotent (it enrolls `otherStudent`; a second run on the same database fails) — passes on a fresh stack.
 **The two former failures:** `platform-system-admin` 5/5 (stub route `/__test/users` implemented; identical failure on `origin/develop`/`main`) and `website-public-smoke` 6/6 (stale homepage-download assertion replaced by a `/download` test); both resolved with evidence.
 **Not run:** the 9 real-GoTrue harness specs (student/staff auth), WF03 runtime/MuJoCo-evidence specs (need the digital-twin service), the remaining ~45 specs of the 70-file suite (visual/a11y/route sweeps etc.), `ReleaseFlowTests` against Production-like infrastructure (they ran on a disposable DB: 53/53, backup 85/85). The Desktop macOS CI job failed on runner capacity and was re-run.
+
+## Update 2026-12-04 (after the Production deployment) — supersedes earlier "Deployed ✘ / Production ✘" cells
+Evidence: `VISTA_Production_Evidence_20261204.md`. Known-good Production commit **`84aa30f319763392b06500a151699b8dc4765ef4`**.
+
+| Component | Software Complete | Production Deployed | Production Accepted | Physical / other | Blocker |
+|---|---|---|---|---|---|
+| Migrations R, V, W, X | YES | **YES** (R-W run 47142073932; X run 47162977432, postflight 106/0) | n/a (no user-visible flow) | — | — |
+| Production DB privileges (7 tables) | YES (X) | **YES** (112 exposed rows removed; postflight proves none on all nine) | independent read-only SQL pending (E8) | — | owner runs the read-only SQL |
+| Web / API | YES | **YES** (both `84aa30f3`, health + readiness green) | **NO** | — | E2E not run |
+| WF01–WF04 routes | YES | **YES** (mounted and guarded: 401) | **NO** | — | E2E E7 |
+| Python Lab / Assignment / MuJoCo | YES | **YES** (routes live) | **NO** | — | Edge enrollment + E1/E2 |
+| Ubuntu Edge | YES | n/a (runs on the owner's machine) | **NO** | machine preflight READY; **still enrolled to the local stack** | owner enrollment (E0) |
+| School Admin Device Management | YES | **YES** | **NO** | — | E3 |
+| Technical Support + warranty UNKNOWN | YES | **YES** | **NO** | policy is a **DRAFT** | E4; policy approval |
+| Student Ask Instructor | YES | **YES** | **NO** | — | E5 |
+| Multi-school isolation | YES | **YES** | **NO** | — | E6 |
+| Desktop Safety Guard / Session Refresh / Fresh-Machine Onboarding | YES (PRs #14–#16 green, unmerged) | **NO** — only Desktop `v0.1.0` (pre-release) is published | n/a | **NOT Accepted**; Session Refresh BLOCKED on owner's interactive login; onboarding not installed on a second clean computer | merge the Desktop stack and publish a build (owner), then test on a clean computer |
+| Physical SO-101 | n/a | n/a | n/a | **OWNER_REPORTED_PASS — EVIDENCE_INCOMPLETE** | evidence per the physical report |
+| Release process | YES | n/a | n/a | — | — |
+
+**Status words:** Software Complete **YES** · Production Deployed **YES** · Production Accepted **NO** · Physical Accepted **NO** · Desktop Onboarding Accepted **NO** · Project Completed **NO**.
+
+## Update 2026-12-04 (acceptance execution)
+* **Production E2E (E0–E8): NOT RUN on Production** — no approved Production test accounts exist yet. The acceptance harness `scripts/production_acceptance/run_production_e2e.py` is ready (guards unit-tested 7/7) and was **rehearsed against the real local stack: E0–E7 19 PASS, 0 FAIL**, report secret-free (local rehearsal only — not Production evidence). Preparation and run steps: `docs/guides/PRODUCTION_ACCEPTANCE_PREPARATION_20261204.md`; Edge: `EDGE_PRODUCTION_ENROLLMENT_20261204.md`.
+* **Desktop:** see `VISTA_Desktop_Release_Readiness_20261204.md` (PRs #13–#16 green on 3 OS, unmerged; release workflow hard-coded to 0.1.0 needs a small fix; not released).
+* Status words unchanged: Software Complete YES · Production Deployed YES · **Production Accepted NO** · **Desktop Released NO** · Physical Accepted NO · **Academic Accepted NO** (curriculum assignments/rubrics/labs/banks remain `PENDING_ACADEMIC_DECISION`; Warranty policy DRAFT) · Project Completed NO.
