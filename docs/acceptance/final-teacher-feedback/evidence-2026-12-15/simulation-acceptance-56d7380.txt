@@ -31,5 +31,7 @@ Open PRs #351 + #364 + #365 merged together on top of main 56d7380 in a throwawa
 - F11 trình duyệt: 2/2 đạt. e2e-lms trên bản gộp: 37/38 → hỏng qb-import do mặc định mới của #351; thêm 3 spec cùng lý do; sửa tương thích ngược trong se#367 (4/4 đạt trên main và trên bản gộp).
 - lab-session-management: hỏng trên bộ dữ liệu defense nhưng đạt 4/4 trên stack tích hợp → lỗi fixture (thiếu dữ liệu), không phải sản phẩm.
 - Đổi robot cho trạm (se#366): DB spec 6/6 + unit 2/2, Web vitest 5/5, Playwright edge-device-change-robot đạt; ảnh trong robot-management/.
-- blockly-simulation: đạt (fixture WF-03). Digital Twin specs: NOT_RUN (cần service uv/Python chưa cài trong môi trường này). WF03 mujoco/safety: không chạy lại vòng này.
+- blockly-simulation: đạt (fixture WF-03). Digital Twin: attempt-scope 1/1, browser-viewer 1/1 (Twin thật, uv --frozen --offline từ cache, venv ngoài repo), revocation 6/6, websocket-revocation 11/11 → VERIFIED (mô phỏng). Hai spec revocation dùng chung dữ liệu nên phải chạy mỗi file trên stack sạch (chạy chồng thì 409 phân bổ trùng, lỗi dữ liệu không phải sản phẩm). WF03 mujoco/safety: không chạy lại vòng này.
 - Production smoke các PR mới: NOT_RUN (chưa deploy). Robot SO-101 thật: BLOCKED_BY_HARDWARE.
+
+- Change robot (se#366) sau khi thêm tiến trình/Done: Web vitest 5/5, Playwright đạt; ảnh trước/trong (loading)/xung đột/sau (Done + mã) trong robot-management/.
