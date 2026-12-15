@@ -117,10 +117,10 @@ export class NotificationsService {
     return this.ids(this.prisma.$queryRaw`SELECT DISTINCT m.user_id FROM public.memberships m JOIN public.roles r ON r.id=m.role_id
       WHERE m.organization_id=${organizationId}::uuid AND r.code='school_admin' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())`);
   }
-  /** Members who hold `robot.control` in this school: the people who run approved programs on the Desktop. */
+  /** Members who run approved programs on the Desktop: `robot.control` holders other than students, who hold that permission for their own lessons. */
   operators(organizationId: string) {
-    return this.ids(this.prisma.$queryRaw`SELECT DISTINCT m.user_id FROM public.memberships m JOIN public.role_permissions rp ON rp.role_id=m.role_id JOIN public.permissions p ON p.id=rp.permission_id
-      WHERE m.organization_id=${organizationId}::uuid AND p.code='robot.control' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())`);
+    return this.ids(this.prisma.$queryRaw`SELECT DISTINCT m.user_id FROM public.memberships m JOIN public.roles r ON r.id=m.role_id JOIN public.role_permissions rp ON rp.role_id=m.role_id JOIN public.permissions p ON p.id=rp.permission_id
+      WHERE m.organization_id=${organizationId}::uuid AND r.code<>'student' AND p.code='robot.control' AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())`);
   }
 
   // ------------------------------------------------------------------ what the signed-in person may read: their own, inside schools they still belong to
