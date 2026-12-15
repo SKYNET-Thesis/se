@@ -79,9 +79,11 @@ describe('EdgeDevices', () => {
     await act(async () => { confirm().click(); confirm().click(); });
     expect(mocks.replaceRobot).toHaveBeenCalledTimes(1);
     expect(mocks.replaceRobot).toHaveBeenCalledWith('tok', 'org-1', 'd-old', 'r3', 'Second Rig station');
+    expect(container.querySelector('[data-testid="change-progress"]')?.textContent).toContain('please wait');
     expect(container.textContent).not.toContain('Enrollment code for');
     await act(async () => { finish({ device: { id: 'd-new', name: 'Second Rig station', robotId: 'r3' }, replaced: device, enrollmentCode: 'vd_new_code_1234567890', enrollmentExpiresAt: new Date(Date.now() + 600_000).toISOString() }); });
     await flush();
+    expect(container.querySelector('[data-testid="change-done"]')?.textContent).toContain('Done. The robot was changed');
     expect(container.querySelector('[data-testid="enroll-command"]')?.textContent).toBe('vd_new_code_1234567890');
     expect(container.textContent).toContain('open VISTA Lab Station → Robot Setup');
     expect(mocks.list.mock.calls.length).toBeGreaterThan(1);
@@ -96,8 +98,10 @@ describe('EdgeDevices', () => {
     await act(async () => { button('Change robot and generate code')!.click(); }); await flush();
     expect(container.querySelector('[role="group"] [role="alert"]')?.textContent).toContain('open Lab Session');
     expect(container.querySelector('[data-testid="enroll-command"]')).toBeNull();
-    mocks.replaceRobot.mockResolvedValueOnce({ device: { id: 'd-new', name: 'Second Rig station', robotId: 'r3' }, replaced: device, enrollmentCode: 'vd_retry_code_1234567890', enrollmentExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+    let during: string | null | undefined;
+    mocks.replaceRobot.mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, 0)); during = container.querySelector('[role="group"] [role="alert"]')?.textContent; return { device: { id: 'd-new', name: 'Second Rig station', robotId: 'r3' }, replaced: device, enrollmentCode: 'vd_retry_code_1234567890', enrollmentExpiresAt: new Date(Date.now() + 600_000).toISOString() }; });
     await act(async () => { button('Change robot and generate code')!.click(); }); await flush();
+    expect(during).toBeUndefined();   // the old error is gone while the retry is running
     expect(mocks.replaceRobot).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[data-testid="enroll-command"]')?.textContent).toBe('vd_retry_code_1234567890');
   });

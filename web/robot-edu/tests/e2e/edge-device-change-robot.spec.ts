@@ -79,7 +79,13 @@ test('Change robot: one step, confirms the new code, refuses while the robot is 
   const requests: string[] = [];
   page.on('request', (r) => { if (r.url().endsWith('/replace-robot')) requests.push(r.method()); });
   const confirm = panel.getByRole('button', { name: 'Change robot and generate code' });
+  // the real request is only held for 2 s so the loading state can be seen and captured; it still reaches the real API
+  await page.route('**/replace-robot', async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
   await confirm.dblclick();
+  await expect(page.getByTestId('change-progress')).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await shot(page, 'change-robot-3b-loading');
+  await expect(page.getByTestId('change-done')).toContainText('Done. The robot was changed');
   await expect(page.getByTestId('enroll-command')).toBeVisible();
   expect(requests).toHaveLength(1);
   expect((await page.getByTestId('enroll-command').innerText()).trim()).toMatch(/^[A-Za-z0-9_-]{24,80}$/);

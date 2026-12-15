@@ -10,7 +10,7 @@ import { edgeDevicesApi, type SchoolRobotOption } from '../../lib/edgeDevicesApi
 import { CONNECTIVITY_LABEL, STATUS_LABEL, absoluteApiBase, actionsFor, codeExpired, connectivity, enrollCommand, lastSeenText, validName, type Connectivity, type EdgeDevice } from '../../lib/edgeDevicesModel';
 
 const TONE: Record<Connectivity, 'ok' | 'neutral' | 'warn' | 'danger'> = { online: 'ok', offline: 'warn', waiting: 'neutral', blocked: 'danger' };
-type Issued = { deviceName: string; code: string; expiresAt: string; robotName: string | null };
+type Issued = { deviceName: string; code: string; expiresAt: string; robotName: string | null; done?: string };
 const apiBase = () => absoluteApiBase(((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL) ?? '/api/v1', window.location.origin);
 
 /** School Admin: manage the Edge devices of THEIR school. The enrolment code is shown once, kept only in memory, and never written to storage. */
@@ -57,10 +57,10 @@ export function EdgeDevices() {
   };
   const changeRobot = async () => {
     if (!orgId || !changing || changeInFlight.current || !changing.robotId || !validName(changing.name)) return;
-    changeInFlight.current = true; setBusy(`c${changing.id}`); setError(null);
+    changeInFlight.current = true; setBusy(`c${changing.id}`); setError(null); setChanging({ ...changing, error: null });
     try {
       const r = await edgeDevicesApi.replaceRobot(token, orgId, changing.id, changing.robotId, changing.name);
-      setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(changing.robotId) });
+      setIssued({ deviceName: r.device.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(changing.robotId), done: `Done. The robot was changed: “${r.replaced.name}” is revoked and “${r.device.name}” is ready for ${robotName(changing.robotId)}.` });
       setChanging(null); setCopied(false); await refresh();
     } catch (e) {
       // Nothing is half-done: the server either replaced the device or changed nothing. Keep the form so the user can fix the cause and try again.
@@ -91,6 +91,7 @@ export function EdgeDevices() {
         </div>
         {issued && (
           <div className="space-y-2 rounded-md border border-warn/40 bg-warn-soft p-3" role="status" data-testid="enrollment-panel">
+            {issued.done && <p className="text-sm font-semibold text-success" data-testid="change-done">{issued.done}</p>}
             <p className="text-sm font-medium">Enrollment code for “{issued.deviceName}” — shown once, valid until {new Date(issued.expiresAt).toLocaleString()}{codeExpired(issued.expiresAt) ? ' (expired)' : ''}.</p>
             <p className="text-sm text-ink-muted">{issued.robotName ? `For the station of ${issued.robotName}: open VISTA Lab Station → Robot Setup and paste this code.` : 'On the Ubuntu computer, run:'}</p>
             <pre className="overflow-x-auto rounded bg-surface p-2 text-xs" data-testid="enroll-command">{command}</pre>
@@ -137,8 +138,9 @@ export function EdgeDevices() {
                             <input className="mt-1 block h-8 w-full rounded border border-line px-2 text-xs" value={changing.name} maxLength={120} aria-label="Name of the new device" onChange={(e) => setChanging({ ...changing, name: e.target.value, error: null })} />
                           </label>
                           <p className="text-xs text-ink-muted">This device is revoked (it keeps its record) and a new device for the chosen robot is created with a one-time code. It is refused, and nothing changes, while the current robot has an open Lab Session or an approved or running program. Calibration, limits and ownership are not touched.</p>
+                          {busy === `c${d.id}` && <p role="status" className="text-xs text-ink-muted" data-testid="change-progress">Changing the robot and creating the new code… please wait.</p>}
                           {changing.error && <p role="alert" className="text-xs text-danger">{changing.error}</p>}
-                          <div className="flex gap-1">
+                          <div className="flex flex-wrap gap-1">
                             <Button size="sm" variant="danger" loading={busy === `c${d.id}`} disabled={busy !== null || !changing.robotId || !validName(changing.name)} onClick={() => void changeRobot()}>Change robot and generate code</Button>
                             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setChanging(null)}>Cancel</Button>
                           </div>
