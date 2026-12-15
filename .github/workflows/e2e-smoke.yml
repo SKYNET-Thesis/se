@@ -51,6 +51,7 @@ jobs:
         working-directory: web/robot-edu
         run: >-
           npx playwright test
+          edge-device-change-robot.spec.ts
           lab-session-management.spec.ts
           lms-a11y-smoke.spec.ts
           lms-academic.spec.ts
