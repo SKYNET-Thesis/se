@@ -19,7 +19,7 @@ describe('quiz delivery schedule', () => {
   it('rejects a close time before the due time and non-integer attempt counts', () => {
     expect(validateSchedule({ ...empty, dueAt: '2026-11-25T12:00', closeAt: '2026-11-25T11:00', maxAttempts: '2.5' })).toEqual({
       closeAt: 'The quiz can’t close before it’s due.',
-      maxAttempts: 'Enter a whole number from 1 to 100, or leave it empty for unlimited attempts.',
+      maxAttempts: 'Enter a whole number from 1 to 100, or leave it empty to use the course limit.',
     });
   });
 

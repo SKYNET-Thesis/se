@@ -181,6 +181,15 @@ describeDb('real PostgreSQL Course Builder persistence scenarios A-G', () => {
     expect(await db.learning_classroom_assignments.count({ where: { assignment_id: x.assignment.id } })).toBe(2);
   });
 
+  it('D2: a delivery without its own attempt limit takes the course limit of the quiz; a saved quiz keeps that limit', async () => {
+    const x = await organizationQuizFixture('attempt-limit');
+    await db.learning_courses.update({ where: { id: x.course.id }, data: { status: 'published' } });
+    await db.learning_assignments.update({ where: { id: x.assignment.id }, data: { constraints: { kind: 'knowledge_check', passPercent: 80, maxAttempts: 4 } } });
+    const classroomA = await classroomFixture(x, 'Limit A'); const classroomB = await classroomFixture(x, 'Limit B');
+    expect((await learning.createQuizDelivery(admin as never, classroomA.id, { canonicalAssignmentId: x.assignment.id })).max_attempts).toBe(4);
+    expect((await learning.createQuizDelivery(admin as never, classroomB.id, { canonicalAssignmentId: x.assignment.id, maxAttempts: 2 })).max_attempts).toBe(2);
+  });
+
   it('E: issues immutable public/private snapshots, grades a student attempt, and isolates classroom access', async () => {
     const x = await organizationQuizFixture('attempt');
     await db.learning_courses.update({ where: { id: x.course.id }, data: { status: 'published' } });

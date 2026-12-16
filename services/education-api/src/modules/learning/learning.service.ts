@@ -873,8 +873,8 @@ export class LearningService {
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const eligible = await tx.$queryRaw<Array<{ id: string; lesson_id: string }>>`
-          SELECT a.id,a.lesson_id FROM public.learning_assignments a
+        const eligible = await tx.$queryRaw<Array<{ id: string; lesson_id: string; default_attempts?: number | null }>>`
+          SELECT a.id,a.lesson_id,CASE WHEN jsonb_typeof(a.constraints->'maxAttempts')='number' THEN (a.constraints->>'maxAttempts')::int END AS default_attempts FROM public.learning_assignments a
           JOIN public.learning_lessons l ON l.id=a.lesson_id
           JOIN public.learning_courses co ON co.id=l.course_id AND co.status='published'
           JOIN public.learning_course_offerings o ON o.course_id=co.id AND o.status='active'
@@ -892,7 +892,7 @@ export class LearningService {
         if (existing.length) throw new ConflictException('This quiz is already assigned to the classroom.');
         const rows = await tx.$queryRaw<Array<Record<string, unknown>>>
           `INSERT INTO public.learning_classroom_assignments(classroom_id,assignment_id,status,available_from,due_at,close_at,max_attempts)
-           VALUES(${classroomId}::uuid,${dto.canonicalAssignmentId}::uuid,'draft',${availableFrom},${dueAt},${closeAt},${dto.maxAttempts ?? null})
+           VALUES(${classroomId}::uuid,${dto.canonicalAssignmentId}::uuid,'draft',${availableFrom},${dueAt},${closeAt},${dto.maxAttempts ?? eligible[0].default_attempts ?? null})
            RETURNING id,classroom_id,assignment_id,status,available_from,due_at,close_at,max_attempts,published_by`;
         return rows[0];
       });

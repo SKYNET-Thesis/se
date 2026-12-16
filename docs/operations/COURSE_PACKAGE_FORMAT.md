@@ -55,6 +55,8 @@ Every item is identified by a **local key** (`m1`, `m1-s2`, `m1-s2-a3`, `m1-o1`,
 
 ## Quizzes and rubrics
 
+A quiz's `settings` hold `passPercent` and, optionally, `maxAttempts` (1–100): the course's default attempt limit. A classroom delivery created without its own limit takes it; without it attempts are unlimited. A limit set on one classroom delivery is classroom data and is not exported. In the Excel template it is the `Quiz Max Attempts` column.
+
 A quiz assignment lists `quiz[] { questionKey, versionKey, ordinal, points }`. Questions are stored once in `questionBank`, all versions, with their `status`. Rubric criteria are listed per assignment with `maxPoints`, `ordinal` and `descriptors`.
 
 ## Never exported

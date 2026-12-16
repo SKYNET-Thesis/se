@@ -108,7 +108,7 @@ describeDb('real PostgreSQL course template import (COURSE-T1)', () => {
       const rows = await db.$queryRaw<Array<{ title: string; constraints: any; pass_score: any; difficulty: string | null; assignment_type: string | null; grading_method: string | null }>>`
         SELECT a.title, a.constraints, a.pass_score, a.difficulty, a.assignment_type, a.grading_method FROM public.learning_assignments a JOIN public.learning_lessons l ON l.id=a.lesson_id WHERE l.course_id=${imported.courseId}::uuid ORDER BY a.title`;
       expect(rows.map((r) => r.title)).toEqual(['Blockly 1 — Wave', 'Python 1 — Pose', 'Quiz 1']);
-      expect(rows[0]!.constraints).toMatchObject({ language: 'blockly', simulationCriteria: { version: 1 } }); expect(rows[1]!.constraints).toMatchObject({ language: 'python', hintsEnabled: true }); expect(rows[2]!.constraints).toEqual({ kind: 'knowledge_check', passPercent: 70 });
+      expect(rows[0]!.constraints).toMatchObject({ language: 'blockly', simulationCriteria: { version: 1 } }); expect(rows[1]!.constraints).toMatchObject({ language: 'python', hintsEnabled: true }); expect(rows[2]!.constraints).toEqual({ kind: 'knowledge_check', passPercent: 70, maxAttempts: 3 });
       expect(rows[0]).toMatchObject({ difficulty: 'BEGINNER', assignment_type: 'blockly', grading_method: 'manual' });
     });
 
@@ -130,6 +130,26 @@ describeDb('real PostgreSQL course template import (COURSE-T1)', () => {
       const results = await Promise.allSettled([1, 2].map(() => importer.importCourse(author, { package: JSON.parse(JSON.stringify(pkg)), expectedSha256: pkg.contentSha256 })));
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       expect((await counts()).learning_courses).toBe(before + 1);
+    });
+
+    it('one workbook with two modules and a quiz in each builds everything, and survives export → import → export', async () => {
+      const book = exampleBook();
+      setCell(book, 'Course', 2, 'Title', `Two quizzes ${randomUUID().slice(0, 8)}`);
+      const add = (sheet: string, values: Record<string, string>) => { book[sheet].push(book[sheet][0].map(() => '')); for (const [h, v] of Object.entries(values)) setCell(book, sheet, book[sheet].length, h, v); };
+      add('Activities', { 'Activity Key': 'A05', 'Section Key': 'S03', Title: 'Quiz: Python', Type: 'knowledge_check', 'Assignment Key': 'AS04' });
+      add('Assignments', { 'Assignment Key': 'AS04', 'Module Key': 'M02', Kind: 'quiz', Title: 'Quiz 2', 'Quiz Pass Percent': '60', 'Quiz Max Attempts': '1' });
+      add('Questions', { 'Question Key': 'Q03', 'Module Key': 'M02', Code: 'RB-Q3' });
+      add('Question Versions', { 'Version Key': 'QV04', 'Question Key': 'Q03', Status: 'published', Type: 'multiple_choice', Difficulty: 'medium', 'Cognitive Level': 'apply', Stem: 'Which calls move the arm?', 'Option A': 'robot.home()', 'Option B': 'print()', 'Option C': 'robot.move_joint()', 'Correct Answer': 'A,C', Explanation: 'Both send motion.', 'Objective Keys': 'O02' });
+      add('Quiz Questions', { 'Assignment Key': 'AS04', 'Version Key': 'QV04', Points: '4' });
+      const conversion = importer.convertWorkbook(author, workbookOf(book)); expect(conversion.issues).toEqual([]);
+      const pkg = conversion.package!;
+      const first = await importer.importCourse(author, { package: JSON.parse(JSON.stringify(pkg)), expectedSha256: pkg.contentSha256 });
+      expect(first.summary).toMatchObject({ modules: 2, quizzes: 2, questions: 3, questionVersions: 4 });
+      const a = await exportOf(author, first.courseId);
+      const quizzes = (a.modules as any[]).flatMap((m) => m.assignments).filter((x: any) => x.kind === 'quiz');
+      expect(quizzes.map((q: any) => [q.title, q.settings.passPercent, q.settings.maxAttempts, q.quiz.map((p: any) => p.points)])).toEqual([['Quiz 1', 70, 3, [3, 2]], ['Quiz 2', 60, 1, [4]]]);
+      const second = await importer.importCourse(author, { package: JSON.parse(JSON.stringify(a)), expectedSha256: a.contentSha256, allowDuplicate: true });
+      expect((await exportOf(author, second.courseId)).contentSha256).toBe(a.contentSha256);
     });
 
     it('B. JSON → import → export still works unchanged (regression through the same W8 pipeline)', async () => {

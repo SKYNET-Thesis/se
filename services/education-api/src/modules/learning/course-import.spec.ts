@@ -46,6 +46,14 @@ describe('analyzeCoursePackage', () => {
     expect(problems(edited((p) => { p.modules[1].key = p.modules[0].key; }))).toMatch(/duplicate|unique/i);
     expect(problems(edited((p) => { p.modules[0].sections[0].activities[0].type = 'teleport'; }))).not.toBe('');
   });
+  it('keeps the quiz attempt limit of the course and refuses one outside 1–100', () => {
+    const quiz = (p: any) => p.modules.flatMap((m: any) => m.assignments).find((a: any) => a.kind === 'quiz');
+    const planned = (p: any) => analyzeCoursePackage(p).plan!.modules.flatMap((m) => m.assignments).find((a) => a.kind === 'quiz')!.constraints;
+    expect(planned(base())).not.toHaveProperty('maxAttempts');
+    expect(planned(edited((p) => { quiz(p).settings.maxAttempts = 3; }))).toMatchObject({ kind: 'knowledge_check', maxAttempts: 3 });
+    expect(planned(edited((p) => { quiz(p).settings.maxAttempts = null; }))).not.toHaveProperty('maxAttempts');
+    for (const bad of [0, 101, 1.5, '3']) expect(problems(edited((p) => { quiz(p).settings.maxAttempts = bad; }))).toMatch(/attempt limit/);
+  });
   it('rejects oversize and excessive nesting before any other work', () => {
     let deep: any = {}; const root = deep; for (let i = 0; i < IMPORT_LIMITS.maxDepth + 5; i++) { deep.n = {}; deep = deep.n; }
     expect(shapeProblems(root).length).toBeGreaterThan(0);

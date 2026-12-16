@@ -192,6 +192,10 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
         const pass = Number(settings.passPercent);
         if (!Number.isInteger(pass) || pass < 1 || pass > 100) problems.push(`${aKey}: the quiz passing score must be a whole number from 1 to 100.`);
         plan.constraints = { ...settings, kind: 'knowledge_check', passPercent: pass };
+        // The course's default attempt limit: a classroom delivery that gives no limit of its own takes it. Absent or null = unlimited.
+        const limit = settings.maxAttempts;
+        if (limit === null) delete plan.constraints.maxAttempts;
+        else if (limit !== undefined && !(typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= 100)) problems.push(`${aKey}: the quiz attempt limit must be a whole number from 1 to 100.`);
         const pins = list(a.quiz).filter(isObj);
         if (pins.length > IMPORT_LIMITS.quizQuestions) problems.push(`${aKey}: at most ${IMPORT_LIMITS.quizQuestions} questions in a quiz.`);
         const pinOrdinals = new Set<number>(); const pinQuestions = new Set<string>();
