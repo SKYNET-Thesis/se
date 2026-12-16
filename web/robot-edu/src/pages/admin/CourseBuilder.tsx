@@ -363,8 +363,8 @@ export function CourseBuilder() {
         <Badge tone={STATUS_TONE[status] ?? 'neutral'} dot className="capitalize">{isNew ? 'New draft' : status === 'published' ? 'Published' : status === 'draft' ? 'Draft' : status}</Badge>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           <span role="status" aria-live="polite" className={`hidden text-xs sm:inline ${saveState.tone}`} data-testid="save-status">{saveState.text}</span>
-          <Button size="sm" variant="secondary" aria-label="Export course" icon={<DownloadIcon className="h-4 w-4" />} loading={exportCourse.isPending} disabled={isNew || !canExport || exportCourse.isPending}
-            title={isNew ? 'Create the draft first' : !canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'} onClick={() => { setBanner(null); exportCourse.mutate(courseId); }}>
+          <Button size="sm" variant="secondary" aria-label="Export course" icon={<DownloadIcon className="h-4 w-4" />} loading={exportCourse.isPending} disabled={isNew || !canExport(course?.organizationId) || exportCourse.isPending}
+            title={isNew ? 'Create the draft first' : !canExport(course?.organizationId) ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'} onClick={() => { setBanner(null); exportCourse.mutate(courseId); }}>
             <span className="hidden sm:inline">Export</span>
           </Button>
           <Button size="sm" variant="secondary" aria-label="Preview" icon={<EyeIcon className="h-4 w-4" />} disabled={isNew} title={isNew ? 'Create the draft first' : 'View as Learner'} onClick={openPreview}>

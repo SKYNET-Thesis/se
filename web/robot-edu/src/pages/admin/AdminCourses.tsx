@@ -219,8 +219,8 @@ export function AdminCourses() {
               icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
               aria-label={`Export ${course.title}`}
               onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
-              disabled={!canExport || exportCourse.isPending}
-              title={!canExport ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'}
+              disabled={!canExport(course.organizationId) || exportCourse.isPending}
+              title={!canExport(course.organizationId) ? EXPORT_DENIED_MESSAGE : 'Download this course as a package file'}
               loading={exportCourse.isPending && exportCourse.variables === course.id}
             >
               Export
