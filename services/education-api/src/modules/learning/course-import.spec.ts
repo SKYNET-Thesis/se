@@ -50,7 +50,7 @@ describe('analyzeCoursePackage', () => {
     const r = strict();
     r.assignments[0].challenge_id = IDS.challenge; r.assignments[0].challenge_title = 'Reach A';
     r.challenges = [{ id: IDS.challenge, title: 'Reach A', description: 'Reach the target', status: 'published', permitted_modes: ['blockly'], tabletop_config: { allowedBlocks: ['home'], robotId: IDS.foreign, stationBinding: 'x', approvalId: 'y' }, success_criteria: { kind: 'symbolic_rules' } }];
-    r.challengeConditions = [{ challenge_id: IDS.challenge, condition_type: 'success', rule_key: 'home_action_present', rule_config: {}, description: null, ordinal: 1 }];
+    r.challengeConditions = [{ challenge_id: IDS.challenge, condition_type: 'success', rule_key: 'home_action_present', rule_config: { arm: 'left' }, description: null, ordinal: 1 }];
     return JSON.parse(JSON.stringify(buildCoursePackage(r, AT))) as any;
   };
   it('carries a robot challenge with its rules and drops anything about a robot, binding or approval', () => {
