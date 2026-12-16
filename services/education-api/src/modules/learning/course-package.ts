@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withoutOperationalKeys } from './course-challenge';
 
 /**
  * Course Export package ("vista-course-package"), format 1.0. Pure functions: rows in, a self-contained JSON document out.
@@ -42,6 +43,10 @@ export interface ExportRows {
   versionObjectives: Array<{ question_version_id: string; objective_id: string }>;
   quizQuestions: Array<{ assignment_id: string; question_id: string; question_version_id: string; ordinal: number; points: number }>;
   media: Array<{ id: string; original_filename: string; mime_type: string; size_bytes: number }>;
+  /** Robot challenges the course's assignments use, with their rules and scene. Absent when no assignment uses one. */
+  challenges?: Array<{ id: string; title: string; description: string | null; status: string; permitted_modes: string[]; tabletop_config: unknown; success_criteria: unknown }>;
+  challengeConditions?: Array<{ challenge_id: string; condition_type: string; rule_key: string; rule_config: unknown; description: string | null; ordinal: number }>;
+  challengeObjects?: Array<{ challenge_id: string; object_key: string; object_type: string; label: string | null; properties: unknown; initial_pose: unknown; target_pose: unknown; metadata: unknown }>;
 }
 
 export interface UnresolvedReference { path: string; reason: string; required: boolean }
@@ -56,6 +61,7 @@ export interface CoursePackage {
   course: { title: string; description: string | null; tags: string[]; level: { code: string; title: string } | null };
   modules: Json[];
   questionBank: Json[];
+  challenges?: Json[];
   resources: { mediaAssets: Json[]; policy: 'metadata-only'; note: string };
   unresolvedReferences: UnresolvedReference[];
   excludedData: readonly string[];
@@ -126,6 +132,9 @@ export function buildCoursePackage(rows: ExportRows, exportedAt: Date = new Date
     return (value ?? null) as Json;
   };
 
+  const challengeRows = [...(rows.challenges ?? [])].sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  challengeRows.forEach((c, i) => ids.set(c.id, `c${i + 1}`));
+
   const rubricOf = (assignmentId: string) => [...rows.rubric.filter((r) => r.assignment_id === assignmentId)].sort((a, b) => a.ordinal - b.ordinal)
     .map((r) => ({ title: r.title, description: r.description, maxPoints: Number(r.max_points), ordinal: r.ordinal, descriptors: remap(r.descriptors ?? null, 'rubric.descriptors', false) }));
   const competenciesOf = (objectiveId: string) => rows.competencies.filter((c) => c.objective_id === objectiveId).sort((a, b) => a.code.localeCompare(b.code)).map((c) => ({ code: c.code, weight: Number(c.weight) }));
@@ -151,11 +160,12 @@ export function buildCoursePackage(rows: ExportRows, exportedAt: Date = new Date
       const kind = constraints.kind === 'knowledge_check' ? 'quiz' : constraints.language === 'python' || constraints.language === 'blockly' ? 'practical' : a.challenge_id ? 'challenge' : 'other';
       const practical: Record<string, unknown> = {}; const settings: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(constraints)) (kind === 'practical' && (PRACTICAL_FIELDS as readonly string[]).includes(k) ? practical : settings)[k] = v;
-      if (a.challenge_id) unresolved.push({ path: `${aKey}.challenge`, reason: `The assignment uses the robot challenge "${a.challenge_title ?? 'unnamed'}", which belongs to the challenge library and is not part of a course package.`, required: false });
+      const challengeKey = a.challenge_id ? ids.get(a.challenge_id) : undefined;
+      if (a.challenge_id && !challengeKey) unresolved.push({ path: `${aKey}.challenge`, reason: `The assignment uses the robot challenge "${a.challenge_title ?? 'unnamed'}", which belongs to the challenge library and is not part of a course package.`, required: false });
       return {
         key: aKey, kind, title: a.title, instructions: a.instructions ?? '', objectives: stringList(a.learning_objectives), difficulty: a.difficulty, assignmentType: a.assignment_type,
         passScore: a.pass_score === null ? null : Number(a.pass_score), gradingMethod: a.grading_method, allowedBlocks: remap(a.allowed_blocks ?? [], `${aKey}.allowedBlocks`, false),
-        challengeTitle: a.challenge_title,
+        challengeTitle: a.challenge_title, ...(challengeKey ? { challengeKey } : {}),
         settings: remap(settings, `${aKey}.settings`, false), ...(kind === 'practical' ? { practical: remap(practical, `${aKey}.practical`, false) } : {}),
         rubric: rubricOf(a.id),
         ...(kind === 'quiz' ? { quiz: [...rows.quizQuestions.filter((x) => x.assignment_id === a.id)].sort((x, y) => x.ordinal - y.ordinal).map((x) => ({ questionKey: ids.get(x.question_id) ?? null, versionKey: ids.get(x.question_version_id) ?? null, ordinal: x.ordinal, points: Number(x.points) })) } : {}),
@@ -176,12 +186,22 @@ export function buildCoursePackage(rows: ExportRows, exportedAt: Date = new Date
     })),
   }));
 
+  const teaching = (value: unknown, path: string) => remap(withoutOperationalKeys(value ?? {}), path, false);
+  const challenges: Json[] = challengeRows.map((c) => ({
+    key: ids.get(c.id)!, title: c.title, description: c.description, status: c.status, permittedModes: [...c.permitted_modes].sort(),
+    tabletopConfig: teaching(c.tabletop_config, `${ids.get(c.id)}.tabletopConfig`), successCriteria: teaching(c.success_criteria, `${ids.get(c.id)}.successCriteria`),
+    conditions: (rows.challengeConditions ?? []).filter((x) => x.challenge_id === c.id).sort((a, b) => a.ordinal - b.ordinal)
+      .map((x) => ({ type: x.condition_type, ruleKey: x.rule_key, ruleConfig: teaching(x.rule_config, `${ids.get(c.id)}.rule`), description: x.description, ordinal: x.ordinal })),
+    objects: (rows.challengeObjects ?? []).filter((x) => x.challenge_id === c.id).sort((a, b) => a.object_key.localeCompare(b.object_key))
+      .map((x) => ({ objectKey: x.object_key, objectType: x.object_type, label: x.label, properties: teaching(x.properties, `${ids.get(c.id)}.object`), initialPose: teaching(x.initial_pose, `${ids.get(c.id)}.object`), targetPose: x.target_pose === null ? null : teaching(x.target_pose, `${ids.get(c.id)}.object`), metadata: teaching(x.metadata, `${ids.get(c.id)}.object`) })),
+  }));
+
   if (rows.course.prerequisiteCourseCount > 0) unresolved.push({ path: 'course.prerequisites', reason: `${rows.course.prerequisiteCourseCount} prerequisite course(s) are other courses and are not part of the package.`, required: false });
 
   const base = {
     format: COURSE_PACKAGE_FORMAT, formatVersion: COURSE_PACKAGE_FORMAT_VERSION, schemaVersion: COURSE_PACKAGE_SCHEMA_VERSION, containsAnswerKeys: true as const,
     course: { title: rows.course.title, description: rows.course.description, tags: [...rows.course.tags].sort(), level: rows.course.level },
-    modules, questionBank,
+    modules, questionBank, ...(challenges.length ? { challenges } : {}),
     resources: { mediaAssets: media.map((m) => ({ key: ids.get(m.id)!, filename: m.original_filename, mimeType: m.mime_type, sizeBytes: Number(m.size_bytes), included: false })), policy: 'metadata-only' as const,
       note: 'Media files are not packaged. A module or activity that points to one carries its local key (rN); the importer must bring the file separately or leave the reference empty.' },
     unresolvedReferences: unresolved, excludedData: EXCLUDED_DATA,
@@ -233,8 +253,11 @@ export function validateCoursePackage(pkg: unknown): string[] {
     for (const s of (m.sections as unknown[]) ?? []) { const sec = asObject(s); dupe(sec.key, `${String(m.key)} section`); for (const a of (sec.activities as unknown[]) ?? []) { dupe(asObject(a).key, `${String(sec.key)} activity`); } }
     for (const a of (m.assignments as unknown[]) ?? []) dupe(asObject(a).key, `${String(m.key)} assignment`);
   }
+  const challengeKeys = new Set<string>();
+  for (const [ci, cv] of (Array.isArray(p.challenges) ? p.challenges : []).entries()) { const c = asObject(cv); dupe(c.key, `challenges[${ci}]`); if (typeof c.key === 'string') challengeKeys.add(c.key); }
   for (const mv of p.modules as unknown[]) {
     const m = asObject(mv);
+    for (const a of (m.assignments as unknown[]) ?? []) { const as = asObject(a); if (as.challengeKey !== undefined && !challengeKeys.has(String(as.challengeKey))) problems.push(`${String(as.key)}: its robot challenge is not in the package`); }
     for (const pre of (m.prerequisites as unknown[]) ?? []) if (!moduleKeys.has(String(asObject(pre).moduleKey))) problems.push(`${String(m.key)}: prerequisite points to an unknown module`);
     for (const s of (m.sections as unknown[]) ?? []) for (const a of (asObject(s).activities as unknown[]) ?? []) for (const k of (asObject(a).objectiveKeys as unknown[]) ?? []) if (!objectiveKeys.has(String(k))) problems.push(`${String(asObject(a).key)}: unknown objective ${String(k)}`);
     for (const a of (m.assignments as unknown[]) ?? []) {

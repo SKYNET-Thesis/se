@@ -70,8 +70,18 @@ export class CourseExportService {
       JOIN public.learning_assignments a ON a.id=aq.assignment_id JOIN public.learning_lessons l ON l.id=a.lesson_id WHERE l.course_id=${courseId}::uuid AND NOT a.classroom_authored`;
     const media = await q<ExportRows['media'][number]>`
       SELECT id,original_filename,mime_type,size_bytes::float8 AS size_bytes FROM public.learning_media_assets WHERE course_id=${courseId}::uuid AND status='ready'`;
+    // The robot challenges those assignments use: the task, its rules and scene. No attempt, experiment, approval or robot row is read.
+    const challenges = await q<NonNullable<ExportRows['challenges']>[number]>`
+      SELECT ch.id,ch.title,ch.description,ch.status,ch.permitted_modes,ch.tabletop_config,ch.success_criteria FROM public.learning_challenges ch WHERE ch.id IN (
+        SELECT a.challenge_id FROM public.learning_assignments a JOIN public.learning_lessons l ON l.id=a.lesson_id WHERE l.course_id=${courseId}::uuid AND NOT a.classroom_authored)`;
+    const ids = challenges.map((x) => x.id);
+    const challengeConditions = ids.length ? await q<NonNullable<ExportRows['challengeConditions']>[number]>`
+      SELECT challenge_id,condition_type,rule_key,rule_config,description,ordinal FROM public.learning_challenge_conditions WHERE challenge_id = ANY(${ids}::uuid[])` : [];
+    const challengeObjects = ids.length ? await q<NonNullable<ExportRows['challengeObjects']>[number]>`
+      SELECT challenge_id,object_key,object_type,label,properties,initial_pose,target_pose,metadata FROM public.learning_challenge_objects WHERE challenge_id = ANY(${ids}::uuid[])` : [];
     const c = course[0];
     return {
+      challenges, challengeConditions, challengeObjects,
       course: { title: c.title, description: c.description, tags: c.tags ?? [], level: c.level_code ? { code: c.level_code, title: c.level_title ?? c.level_code } : null, prerequisiteCourseCount: c.prerequisite_count },
       lessons, prerequisites, objectives, competencies, sections, activities, activityObjectives, assignments, rubric, questions, versions, versionObjectives, quizQuestions, media,
     };

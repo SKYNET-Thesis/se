@@ -245,6 +245,62 @@ describeDb('real PostgreSQL course import (W8)', () => {
     });
   });
 
+  describe('nothing is lost: modules, lessons, labs, quiz, question bank, rubrics, a robot challenge and a physical lab', () => {
+    it('export → import into another school → export gives the same teaching content; no robot, approval or execution row appears', async () => {
+      const fx = await createExportFixture(db);
+      const author = await person(fx.orgA.id, ['learning.course.author', 'learning.course.publish']);
+      const reader = await person(fx.orgB.id, ['learning.course.author', 'learning.course.publish']);
+      const lesson = (await db.learning_lessons.findMany({ where: { course_id: fx.course.id }, orderBy: { ordinal: 'asc' } }))[0]!;
+      const title = `Reach A ${randomUUID().slice(0, 8)}`;
+      const challenge = await db.learning_challenges.create({ data: { organization_id: fx.orgA.id, title, description: 'Reach the target', status: 'published', tabletop_config: { allowedBlocks: ['home'] }, success_criteria: { kind: 'symbolic_rules' } } });
+      await db.learning_challenge_conditions.create({ data: { challenge_id: challenge.id, condition_type: 'success', rule_key: 'home_action_present', rule_config: {}, ordinal: 1 } });
+      await db.learning_challenge_objects.create({ data: { challenge_id: challenge.id, object_key: 'target-a', object_type: 'learning_preview_target', label: 'Target A', target_pose: { frame: 'learning_preview_v1', arm: 'left' }, metadata: { coordinateFrame: 'learning_preview_v1' } } });
+      const task = await db.learning_assignments.create({ data: { lesson_id: lesson.id, title: 'Z challenge', instructions: 'Reach A', challenge_id: challenge.id, allowed_blocks: ['home'], constraints: { kind: 'symbolic_program' }, classroom_authored: false } });
+      const lab = await db.learning_assignments.create({ data: { lesson_id: lesson.id, title: 'Z physical lab', instructions: 'Supervised run', allowed_blocks: [], constraints: { kind: 'physical_lab', completionAuthority: 'future_physical_evidence', requiresPriorSymbolicPass: true }, classroom_authored: false } });
+      await db.learning_rubric_criteria.create({ data: { assignment_id: lab.id, title: 'Safety', max_points: 5, ordinal: 1 } });
+      const section = await db.learning_sections.create({ data: { lesson_id: lesson.id, title: 'Robot work', ordinal: 9, status: 'published' } });
+      await db.learning_activities.create({ data: { section_id: section.id, title: 'Challenge', type: 'challenge', ordinal: 1, status: 'published', content_ref: { kind: 'assignment', id: task.id }, content: { version: 1, instructions: 'Reach A' } } });
+      await db.learning_activities.create({ data: { section_id: section.id, title: 'Physical lab', type: 'physical_lab', ordinal: 2, status: 'draft', content_ref: { kind: 'assignment', id: lab.id }, content: { version: 1, instructions: 'With the Operator present' } } });
+
+      const pkgA = await exportOf(author, fx.course.id);
+      const before = await operational();
+      const challengesBefore = await db.learning_challenges.count();
+      const made = await importer.importCourse(reader, { package: JSON.parse(JSON.stringify(pkgA)), expectedSha256: pkgA.contentSha256 });
+      expect(made.summary).toMatchObject({ skippedAssignments: 0 });
+      const pkgB = await exportOf(reader, made.courseId);
+
+      expect(diff(strip(pkgA), strip(pkgB)).sort()).toEqual(['$.modules[0].content.hero', '$.modules[0].sections[0].activities[1].content.blocks', '$.modules[0].sections[0].activities[1].status', '$.resources.mediaAssets'].sort());
+      const shape = (p: CoursePackage) => (p.modules as any[]).map((m) => ({ title: m.title, sections: m.sections.map((x: any) => [x.title, x.activities.map((a: any) => [a.title, a.type])]),
+        assignments: m.assignments.map((a: any) => [a.title, a.kind, a.practical?.language ?? null, a.rubric.length, a.quiz?.length ?? 0, a.challengeKey ?? null]) }));
+      expect(shape(pkgB)).toEqual(shape(pkgA));
+      expect(pkgB.questionBank).toEqual(pkgA.questionBank);
+      expect((pkgB as any).challenges).toEqual((pkgA as any).challenges);
+
+      // the other school got its own published challenge; importing again reuses it
+      expect(await db.learning_challenges.count()).toBe(challengesBefore + 1);
+      const own = await db.learning_challenges.findFirst({ where: { organization_id: fx.orgB.id, title } });
+      expect(own).toMatchObject({ status: 'published' });
+      await importer.importCourse(reader, { package: JSON.parse(JSON.stringify(pkgA)), expectedSha256: pkgA.contentSha256, allowDuplicate: true, title: `${title} copy` });
+      expect(await db.learning_challenges.count()).toBe(challengesBefore + 1);
+      expect(await operational()).toEqual(before); // no submission, enrolment, classroom, offering, account, robot or media row
+    });
+
+    it('an author who may not publish gets the challenge as a draft', async () => {
+      const fx = await createExportFixture(db);
+      const author = await person(fx.orgA.id, ['learning.course.author']);
+      const lesson = (await db.learning_lessons.findMany({ where: { course_id: fx.course.id }, orderBy: { ordinal: 'asc' } }))[0]!;
+      const title = `Draft ${randomUUID().slice(0, 8)}`;
+      const challenge = await db.learning_challenges.create({ data: { organization_id: fx.orgA.id, title, status: 'published', tabletop_config: { allowedBlocks: ['home'] }, success_criteria: { kind: 'symbolic_rules' } } });
+      await db.learning_challenge_conditions.create({ data: { challenge_id: challenge.id, condition_type: 'success', rule_key: 'home_action_present', rule_config: {}, ordinal: 1 } });
+      await db.learning_assignments.create({ data: { lesson_id: lesson.id, title: 'Z challenge', allowed_blocks: ['home'], challenge_id: challenge.id, constraints: { kind: 'symbolic_program' }, classroom_authored: false } });
+      const pkg = await exportOf(author, fx.course.id);
+      const reader = await person(fx.orgB.id, ['learning.course.author']);
+      const made = await importer.importCourse(reader, { package: JSON.parse(JSON.stringify(pkg)), expectedSha256: pkg.contentSha256 });
+      expect(made.warnings.map((w) => w.code)).toContain('CHALLENGE_DRAFT');
+      expect(await db.learning_challenges.findFirst({ where: { organization_id: fx.orgB.id, title } })).toMatchObject({ status: 'draft' });
+    });
+  });
+
   describe('W4 SO-101 Demo course (when the disposable database holds it)', () => {
     it('export → import → export is identical, field for field, and imports as a draft', async () => {
       const demo = await db.learning_courses.findFirst({ where: { title: { startsWith: 'Introduction to Robotics Programming' }, organization_id: null, status: 'published' } });
