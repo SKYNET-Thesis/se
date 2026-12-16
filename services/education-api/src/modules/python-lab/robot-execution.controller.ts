@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "../identity/auth/authenticated-user.inte
 import { CurrentUser } from "../identity/auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
 import { DeviceAuthGuard, type DeviceRequest } from "../devices/device-auth.guard";
+import { OperatorTokenGuard } from "./operator-token.guard";
 import { RobotExecutionService } from "./robot-execution.service";
 
 export class ApproveExecutionDto { @IsUUID() robotId!: string; /** A REAL robot run. Refused unless the server enables physical execution; absent = fake follower. */ @IsOptional() @IsBoolean() physical?: boolean; }
@@ -33,6 +34,8 @@ export class RobotExecutionController {
 export class RobotExecutionDeviceController {
   constructor(private readonly executions: RobotExecutionService) {}
   @Get() @UseGuards(DeviceAuthGuard) pending(@Req() req: DeviceRequest, @Query() q: { limit?: string; cursor?: string; classroomId?: string; labSessionId?: string; q?: string }) { return this.executions.queue(req.device, { ...q, limit: q.limit ? Number(q.limit) : undefined }); }
+  /** Read only: everything approved in the open Lab Session(s) of this device's robot, in any state. Needs the device AND a signed-in Operator of its school. */
+  @Get("lab-session") @UseGuards(DeviceAuthGuard, OperatorTokenGuard) labSession(@Req() req: DeviceRequest, @CurrentUser() user: AuthenticatedUser) { return this.executions.labSession(req.device, user); }
   @Post(":id/claim") @HttpCode(200) @UseGuards(DeviceAuthGuard) claim(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.claim(req.device, id); }
   @Post(":id/heartbeat") @HttpCode(200) @UseGuards(DeviceAuthGuard) heartbeat(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.heartbeat(req.device, id); }
   @Post(":id/result") @HttpCode(200) @UseGuards(DeviceAuthGuard) result(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string, @Body() body: ExecutionResultDto) { return this.executions.result(req.device, id, body); }

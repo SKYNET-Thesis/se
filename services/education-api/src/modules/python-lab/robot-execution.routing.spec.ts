@@ -4,6 +4,7 @@ import request from "supertest";
 import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
 import { DeviceAuthGuard } from "../devices/device-auth.guard";
 import { RobotExecutionController, RobotExecutionDeviceController } from "./robot-execution.controller";
+import { OperatorTokenGuard } from "./operator-token.guard";
 import { RobotExecutionService } from "./robot-execution.service";
 
 /**
@@ -22,6 +23,7 @@ describe("Instructor approval and Operator pull still route (HTTP)", () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ controllers: [RobotExecutionController, RobotExecutionDeviceController], providers: [{ provide: RobotExecutionService, useValue: svc }] })
       .overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (ctx: any) => { ctx.switchToHttp().getRequest().user = instructor; return true; } })
+      .overrideGuard(OperatorTokenGuard).useValue({ canActivate: () => true })
       .overrideGuard(DeviceAuthGuard).useValue({ canActivate: (ctx: any) => { ctx.switchToHttp().getRequest().device = device; return true; } }).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
