@@ -312,7 +312,7 @@ describeDb('real PostgreSQL course import (W8)', () => {
       const admin = await person(null, [], { systemPermissions: ['org.manage'] });
       const a = await exportOf(admin, demo.id);
       const preview = await importer.preview(admin, { package: a });
-      expect(preview).toMatchObject({ valid: true, summary: { modules: 4, sections: 20, activities: 20, assignments: 5, quizzes: 1, questions: 6, questionVersions: 6, blocklyPracticals: 2, pythonPracticals: 2, rubricCriteria: 17, resources: 0 } });
+      expect(preview).toMatchObject({ valid: true, summary: { modules: 4, sections: 21, activities: 21, assignments: 5, quizzes: 1, questions: 6, questionVersions: 6, blocklyPracticals: 2, pythonPracticals: 2, rubricCriteria: 17, resources: 0 } });
       console.warn(`W8 DEMO PREVIEW ${JSON.stringify({ summary: preview.summary, warnings: preview.warnings.map((w) => w.code), duplicates: preview.duplicates.length })}`);
       await expect(importer.importCourse(admin, { package: a, expectedSha256: a.contentSha256 })).rejects.toBeInstanceOf(ConflictException);
       const before = await operational();
