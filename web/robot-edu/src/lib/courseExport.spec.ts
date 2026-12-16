@@ -31,15 +31,24 @@ describe('catalogApi.exportCourse', () => {
 });
 
 describe('canExportCourses', () => {
-  const m = (permissionCodes: string[], status = 'active') => [{ organizationId: 'o', roleCode: 'x', status, permissionCodes }];
-  it('allows a System Administrator and any active course author, nobody else', () => {
-    expect(canExportCourses('admin', [])).toBe(true);
-    expect(canExportCourses('teacher', m(['learning.course.author']))).toBe(true);
-    expect(canExportCourses('school_admin', m(['learning.course.author']))).toBe(true);
-    expect(canExportCourses('teacher', m(['learning.classroom.manage']))).toBe(false);
-    expect(canExportCourses('teacher', m(['learning.course.author'], 'suspended'))).toBe(false);
-    expect(canExportCourses('student', [])).toBe(false);
-    expect(canExportCourses(null, [])).toBe(false);
+  const m = (permissionCodes: string[], status = 'active', organizationId = 'o1') => [{ organizationId, roleCode: 'instructor', status, permissionCodes }];
+  it('allows a System Administrator everywhere and an author only in the school that owns the course', () => {
+    expect(canExportCourses('admin', [], null)).toBe(true);
+    expect(canExportCourses('teacher', m(['learning.course.author']), 'o1')).toBe(true);
+    expect(canExportCourses('school_admin', m(['learning.course.author']), 'o1')).toBe(true);
+    expect(canExportCourses('teacher', m(['learning.course.author']), 'o2')).toBe(false);
+    expect(canExportCourses('teacher', m(['learning.course.author']), null)).toBe(false);
+  });
+  it('never carries a permission from one membership into another', () => {
+    const two = [...m(['learning.course.author'], 'active', 'o1'), ...m(['learning.classroom.manage'], 'active', 'o2')];
+    expect(canExportCourses('teacher', two, 'o1')).toBe(true);
+    expect(canExportCourses('teacher', two, 'o2')).toBe(false);
+  });
+  it('refuses a missing permission, a suspended membership, a student and nobody', () => {
+    expect(canExportCourses('teacher', m(['learning.classroom.manage']), 'o1')).toBe(false);
+    expect(canExportCourses('teacher', m(['learning.course.author'], 'suspended'), 'o1')).toBe(false);
+    expect(canExportCourses('student', [], 'o1')).toBe(false);
+    expect(canExportCourses(null, [], 'o1')).toBe(false);
   });
 });
 

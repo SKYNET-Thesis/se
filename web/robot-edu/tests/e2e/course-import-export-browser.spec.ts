@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { loadFixture, signIn } from './helpers/academic';
+import { apiBase, call, loadFixture, signIn } from './helpers/academic';
 
 /**
  * Course Import / Export in a real Chrome against the real API and PostgreSQL (disposable defense stack).
@@ -129,5 +129,58 @@ test.describe.serial('Course import / export (browser)', () => {
     expect(made.questionBank).toHaveLength(2);
     expect(quiz.settings).toMatchObject({ passPercent: 70, maxAttempts: 3 });
     expect(quiz.quiz).toHaveLength(2);
+  });
+});
+
+// The sign-ins above are the System Administrator, who needs no membership permission. School accounts depend on what /me/roles reports.
+test.describe.serial('Course import / export for school accounts (real /me/roles)', () => {
+  for (const who of ['instructor', 'schoolAdmin'] as const) {
+    test(`${who}: preview, import, export and re-import the school's course`, async ({ page }) => {
+      const token = await signIn(page, await loadFixture(), who);
+      const roles = (await call(page, token, 'GET', '/me/roles')).body as { memberships: { permissionCodes: string[] }[] };
+      const codes = roles.memberships.flatMap((m) => m.permissionCodes);
+      expect(codes).toContain('learning.course.author');
+      if (who === 'schoolAdmin') for (const no of ['learning.course.publish', 'learning.work.review', 'learning.assessment.assess', 'education.lab_session.manage']) expect(codes).not.toContain(no);
+
+      // A global course belongs to no school: it is not part of a school account's course list, so there is nothing to export.
+      await page.goto('/admin/courses');
+      await expect(page.getByRole('button', { name: 'Import Course' })).toBeVisible();
+      await expect(page.getByRole('button', { name: `Export ${SRC}` })).toHaveCount(0);
+
+      // Import the System Administrator's package (first suite) into the school, then round-trip the school's own course.
+      const importAs = async (file: string, title: string) => {
+        await page.goto('/admin/courses');
+        await page.getByRole('button', { name: 'Import Course' }).click();
+        await page.getByLabel('Course package file').setInputFiles(file);
+        await expect(page.getByLabel('Package contents')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText(/This package cannot be imported/)).toHaveCount(0);
+        await page.getByLabel('Course title').fill(title);
+        const dup = page.getByLabel(/This exact course already exists/);
+        if (await dup.count()) await dup.check();
+        await page.getByLabel(/I reviewed this preview/).check();
+        await page.getByRole('button', { name: 'Import as draft' }).click();
+        await expect(page.getByText(title).first()).toBeVisible({ timeout: 30_000 });
+        expect(psql(`select status || ' ' || (organization_id is not null) from learning_courses where title='${title}'`)).toBe('draft true');
+      };
+      const stamp = Date.now();
+      const first = `QA ${who} School ${stamp}`; const second = `QA ${who} Round-trip ${stamp}`;
+      await importAs(`${dir}/source.json`, first);
+      await exportVia(page, first, `${dir}/${who}-school.json`);
+      await importAs(`${dir}/${who}-school.json`, second);
+      await exportVia(page, second, `${dir}/${who}-copy.json`);
+      const school = pkgOf(`${dir}/${who}-school.json`); const copy = pkgOf(`${dir}/${who}-copy.json`);
+      for (const key of Object.keys(school)) if (!['course', 'exportedAt', 'generatedAt', 'contentChecksum', 'contentSha256', 'checksum', 'package'].includes(key)) expect(strip(copy[key]), key).toEqual(strip(school[key]));
+      await shot(page, `c7-${who}`);
+    });
+  }
+
+  test('student: no Import or Export in the UI, and the API refuses both', async ({ page }) => {
+    const token = await signIn(page, await loadFixture(), 'student');
+    await page.goto('/admin/courses');
+    await expect(page.getByRole('button', { name: /^(Import Course|Export )/ })).toHaveCount(0);
+    const courseId = psql(`select id from learning_courses where title='${SRC}'`);
+    const headers = { Authorization: `Bearer ${token}` };
+    expect((await page.request.get(`${apiBase}/admin/courses/${courseId}/export`, { headers })).status()).toBe(404);
+    expect((await page.request.post(`${apiBase}/admin/courses/import/preview`, { headers, data: { package: pkgOf(`${dir}/source.json`) } })).status()).toBe(403);
   });
 });

@@ -8,15 +8,16 @@ export const EXPORT_DENIED_MESSAGE = 'Only someone who can edit this course can 
 
 /**
  * UI hint only (the API refuses everyone who may not author the course, with the same "not found" as a missing course).
- * A System Administrator, or a member with learning.course.author in some school. Outside a RoleProvider (isolated component tests) it defaults to "allowed".
+ * A System Administrator, or a member with learning.course.author in the school that owns the course (a global course, organizationId null, is System
+ * Administrator only). Outside a RoleProvider (isolated component tests) it defaults to "allowed".
  */
-export function canExportCourses(role: Role | null | undefined, memberships: ApiOrganizationMembership[]): boolean {
+export function canExportCourses(role: Role | null | undefined, memberships: ApiOrganizationMembership[], organizationId: string | null | undefined): boolean {
   if (role === 'admin') return true;
-  return memberships.some((m) => m.status === 'active' && (m.permissionCodes ?? []).includes('learning.course.author'));
+  return memberships.some((m) => m.organizationId === organizationId && m.status === 'active' && (m.permissionCodes ?? []).includes('learning.course.author'));
 }
-export function useCanExportCourses(): boolean {
+export function useCanExportCourses(): (organizationId: string | null | undefined) => boolean {
   const ctx = useOptionalRole();
-  return ctx ? canExportCourses(ctx.role, ctx.memberships) : true;
+  return (organizationId) => (ctx ? canExportCourses(ctx.role, ctx.memberships, organizationId) : true);
 }
 
 /** Hands a downloaded file to the browser. Nothing is uploaded and nothing about the course changes. */
