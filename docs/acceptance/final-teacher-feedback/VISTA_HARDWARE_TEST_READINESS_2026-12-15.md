@@ -8,13 +8,13 @@ Nhãn: DONE · VERIFIED_PRODUCTION · VERIFIED_SIMULATION · IMPLEMENTED_NOT_VER
 | Web/API Production | `45148df5a79810b0689d649dff09aa2ab3840f21` (merge #372); `/api/v1/health` ok, `/health/ready` ready, web 200 | VERIFIED_PRODUCTION (chỉ đọc) |
 | main / develop | cùng SHA, Ahead 0 Behind 0 | DONE |
 | Desktop trên máy này | `vista-lab-station` 0.3.15 (dpkg), `dpkg --verify` sạch; build từ `6501415` (vista_lab#24), SHA-256 `51e11501d9728a79be108d0fb3e8f7f68d0c62dbebaa6c04bbe3d2bda49cd5ac` | DONE |
-| Simulation Edge | `vista-edge-agent.service` active, NRestarts 0, danh tính riêng `~/.config/vista-edge/device.json` | VERIFIED (chỉ đọc) |
+| Simulation Edge | `vista-edge-agent.service` active, NRestarts 0, danh tính `2dada88f` tại `~/.config/vista-edge-production/device.json` (theo `VISTA_EDGE_IDENTITY`; đính chính 16/12) | VERIFIED (chỉ đọc) |
 
 ## Máy hiện tại (chỉ đọc)
 - USB: chưa thấy `/dev/ttyACM*`, `/dev/serial/by-id`; `lsusb` chỉ có Bluetooth, bàn phím, chuột, webcam. Người dùng thuộc nhóm `dialout`, `plugdev`. → Leader/Follower **BLOCKED_BY_HARDWARE**.
 - Runtime vật lý `venv-physical-mj317`: mujoco 3.17.0, lerobot 0.6.0, pyserial 3.5, numpy 2.2.6, torch 2.11 (import được, không mở cổng nào). GPU GTX 1650.
 - Cấu hình trạm (`~/.config/vista-lab-station`): follower serial `5B79016810`, leader `5B8E116773`; tệp calibration follower tồn tại, SHA-256 khớp `commissioning.json`; thư mục calibration leader/follower tồn tại.
-- Danh tính Edge vật lý của trạm: `~/.config/vista-edge-production/device.json` (khác danh tính Simulation Edge). Trạng thái phía máy chủ của nó chưa kiểm (cần Desktop: Thiết lập robot → Kiểm tra lại). NOT_RUN.
+- Danh tính Edge vật lý của trạm: `~/.config/vista-edge-production/device.json` (**đính chính 16/12:** đây **cùng là** danh tính của Simulation Edge, `2dada88f`; không Gỡ liên kết, Suspend hay Revoke nó). Trạng thái phía máy chủ của nó chưa kiểm (cần Desktop: Thiết lập robot → Kiểm tra lại). NOT_RUN.
 - `commissioning.json` không có trường `jointLimitsDeg`; mình không sửa. Giới hạn khớp thực tế do agent áp; kiểm ở bước 3 bên dưới, không chỉnh trước.
 
 ## Backend thật, môi trường cô lập (PostgreSQL 17 dùng một lần)
