@@ -76,6 +76,17 @@ describe("LearningService assignment delivery", () => {
     expect((txQuery.mock.calls[0][0] as TemplateStringsArray).join('?')).toContain("c.status='active'");
   });
 
+  it.each([
+    ['the delivery limit wins over the course limit', 2, 5, 2],
+    ['the course limit applies when the delivery gives none', undefined, 5, 5],
+    ['unlimited when neither sets one', undefined, null, null],
+  ])('quiz attempts: %s', async (_name, given, courseDefault, stored) => {
+    const txQuery = jest.fn().mockResolvedValueOnce([{ id: 'canonical-quiz', lesson_id: 'lesson-a', default_attempts: courseDefault }]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'delivery-a' }]);
+    transaction.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: txQuery }));
+    await service.createQuizDelivery(user as never, 'class-a', { canonicalAssignmentId: 'canonical-quiz', maxAttempts: given });
+    expect(txQuery.mock.calls[2].at(-1)).toBe(stored);
+  });
+
   it('rejects a duplicate canonical quiz delivery and does not insert a second row', async () => {
     const txQuery = jest.fn().mockResolvedValueOnce([{ id: 'canonical-quiz', lesson_id: 'lesson-a' }]).mockResolvedValueOnce([{ id: 'delivery-existing' }]);
     transaction.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: txQuery }));

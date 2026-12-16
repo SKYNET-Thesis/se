@@ -55,6 +55,8 @@ Every item is identified by a **local key** (`m1`, `m1-s2`, `m1-s2-a3`, `m1-o1`,
 
 ## Quizzes and rubrics
 
+A quiz's `settings` hold `passPercent` and, optionally, `maxAttempts` (1–100): the course's default attempt limit. A classroom delivery created without its own limit takes it; without it attempts are unlimited. A limit set on one classroom delivery is classroom data and is not exported. In the Excel template it is the `Quiz Max Attempts` column.
+
 A quiz assignment lists `quiz[] { questionKey, versionKey, ordinal, points }`. Questions are stored once in `questionBank`, all versions, with their `status`. Rubric criteria are listed per assignment with `maxPoints`, `ordinal` and `descriptors`.
 
 ## Never exported
@@ -77,7 +79,7 @@ Student submissions and attempts; grades and feedback; enrolments, classrooms an
 3. The course is always `draft`, version 1, unlocked. No offering, classroom, enrolment, submission, user, robot or device row is created. Nothing is published or assigned.
 4. Written in the database's own order: course → modules (+ prerequisites) → objectives and competencies → sections → activities → assignments (practical templates, quizzes) → rubric criteria → questions → versions → version objectives → status steps (`in_review` → `published` → `archived`) → quiz pins. The triggers stay in force; a package the database would refuse fails and rolls back.
 5. Starter code and workspaces are stored as data and never executed. Edge and MuJoCo are not called.
-6. Media: `included:false` entries are listed as a warning and not imported; image references to them are removed, and an activity left with only such an image becomes a draft. Challenges (`challenge`) and `physical_lab` assignments are skipped with a warning. Prerequisite **courses** are not recreated.
+6. Media: `included:false` entries are listed as a warning and not imported; image references to them are removed, and an activity left with only such an image becomes a draft. Robot challenges travel in `challenges[]` (task, scene, rules; assignments name one by `challengeKey`): an identical challenge the school already sees is reused, otherwise one is created, published only if the source was, its rules compile and the importer may publish. `physical_lab` assignments keep their instructions, rubric and `completionAuthority` / `requiresPriorSymbolicPass`; the activity stays a draft. No robot, station binding, Edge identity, approval or execution permission is ever written. A file made before challenges travelled skips such an assignment with a warning. Prerequisite **courses** are not recreated.
 7. Duplicates: a course of the same school with the same title whose export has the same `contentSha256` is reported (`DUPLICATE_CONTENT`); import then needs `allowDuplicate:true` (an explicit user confirmation). Concurrent imports of one package are serialised by a transaction advisory lock, so a double submit or retry creates one course. Limit: no schema was added, so a copy that was renamed or edited is not recognised as a duplicate.
 8. Errors: 403 (no permission / school not allowed), 400 `ORGANIZATION_REQUIRED`, 422 `COURSE_IMPORT_INVALID` (with `problems`), 409 `PACKAGE_CHANGED`, 409 `DUPLICATE_CONTENT`, 422 `COURSE_IMPORT_FAILED` (database refusal; only the database message, never package content).
 

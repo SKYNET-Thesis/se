@@ -23,6 +23,7 @@ function fakeDb(owner: string | null | 'missing', data = rows()) {
     if (/FROM public\.learning_courses WHERE id=/.test(sql) && /SELECT organization_id/.test(sql)) return owner === 'missing' ? [] : [{ organization_id: owner }];
     if (/FROM public\.learning_courses c LEFT JOIN/.test(sql)) return [{ title: data.course.title, description: data.course.description, tags: data.course.tags, level_code: 'L1', level_title: 'Beginner', prerequisite_count: 0 }];
     const map: Array<[RegExp, unknown[]]> = [
+      [/FROM public\.learning_challenges ch WHERE/, data.challenges ?? []], [/FROM public\.learning_challenge_conditions/, data.challengeConditions ?? []], [/FROM public\.learning_challenge_objects/, data.challengeObjects ?? []],
       [/FROM public\.learning_lesson_prerequisites/, data.prerequisites], [/FROM public\.learning_lessons WHERE/, data.lessons],
       [/FROM public\.learning_objective_competencies/, data.competencies], [/FROM public\.learning_objectives/, data.objectives],
       [/FROM public\.learning_activity_objectives/, data.activityObjectives], [/FROM public\.learning_activities/, data.activities], [/FROM public\.learning_sections/, data.sections],
