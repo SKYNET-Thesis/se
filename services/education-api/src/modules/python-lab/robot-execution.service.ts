@@ -280,6 +280,35 @@ export class RobotExecutionService {
     return { executions: page.map((r) => ({ ...project(r), plan: r.plan, context: context.get(r.id) ?? null })), nextCursor, total: count?.n ?? 0 };
   }
 
+  /**
+   * The Lab Session view of the station: every execution an Instructor approved (waiting, running, finished, expired or cancelled) in the Lab Session(s) now
+   * open on the robot this device is bound to. Read only apart from the same expiry every read applies. It never replaces the queue: only `queue` offers
+   * something to run. When the Lab Session ends this list is empty; history stays where it was.
+   */
+  async labSession(device: AuthenticatedDevice, user: AuthenticatedUser) {
+    await this.ready();
+    const operator = user.memberships.some((m) => m.organizationId === device.organizationId && m.status === "active"
+      && (m.roleCode === "instructor" || m.roleCode === "school_admin") && m.permissions.includes("robot.control"));
+    if (!operator) throw new ForbiddenException({ code: "OPERATOR_NOT_AUTHORIZED", message: "Operator access to this school's robot is required." });
+    const none = { sessions: [] as Array<{ id: string; classroomName: string; expiresAt: Date }>, executions: [] as unknown[], truncated: false };
+    if (!device.robotId) return none;
+    await this.expire();
+    const sessions = await this.prisma.$queryRaw<Array<{ id: string; classroomName: string; expiresAt: Date }>>`
+      SELECT s.id, c.name AS "classroomName", s.expires_at AS "expiresAt" FROM public.classroom_lab_sessions s JOIN public.learning_classrooms c ON c.id=s.classroom_id
+      WHERE s.organization_id=${device.organizationId}::uuid AND s.robot_id=${device.robotId}::uuid AND s.state='active' AND s.expires_at>now()`;
+    if (!sessions.length) return none;
+    const limit = 200;
+    // a rejected submission was never approved, so it is not part of this list
+    const rows = await this.prisma.$queryRawUnsafe<Array<ExecutionRow & { source: string | null }>>(
+      `SELECT e.*, s.submitted_workspace->>'source' AS source FROM public.python_robot_executions e JOIN public.learning_submissions s ON s.id=e.submission_id
+       WHERE e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.lab_session_id = ANY($3::uuid[]) AND e.result_code IS DISTINCT FROM 'REJECTED_BY_INSTRUCTOR'
+       ORDER BY e.created_at DESC, e.id LIMIT ${limit + 1}`, device.organizationId, device.robotId, sessions.map((s) => s.id));
+    const page = rows.slice(0, limit);
+    const context = await this.describe(page.map((r) => r.id));
+    return { sessions, truncated: rows.length > limit,
+      executions: page.map((r) => ({ ...project(r), plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null })) };
+  }
+
   /** What the Operator must see before confirming: whose program, which assignment and version, which robot, and the evidence it was simulated. */
   private async describe(ids: string[]) {
     if (!ids.length) return new Map<string, Record<string, unknown>>();

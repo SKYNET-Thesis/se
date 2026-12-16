@@ -150,4 +150,23 @@ describeDb('real PostgreSQL F3.6 Operator approved-programs queue', () => {
     expect((await service.queue(w.device)).total).toBe(0);
     await expect(service.claim(w.device, expired.id)).rejects.toMatchObject({ response: { code: 'LAB_SESSION_REQUIRED' } });
   });
+
+  it('the Lab Session view keeps a finished program listed, hides rejected ones and empties when the session ends', async () => {
+    if (!present) return;
+    const w = await classOfTen();
+    const operator = { memberships: [{ organizationId: w.x.org.id, status: 'active', roleCode: 'instructor', permissions: ['robot.control'] }] } as never;
+    const first = await service.approve(w.teacher, w.submissions[0]!.id, { robotId: w.robot.id });
+    await service.approve(w.teacher, w.submissions[1]!.id, { robotId: w.robot.id });
+    await service.reject(w.teacher, w.submissions[2]!.id, { robotId: w.robot.id });
+    await db.$executeRaw`UPDATE public.python_robot_executions SET state='COMPLETED', steps_done=2, finished_at=now() WHERE id=${first.id}::uuid`;
+
+    const view = await service.labSession(w.device, operator);
+    expect(view.sessions).toHaveLength(1);
+    expect((view.executions as Array<{ state: string }>).map((e) => e.state).sort()).toEqual(['APPROVED', 'COMPLETED']);
+    expect((view.executions as Array<{ source: string | null; context: { studentName: string } }>).every((e) => Boolean(e.source) && Boolean(e.context?.studentName))).toBe(true);
+    expect((await service.queue(w.device, {})).total).toBe(1);   // the queue still offers only what is waiting
+
+    await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE robot_id=${w.robot.id}::uuid`;
+    await expect(service.labSession(w.device, operator)).resolves.toMatchObject({ sessions: [], executions: [] });
+  });
 });
