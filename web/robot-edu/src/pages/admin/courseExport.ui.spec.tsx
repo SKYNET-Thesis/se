@@ -35,8 +35,8 @@ vi.mock('../../contexts/RoleContext', () => ({
 }));
 
 const courses = [
-  { id: 'course-1', title: 'Robotics Fundamentals', description: 'Intro', status: 'draft' },
-  { id: 'course-2', title: 'Advanced Kinematics', description: 'More', status: 'published' },
+  { id: 'course-1', title: 'Robotics Fundamentals', description: 'Intro', status: 'draft', organizationId: 's1' },
+  { id: 'course-2', title: 'Advanced Kinematics', description: 'More', status: 'published', organizationId: 's1' },
 ];
 const FILE = 'vista-course-robotics-fundamentals-20261210.json';
 const mutations = () => [api.createGlobalCourse, api.updateGlobalCourse, api.publishGlobalCourse, api.archiveGlobalCourse, api.createCourseVersion, api.unpublishCourse];
@@ -79,6 +79,11 @@ describe('Course export UI', () => {
       access.role = 'school_admin'; access.memberships = [{ organizationId: 's1', status: 'active', permissionCodes: ['learning.course.author'] }];
       await render('/admin/courses'); await waitFor(() => expect(exportButton('Export Robotics Fundamentals')).not.toBeNull());
       expect(exportButton('Export Robotics Fundamentals')!.disabled).toBe(false);
+    });
+    it('stays disabled for an author of another school only', async () => {
+      access.role = 'school_admin'; access.memberships = [{ organizationId: 's2', status: 'active', permissionCodes: ['learning.course.author'] }];
+      await render('/admin/courses'); await waitFor(() => expect(exportButton('Export Robotics Fundamentals')).not.toBeNull());
+      expect(exportButton('Export Robotics Fundamentals')!.disabled).toBe(true);
     });
     it('downloads the package under the server file name, says so, and changes nothing about the course', async () => {
       await render('/admin/courses'); await waitFor(() => expect(exportButton('Export Robotics Fundamentals')).not.toBeNull());

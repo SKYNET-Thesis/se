@@ -48,3 +48,21 @@ describe("IdentityService profile mapping", () => {
     });
   });
 });
+
+describe("IdentityService role context", () => {
+  const service = new IdentityService({} as unknown as PrismaService);
+
+  it("returns each membership's own permissions, never merged across schools", () => {
+    const roles = service.getMyRoles({
+      ...currentUser,
+      memberships: [
+        { id: "m1", organizationId: "o1", roleCode: "instructor", status: "active", permissions: ["learning.course.author"] },
+        { id: "m2", organizationId: "o2", roleCode: "student", status: "active", permissions: ["learning.work.write"] },
+      ],
+    });
+    expect(roles.memberships.map((m) => [m.organizationId, m.permissionCodes])).toEqual([
+      ["o1", ["learning.course.author"]],
+      ["o2", ["learning.work.write"]],
+    ]);
+  });
+});

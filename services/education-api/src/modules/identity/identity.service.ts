@@ -52,6 +52,8 @@ export class IdentityService {
         organizationId: membership.organizationId,
         roleCode: membership.roleCode,
         status: membership.status,
+        // Per membership, never merged across schools: the web decides what to offer in each school from this list.
+        permissionCodes: membership.permissions,
       })),
     };
   }
