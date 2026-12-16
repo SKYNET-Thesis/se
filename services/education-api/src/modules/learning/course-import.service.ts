@@ -7,6 +7,7 @@ import { buildCoursePackage, canonicalJson } from './course-package';
 import { CourseExportService } from './course-export.service';
 import { validContentRef } from './curriculum.service';
 import { LearningScopeService } from './learning-scope.service';
+import { challengeRulesCompile, type PlanChallenge } from './course-challenge';
 import { convertCourseWorkbook, type WorkbookConversion } from './course-xlsx';
 import { buildCourseTemplate } from './course-template';
 
@@ -88,9 +89,9 @@ export class CourseImportService {
           if (same.length) throw new ConflictException({ code: 'DUPLICATE_CONTENT', message: 'This package was already imported as a course of this school. Confirm to import another copy.', existing: same });
         }
         const lookups = await this.lookups(tx as unknown as PrismaService, plan);
-        const courseId = await this.write(tx, user, target, plan, lookups);
-        const summary = { ...analysis.summary!, title: plan.course.title };
         const warnings = [...analysis.warnings, ...lookups.warnings];
+        const courseId = await this.write(tx, user, target, plan, lookups, warnings);
+        const summary = { ...analysis.summary!, title: plan.course.title };
         return { courseId, title: plan.course.title, status: 'draft' as const, summary: { ...summary, warnings: warnings.length }, warnings };
       }, { maxWait: 10_000, timeout: 120_000 });
     } catch (error) {
@@ -129,7 +130,7 @@ export class CourseImportService {
     // "Same content" = the existing course's export has the package's checksum, OR it would be rebuilt from exactly the same import plan. The second test matters for packages
     // that carry something no course can hold (a record-only resource list from the Course Template, image references, an unknown competency): the course that was imported from
     // them can never export back to the same checksum, yet importing the same file again is still a duplicate.
-    const fingerprint = (p: ImportPlan) => canonicalJson({ course: p.course, modules: p.modules, questions: p.questions });
+    const fingerprint = (p: ImportPlan) => canonicalJson({ course: p.course, modules: p.modules, questions: p.questions, challenges: p.challenges });
     const wanted = fingerprint(plan);
     for (const row of rows) {
       const exported = buildCoursePackage(await this.exporter.readRows(db, row.id));
@@ -140,13 +141,42 @@ export class CourseImportService {
     return out;
   }
 
-  private async write(tx: Prisma.TransactionClient, user: AuthenticatedUser, target: string | null, plan: ImportPlan, lookups: Awaited<ReturnType<CourseImportService['lookups']>>): Promise<string> {
+  /**
+   * Robot challenges of the course, in the target school. An identical one the school already sees is reused, so importing again does not duplicate the library.
+   * A new one is published only if the source was published, its rules still compile and the caller may publish here; otherwise it is a draft.
+   */
+  private async writeChallenges(tx: Prisma.TransactionClient, user: AuthenticatedUser, target: string | null, challenges: PlanChallenge[], warnings: ImportWarning[]): Promise<Map<string, string>> {
+    const ids = new Map<string, string>();
+    const json = (v: unknown) => v as Prisma.InputJsonValue;
+    const fingerprint = (c: Omit<PlanChallenge, 'key' | 'status'>) => canonicalJson({ title: c.title, description: c.description ?? '', permittedModes: [...c.permittedModes].sort(), tabletopConfig: c.tabletopConfig, successCriteria: c.successCriteria,
+      conditions: [...c.conditions].sort((a, b) => a.ordinal - b.ordinal), objects: [...c.objects].sort((a, b) => (a.objectKey < b.objectKey ? -1 : 1)) });
+    for (const c of challenges) {
+      const publish = c.status === 'published' && challengeRulesCompile(c) && this.scope.canPublishOrganization(user, target);
+      const status = publish ? 'published' : 'draft';
+      const candidates = await tx.learning_challenges.findMany({ where: { title: c.title, status, OR: [{ organization_id: target }, { organization_id: null }] },
+        include: { learning_challenge_conditions: true, learning_challenge_objects: true }, take: 20 });
+      const same = candidates.find((x) => fingerprint({ title: x.title, description: x.description, permittedModes: x.permitted_modes, tabletopConfig: x.tabletop_config as Record<string, unknown>, successCriteria: x.success_criteria as Record<string, unknown>,
+        conditions: x.learning_challenge_conditions.map((r) => ({ type: r.condition_type, ruleKey: r.rule_key, ruleConfig: r.rule_config as Record<string, unknown>, description: r.description, ordinal: r.ordinal })),
+        objects: x.learning_challenge_objects.map((o) => ({ objectKey: o.object_key, objectType: o.object_type, label: o.label, properties: o.properties as Record<string, unknown>, initialPose: o.initial_pose as Record<string, unknown>, targetPose: o.target_pose as Record<string, unknown> | null, metadata: o.metadata as Record<string, unknown> })) }) === fingerprint(c));
+      if (same) { ids.set(c.key, same.id); continue; }
+      const row = await tx.learning_challenges.create({ data: { organization_id: target, creator_user_id: user.vistaUserId, title: c.title, description: c.description, status, permitted_modes: c.permittedModes, tabletop_config: json(c.tabletopConfig), success_criteria: json(c.successCriteria) } });
+      for (const r of c.conditions) await tx.learning_challenge_conditions.create({ data: { challenge_id: row.id, condition_type: r.type, rule_key: r.ruleKey, rule_config: json(r.ruleConfig), description: r.description, ordinal: r.ordinal } });
+      for (const o of c.objects) await tx.learning_challenge_objects.create({ data: { challenge_id: row.id, object_key: o.objectKey, object_type: o.objectType, label: o.label, properties: json(o.properties), initial_pose: json(o.initialPose), metadata: json(o.metadata), ...(o.targetPose ? { target_pose: json(o.targetPose) } : {}) } });
+      if (c.status === 'published' && !publish) warnings.push({ code: 'CHALLENGE_DRAFT', path: c.key, message: `The robot challenge "${c.title}" was imported as a draft: publish it after checking its rules.` });
+      ids.set(c.key, row.id);
+    }
+    return ids;
+  }
+
+  private async write(tx: Prisma.TransactionClient, user: AuthenticatedUser, target: string | null, plan: ImportPlan, lookups: Awaited<ReturnType<CourseImportService['lookups']>>, warnings: ImportWarning[]): Promise<string> {
     const json = (v: unknown) => v as Prisma.InputJsonValue;
     const course = await tx.learning_courses.create({ data: {
       title: plan.course.title, description: plan.course.description, status: 'draft', created_by: user.vistaUserId, tags: plan.course.tags,
       ...(target ? { organization_id: target } : {}), ...(lookups.levelId ? { level_id: lookups.levelId } : {}),
     } });
     const lessonId = new Map<string, string>(); const objectiveId = new Map<string, string>(); const assignmentId = new Map<string, string>(); const questionId = new Map<string, string>(); const versionId = new Map<string, string>();
+
+    const challengeId = await this.writeChallenges(tx, user, target, plan.challenges, warnings);
 
     for (const m of plan.modules) {
       const lesson = await tx.learning_lessons.create({ data: { course_id: course.id, title: m.title, ordinal: m.ordinal, content: json(m.content) } });
@@ -158,7 +188,7 @@ export class CourseImportService {
       }
       for (const a of m.assignments) {
         const row = await tx.learning_assignments.create({ data: {
-          lesson_id: lesson.id, title: a.title, instructions: a.instructions, allowed_blocks: json(a.allowedBlocks), constraints: json(a.constraints), classroom_authored: false,
+          lesson_id: lesson.id, ...(a.challengeKey ? { challenge_id: challengeId.get(a.challengeKey)! } : {}), title: a.title, instructions: a.instructions, allowed_blocks: json(a.allowedBlocks), constraints: json(a.constraints), classroom_authored: false,
           difficulty: a.difficulty, assignment_type: a.assignmentType, pass_score: a.passScore, grading_method: a.gradingMethod, learning_objectives: json(a.objectives),
         } as never });
         assignmentId.set(a.key, row.id);

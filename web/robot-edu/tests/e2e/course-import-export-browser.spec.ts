@@ -120,5 +120,14 @@ test.describe.serial('Course import / export (browser)', () => {
     await expect(page.getByText(`${COPY} 2`).first()).toBeVisible({ timeout: 30_000 });
     expect(psql(`select status from learning_courses where title='${COPY} 2'`)).toBe('draft');
     await shot(page, 'c8-xlsx-imported-draft');
+
+    // the one file created the whole course, quiz and question bank included
+    await exportVia(page, `${COPY} 2`, `${dir}/from-xlsx.json`);
+    const made = pkgOf(`${dir}/from-xlsx.json`);
+    const quiz = made.modules.flatMap((m: any) => m.assignments).find((a: any) => a.kind === 'quiz');
+    expect(made.modules).toHaveLength(2);
+    expect(made.questionBank).toHaveLength(2);
+    expect(quiz.settings).toMatchObject({ passPercent: 70, maxAttempts: 3 });
+    expect(quiz.quiz).toHaveLength(2);
   });
 });

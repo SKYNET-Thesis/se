@@ -232,6 +232,8 @@ export function convertCourseWorkbook(buf: Buffer, now: Date = new Date()): Work
     const id = uid('assignment', key);
     assignments.set(key, { id, moduleKey: r.v('Module Key'), kind, row: r, language: null });
     const constraints: Json = kind === 'quiz' ? { kind: 'knowledge_check', passPercent: num(r, 'Quiz Pass Percent', { int: true, min: 1, max: 100, required: true }) ?? 0 } : {};
+    const attempts = kind === 'quiz' ? num(r, 'Quiz Max Attempts', { int: true, min: 1, max: 100 }) : null;
+    if (attempts !== null) constraints.maxAttempts = attempts;
     rows.assignments.push({ id, lesson_id: mod.id, title, instructions, allowed_blocks: [], constraints, difficulty, assignment_type: assignmentType, pass_score: pass, grading_method: grading, learning_objectives: objectivesText, challenge_id: null, challenge_title: null });
   }
 

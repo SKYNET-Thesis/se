@@ -15,7 +15,7 @@ export function validateSchedule(input: ScheduleInput): ScheduleErrors {
   if (input.maxAttempts.trim()) {
     const attempts = Number(input.maxAttempts);
     if (!Number.isInteger(attempts) || attempts < 1 || attempts > 100) {
-      errors.maxAttempts = 'Enter a whole number from 1 to 100, or leave it empty for unlimited attempts.';
+      errors.maxAttempts = 'Enter a whole number from 1 to 100, or leave it empty to use the course limit.';
     }
   }
   return errors;

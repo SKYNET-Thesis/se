@@ -373,7 +373,9 @@ export class QuestionBankService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM public.learning_assignments WHERE id=${assignmentId}::uuid FOR UPDATE`;
       await this.assertMutableAssignment(assignmentId, tx);
-      return tx.learning_assignments.update({ where: { id: assignmentId }, data: { title: title.trim(), instructions: instructions.trim(), constraints: { kind: 'knowledge_check', passPercent } } });
+      // Settings this form does not edit (the course's default attempt limit) survive the save.
+      const kept = (assignment.constraints ?? {}) as Prisma.JsonObject;
+      return tx.learning_assignments.update({ where: { id: assignmentId }, data: { title: title.trim(), instructions: instructions.trim(), constraints: { ...kept, kind: 'knowledge_check', passPercent } } });
     });
   }
 

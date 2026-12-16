@@ -5,6 +5,8 @@ import { normalizeAssignmentAcademic, normalizeTags } from './course-academic';
 import { practicalConstraintPatch, type PracticalLanguage } from './practical-content';
 import { validateQuestionContent } from './question-bank.service';
 import { COURSE_PACKAGE_FORMAT, validateCoursePackage } from './course-package';
+import { CHALLENGE_LIMITS, planChallenge, type PlanChallenge } from './course-challenge';
+import { SYMBOLIC_ACTIONS } from './symbolic-rules/symbolic-rule-compiler.service';
 
 /**
  * Course Import (PR-W8), analysis half. Pure: a parsed JSON document in; a verdict out.
@@ -32,7 +34,7 @@ export interface PlanObjective { key: string; code: string; description: string;
 export interface PlanActivity { key: string; title: string; type: string; ordinal: number; required: boolean; status: 'draft' | 'published'; contentRef: ContentRef | { kind: 'assignment'; key: string }; content: unknown; objectiveKeys: string[] }
 export interface PlanSection { key: string; title: string; ordinal: number; status: 'draft' | 'published'; activities: PlanActivity[] }
 export interface PlanAssignment {
-  key: string; kind: 'practical' | 'quiz' | 'other'; title: string; instructions: string; objectives: string[]; difficulty: string | null; assignmentType: string | null; passScore: number | null;
+  key: string; kind: 'practical' | 'quiz' | 'other'; challengeKey?: string; title: string; instructions: string; objectives: string[]; difficulty: string | null; assignmentType: string | null; passScore: number | null;
   gradingMethod: string | null; allowedBlocks: unknown[]; constraints: Obj; language: PracticalLanguage | null;
   rubric: Array<{ title: string; description: string | null; maxPoints: number; ordinal: number; descriptors: string[] | null }>;
   quiz: Array<{ questionKey: string; versionKey: string; ordinal: number; points: number }>;
@@ -40,7 +42,7 @@ export interface PlanAssignment {
 export interface PlanModule { key: string; title: string; ordinal: number; content: unknown; objectives: PlanObjective[]; sections: PlanSection[]; assignments: PlanAssignment[]; prerequisites: Array<{ moduleKey: string; required: boolean; minimumScore: number | null }> }
 export interface PlanVersion { key: string; versionNumber: number; status: 'draft' | 'in_review' | 'published' | 'archived'; type: string; difficulty: string; cognitiveLevel: string; stem: string; options: unknown[]; answerKey: string[]; explanation: string | null; sourceReference: string | null; objectiveKeys: string[] }
 export interface PlanQuestion { key: string; code: string; domain: string | null; moduleKey: string; versions: PlanVersion[] }
-export interface ImportPlan { sha256: string; course: { title: string; description: string | null; tags: string[]; levelCode: string | null }; modules: PlanModule[]; questions: PlanQuestion[] }
+export interface ImportPlan { sha256: string; course: { title: string; description: string | null; tags: string[]; levelCode: string | null }; modules: PlanModule[]; questions: PlanQuestion[]; challenges: PlanChallenge[] }
 export interface ImportAnalysis { ok: boolean; problems: string[]; warnings: ImportWarning[]; summary: ImportSummary | null; plan: ImportPlan | null }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -114,6 +116,12 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
   const levelRaw = isObj(courseRaw.level) ? courseRaw.level : null;
   const levelCode = levelRaw ? str(levelRaw.code) || null : null;
 
+  // ---- robot challenges used by assignments ----
+  const challengeRaws = list(pkg.challenges);
+  if (challengeRaws.length > CHALLENGE_LIMITS.challenges) problems.push(`At most ${CHALLENGE_LIMITS.challenges} robot challenges can be imported.`);
+  const challenges = challengeRaws.map((c) => planChallenge(c, clean, problems)).filter((c): c is PlanChallenge => !!c);
+  const challengeKeys = new Set(challenges.map((c) => c.key));
+
   // ---- modules ----
   const modules: PlanModule[] = [];
   const moduleByKey = new Map<string, PlanModule>(); const objectiveModule = new Map<string, string>(); const assignmentByKey = new Map<string, PlanAssignment>(); const skippedAssignments = new Set<string>();
@@ -148,7 +156,9 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
     for (const a of assignmentRaws) {
       const aKey = str(a.key); const kind = str(a.kind); const aTitle = str(a.title).trim();
       if (!KEY.test(aKey) || !aTitle || aTitle.length > 200) { problems.push(`${key}: an assignment has an invalid key or title.`); continue; }
-      if (kind === 'challenge') { skippedAssignments.add(aKey); warn('CHALLENGE_NOT_IMPORTED', aKey, `"${aTitle}" uses a robot challenge from the challenge library. Challenges are not part of a course package, so this assignment was not imported.`); continue; }
+      const challengeKey = challengeKeys.has(str(a.challengeKey)) ? str(a.challengeKey) : undefined;
+      // A file made before challenges travelled with the course names one but does not carry it.
+      if (kind === 'challenge' && !challengeKey) { skippedAssignments.add(aKey); warn('CHALLENGE_NOT_IMPORTED', aKey, `"${aTitle}" uses a robot challenge from the challenge library. Challenges are not part of a course package, so this assignment was not imported.`); continue; }
       const settingsRaw = isObj(a.settings) ? a.settings : {};
       if (a.settings !== undefined && !isObj(a.settings)) problems.push(`${aKey}: settings must be an object.`);
       const settings = clean(settingsRaw) as Obj;
@@ -192,6 +202,10 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
         const pass = Number(settings.passPercent);
         if (!Number.isInteger(pass) || pass < 1 || pass > 100) problems.push(`${aKey}: the quiz passing score must be a whole number from 1 to 100.`);
         plan.constraints = { ...settings, kind: 'knowledge_check', passPercent: pass };
+        // The course's default attempt limit: a classroom delivery that gives no limit of its own takes it. Absent or null = unlimited.
+        const limit = settings.maxAttempts;
+        if (limit === null) delete plan.constraints.maxAttempts;
+        else if (limit !== undefined && !(typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= 100)) problems.push(`${aKey}: the quiz attempt limit must be a whole number from 1 to 100.`);
         const pins = list(a.quiz).filter(isObj);
         if (pins.length > IMPORT_LIMITS.quizQuestions) problems.push(`${aKey}: at most ${IMPORT_LIMITS.quizQuestions} questions in a quiz.`);
         const pinOrdinals = new Set<number>(); const pinQuestions = new Set<string>();
@@ -202,16 +216,27 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
           if (pinQuestions.has(str(p.questionKey))) problems.push(`${aKey}: a question is used twice in the quiz.`); pinQuestions.add(str(p.questionKey));
           plan.quiz.push({ questionKey: str(p.questionKey), versionKey: str(p.versionKey), ordinal: ord, points: pts });
         }
-      } else if (kind === 'other') {
+      } else if (kind === 'other' || kind === 'challenge') {
         const k = settings.kind;
-        if (k === 'physical_lab') { skippedAssignments.add(aKey); warn('PHYSICAL_LAB_NOT_IMPORTED', aKey, `"${aTitle}" is a physical-lab assignment. Physical labs need a course-specific evidence policy and are not imported.`); continue; }
-        if (k !== undefined && k !== 'symbolic_program') problems.push(`${aKey}: assignment kind "${String(k)}" is not supported.`);
         const blocks = list(a.allowedBlocks).filter((b): b is string => typeof b === 'string');
-        if (k === 'symbolic_program') check(aKey, () => { plan.allowedBlocks = validProgrammingAssignment({ title: aTitle, instructions, allowedBlocks: blocks }).allowedBlocks; });
-        plan.constraints = { ...settings };
+        if (k === 'physical_lab') {
+          // Only the teaching settings travel. Who may run a robot is decided by sessions and approvals, which are never in a course file.
+          const kept: Obj = { kind: 'physical_lab' };
+          if (typeof settings.completionAuthority === 'string') kept.completionAuthority = settings.completionAuthority.slice(0, 100);
+          if (typeof settings.requiresPriorSymbolicPass === 'boolean') kept.requiresPriorSymbolicPass = settings.requiresPriorSymbolicPass;
+          if (Object.keys(settings).some((x) => !(x in kept))) warn('PHYSICAL_LAB_SETTINGS_REMOVED', aKey, `Some settings of "${aTitle}" are not teaching settings and were not imported.`);
+          plan.constraints = kept; plan.allowedBlocks = blocks.filter((b) => (SYMBOLIC_ACTIONS as readonly string[]).includes(b));
+          warn('PHYSICAL_LAB_NEEDS_POLICY', aKey, `"${aTitle}" is a physical lab: its teaching content is imported, but the activity stays a draft and no robot run is authorised.`);
+        } else {
+          if (k !== undefined && k !== 'symbolic_program') problems.push(`${aKey}: assignment kind "${String(k)}" is not supported.`);
+          if (k === 'symbolic_program') check(aKey, () => { plan.allowedBlocks = validProgrammingAssignment({ title: aTitle, instructions, allowedBlocks: blocks }).allowedBlocks; });
+          else if (k === undefined) plan.allowedBlocks = blocks.filter((b) => (SYMBOLIC_ACTIONS as readonly string[]).includes(b));
+          plan.constraints = { ...settings };
+        }
       } else problems.push(`${aKey}: unknown assignment kind "${kind}".`);
       if (bytes(plan.constraints) > IMPORT_LIMITS.constraintsBytes) problems.push(`${aKey}: the configuration is too large.`);
 
+      if (challengeKey && plan.kind !== 'quiz') plan.challengeKey = challengeKey;
       // rubric
       const rubricRaws = list(a.rubric).filter(isObj);
       if (rubricRaws.length > IMPORT_LIMITS.rubricPerAssignment) problems.push(`${aKey}: at most ${IMPORT_LIMITS.rubricPerAssignment} rubric criteria.`);
@@ -377,5 +402,5 @@ export function analyzeCoursePackage(raw: unknown): ImportAnalysis {
     rubricCriteria: flat.reduce((t, a) => t + a.rubric.length, 0), resources: mediaCount, unresolvedReferences: list(pkg.unresolvedReferences).length, warnings: warnings.length, skippedAssignments: skippedAssignments.size,
   };
   modules.sort((a, b) => a.ordinal - b.ordinal);
-  return { ok: true, problems: [], warnings, summary, plan: { sha256: str(pkg.contentSha256), course: { title, description, tags, levelCode }, modules, questions } };
+  return { ok: true, problems: [], warnings, summary, plan: { sha256: str(pkg.contentSha256), course: { title, description, tags, levelCode }, modules, questions, challenges } };
 }

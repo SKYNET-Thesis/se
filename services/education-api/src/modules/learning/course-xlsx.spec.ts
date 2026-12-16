@@ -141,6 +141,21 @@ describe('Course Template parser — rejections are located and nothing is half-
   });
 });
 
+describe('Course Template parser — quiz attempt limit', () => {
+  const quizOf = (r: ReturnType<typeof run>) => (r.package!.modules as any[]).flatMap((m) => m.assignments).find((a: any) => a.kind === 'quiz');
+  it('carries the Quiz Max Attempts cell into the quiz settings; blank means unlimited', () => {
+    expect(quizOf(run(exampleBook())).settings).toMatchObject({ passPercent: 70, maxAttempts: 3 });
+    const b = exampleBook(); setCell(b, 'Assignments', 3, 'Quiz Max Attempts', '');
+    expect(quizOf(run(b)).settings).not.toHaveProperty('maxAttempts');
+  });
+  it('locates an invalid attempt limit at its cell and builds nothing', () => {
+    for (const bad of ['0', '101', '2.5', 'many']) {
+      const b = exampleBook(); setCell(b, 'Assignments', 3, 'Quiz Max Attempts', bad);
+      const r = run(b); expect(r.package).toBeNull(); expectIssue(r, 'Assignments!M3', /Quiz Max Attempts/);
+    }
+  });
+});
+
 describe('Course Template parser — hostile and unusual workbooks', () => {
   it('rejects a workbook over 1 MB without reading it', () => {
     const big = Buffer.alloc(1024 * 1024 + 1, 0x50); const r = convertCourseWorkbook(big, AT);

@@ -40,7 +40,7 @@ The school and the owner come from the caller's account, never from the file. A 
 | Objectives | Objective Key | Module Key, Code, Description, Order, Competencies (`CODE=weight; …`) |
 | Sections | Section Key | Module Key, Title, Order, Status (draft/published) |
 | Activities | Activity Key | Section Key, Title, Type, Order, Required, Status, Assignment Key, Reading Text, Objective Keys |
-| Assignments | Assignment Key | Module Key, Kind (practical/quiz), Title, Instructions, Difficulty, Assignment Type, Grading Method, Pass Score, Learning Objectives, Quiz Pass Percent |
+| Assignments | Assignment Key | Module Key, Kind (practical/quiz), Title, Instructions, Difficulty, Assignment Type, Grading Method, Pass Score, Learning Objectives, Quiz Pass Percent, Quiz Max Attempts |
 | Practical | (Assignment Key) | Language (blockly/python), Starter Code (Python), Starter Workspace (Blockly JSON), Simulation Criteria (JSON), Hints, Hints Enabled |
 | Rubrics | – | Assignment Key, Criterion, Description, Max Points, Order, Level 1–4 (all four or none) |
 | Questions | Question Key | Module Key, Code, Domain |

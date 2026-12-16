@@ -29,7 +29,7 @@ export async function createExportFixture(db: Db) {
   const tpl = (lessonId: string, title: string, constraints: object, extra: object = {}) => db.learning_assignments.create({ data: { lesson_id: lessonId, title, instructions: `${title} instructions`, constraints: constraints as never, classroom_authored: false, ...extra } as never });
   const blockly = await tpl(l1.id, 'Blockly wave', { language: 'blockly', starterWorkspace: workspace, simulationCriteria: criteria, attachments: { enabled: false } }, { learning_objectives: ['Order blocks'], difficulty: 'BEGINNER', pass_score: 60, grading_method: 'manual', assignment_type: 'blockly' });
   const python = await tpl(l2.id, 'Python pose', { language: 'python', starterCode: 'robot.home()\n', simulationCriteria: criteria, hints: ['a', 'b', 'c'], hintsEnabled: true }, { learning_objectives: ['Use move_joint'] });
-  const quiz = await tpl(l1.id, 'Quiz 1', { kind: 'knowledge_check', passPercent: 70 }, { assignment_type: 'quiz', pass_score: 70, grading_method: 'automatic' });
+  const quiz = await tpl(l1.id, 'Quiz 1', { kind: 'knowledge_check', passPercent: 70, maxAttempts: 3 }, { assignment_type: 'quiz', pass_score: 70, grading_method: 'automatic' });
   const copy = await tpl(l1.id, 'CANARY-CLASSROOM-COPY', { language: 'python', starterCode: 'robot.home()\n' }, { classroom_authored: true });
   await db.learning_rubric_criteria.create({ data: { assignment_id: python.id, title: 'Safety', max_points: 4, ordinal: 2 } });
   await db.learning_rubric_criteria.create({ data: { assignment_id: python.id, title: 'Sequence', max_points: 6, ordinal: 1 } });

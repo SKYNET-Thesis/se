@@ -89,6 +89,7 @@ export const SHEET_DEFS = {
     col('Pass Score', 10, 'Optional. A number from 0 to 9999.99.'),
     col('Learning Objectives', 34, 'Optional. Up to 12 sentences, one per line.'),
     col('Quiz Pass Percent', 12, 'Required for a quiz: whole number 1–100. Ignored for a practical.'),
+    col('Quiz Max Attempts', 12, 'Optional for a quiz: whole number 1–100. Blank = unlimited. A classroom delivery may set its own limit. Ignored for a practical.'),
   ] },
   practical: { name: 'Practical', purpose: 'Blockly / Python details of the practical assignments. One row per practical.', columns: [
     col('Assignment Key', 14, 'Required. A practical assignment from the Assignments sheet.', { required: true }),
@@ -175,9 +176,9 @@ export const EXAMPLE_ROWS: Record<SheetId, string[][]> = {
     ['A04', 'S03', 'Python pose', 'guided_practice', '1', 'TRUE', 'published', 'AS03', '', 'O02'],
   ],
   assignments: [
-    ['AS01', 'M01', 'practical', 'Blockly 1 — Wave', 'Make the arm go to its home pose.', 'BEGINNER', 'blockly', 'manual', '60', 'Order blocks in a sequence', ''],
-    ['AS02', 'M01', 'quiz', 'Quiz 1', 'Answer the questions.', '', 'quiz', 'automatic', '70', '', '70'],
-    ['AS03', 'M02', 'practical', 'Python 1 — Pose', 'Move the shoulder to 30 degrees.', 'INTERMEDIATE', 'simulation', 'mixed', '60', 'Use move_joint', ''],
+    ['AS01', 'M01', 'practical', 'Blockly 1 — Wave', 'Make the arm go to its home pose.', 'BEGINNER', 'blockly', 'manual', '60', 'Order blocks in a sequence', '', ''],
+    ['AS02', 'M01', 'quiz', 'Quiz 1', 'Answer the questions.', '', 'quiz', 'automatic', '70', '', '70', '3'],
+    ['AS03', 'M02', 'practical', 'Python 1 — Pose', 'Move the shoulder to 30 degrees.', 'INTERMEDIATE', 'simulation', 'mixed', '60', 'Use move_joint', '', ''],
   ],
   practical: [
     ['AS01', 'blockly', '', BLOCKLY_EXAMPLE, CRITERIA_EXAMPLE, 'Start from the so101_start block.', 'TRUE'],

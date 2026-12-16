@@ -46,6 +46,42 @@ describe('analyzeCoursePackage', () => {
     expect(problems(edited((p) => { p.modules[1].key = p.modules[0].key; }))).toMatch(/duplicate|unique/i);
     expect(problems(edited((p) => { p.modules[0].sections[0].activities[0].type = 'teleport'; }))).not.toBe('');
   });
+  const withChallenge = () => {
+    const r = strict();
+    r.assignments[0].challenge_id = IDS.challenge; r.assignments[0].challenge_title = 'Reach A';
+    r.challenges = [{ id: IDS.challenge, title: 'Reach A', description: 'Reach the target', status: 'published', permitted_modes: ['blockly'], tabletop_config: { allowedBlocks: ['home'], robotId: IDS.foreign, stationBinding: 'x', approvalId: 'y' }, success_criteria: { kind: 'symbolic_rules' } }];
+    r.challengeConditions = [{ challenge_id: IDS.challenge, condition_type: 'success', rule_key: 'home_action_present', rule_config: { arm: 'left' }, description: null, ordinal: 1 }];
+    return JSON.parse(JSON.stringify(buildCoursePackage(r, AT))) as any;
+  };
+  it('carries a robot challenge with its rules and drops anything about a robot, binding or approval', () => {
+    const p = withChallenge();
+    expect(p.challenges).toHaveLength(1);
+    expect(p.challenges[0].tabletopConfig).toEqual({ allowedBlocks: ['home'] });
+    expect(p.unresolvedReferences.map((u: any) => u.path)).not.toContain('m1-as1.challenge');
+    const a = analyzeCoursePackage(p); expect(a.problems).toEqual([]);
+    expect(a.plan!.challenges[0]).toMatchObject({ key: 'c1', status: 'published', conditions: [{ ruleKey: 'home_action_present' }] });
+    expect(a.plan!.modules.flatMap((m) => m.assignments).filter((x) => x.challengeKey === 'c1')).toHaveLength(1);
+  });
+  it('refuses a challenge reference that is not in the file', () => {
+    const p = withChallenge(); delete p.challenges;
+    expect(problems(seal(p))).toMatch(/robot challenge is not in the package/);
+  });
+  it('keeps a physical lab as teaching content only', () => {
+    const p = edited((x) => { const a = x.modules[0].assignments.find((y: any) => y.kind === 'practical'); a.kind = 'other'; delete a.practical; a.settings = { kind: 'physical_lab', completionAuthority: 'future_physical_evidence', requiresPriorSymbolicPass: true, deviceName: 'bench-1' }; });
+    const a = analyzeCoursePackage(p); expect(a.problems).toEqual([]);
+    const lab = a.plan!.modules.flatMap((m) => m.assignments).find((x) => (x.constraints as { kind?: string }).kind === 'physical_lab')!;
+    expect(lab.constraints).toEqual({ kind: 'physical_lab', completionAuthority: 'future_physical_evidence', requiresPriorSymbolicPass: true });
+    expect(a.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(['PHYSICAL_LAB_SETTINGS_REMOVED', 'PHYSICAL_LAB_NEEDS_POLICY']));
+    expect(a.summary!.skippedAssignments).toBe(0);
+  });
+  it('keeps the quiz attempt limit of the course and refuses one outside 1–100', () => {
+    const quiz = (p: any) => p.modules.flatMap((m: any) => m.assignments).find((a: any) => a.kind === 'quiz');
+    const planned = (p: any) => analyzeCoursePackage(p).plan!.modules.flatMap((m) => m.assignments).find((a) => a.kind === 'quiz')!.constraints;
+    expect(planned(base())).not.toHaveProperty('maxAttempts');
+    expect(planned(edited((p) => { quiz(p).settings.maxAttempts = 3; }))).toMatchObject({ kind: 'knowledge_check', maxAttempts: 3 });
+    expect(planned(edited((p) => { quiz(p).settings.maxAttempts = null; }))).not.toHaveProperty('maxAttempts');
+    for (const bad of [0, 101, 1.5, '3']) expect(problems(edited((p) => { quiz(p).settings.maxAttempts = bad; }))).toMatch(/attempt limit/);
+  });
   it('rejects oversize and excessive nesting before any other work', () => {
     let deep: any = {}; const root = deep; for (let i = 0; i < IMPORT_LIMITS.maxDepth + 5; i++) { deep.n = {}; deep = deep.n; }
     expect(shapeProblems(root).length).toBeGreaterThan(0);
