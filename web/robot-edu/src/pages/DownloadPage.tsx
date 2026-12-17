@@ -1,21 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
-import { LATEST_RELEASE_API, PREVIOUS_RELEASES_URL, buildInstallCommand, desktopRequirements, formatMiB, parseLatestRelease, type DesktopRelease } from '../data/desktop-release';
-
-type LoadState = { status: 'loading' } | { status: 'ready'; release: DesktopRelease } | { status: 'none' };
+import { PREVIOUS_RELEASES_URL, buildInstallCommand, desktopRequirements, formatMiB } from '../data/desktop-release';
+import { useLatestDesktopRelease } from '../data/useLatestDesktopRelease';
 
 export function DownloadPage() {
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const state = useLatestDesktopRelease();
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(LATEST_RELEASE_API, { signal: controller.signal, headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((json) => { const release = parseLatestRelease(json); setState(release ? { status: 'ready', release } : { status: 'none' }); })
-      .catch(() => { if (!controller.signal.aborted) setState({ status: 'none' }); });
-    return () => controller.abort();
-  }, []);
 
   const release = state.status === 'ready' ? state.release : null;
   const deb = release?.artifacts.find((a) => a.packageType === 'DEB');
