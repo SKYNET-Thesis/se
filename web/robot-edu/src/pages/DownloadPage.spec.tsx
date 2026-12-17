@@ -3,121 +3,116 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DownloadPage } from './DownloadPage';
-import { desktopRelease, detectDesktopArchitecture, detectDesktopOS, isSafePublicDownloadUrl } from '../data/desktop-release';
+import { buildInstallCommand, parseLatestRelease } from '../data/desktop-release';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('DownloadPage', () => {
-  it('detects desktop platforms while excluding mobile devices and unknown architecture hints', () => {
-    expect(detectDesktopOS('Windows NT 10.0', 'Win32')).toBe('windows');
-    expect(detectDesktopOS('Macintosh; Intel Mac OS X', 'MacIntel')).toBe('macos');
-    expect(detectDesktopOS('X11; Linux x86_64', 'Linux x86_64')).toBe('linux');
-    expect(detectDesktopOS('iPhone; CPU iPhone OS 18_0 like Mac OS X', 'iPhone')).toBe('unknown');
-    expect(detectDesktopOS('Macintosh; Intel Mac OS X', 'MacIntel', 5)).toBe('unknown');
-    expect(detectDesktopOS('Linux; Android 14', 'Linux armv8l')).toBe('unknown');
-    expect(detectDesktopArchitecture('', 'Linux')).toBe('unknown');
-    expect(detectDesktopArchitecture('arm', 'Linux')).toBe('unknown');
-    expect(detectDesktopArchitecture('arm64', 'Linux')).toBe('arm64');
-    expect(detectDesktopArchitecture('x86', 'Linux', '64')).toBe('x64');
-  });
+const SHA_DEB = '09c5bf87b82a5bdf1e3ff25ee2c29ee1b59a34792ceb9adcd2d4b39eac009e0c';
+const SHA_APP = 'a'.repeat(64);
+const BASE = 'https://github.com/leduc121/vista_lab/releases/download/v1.0.0/';
+function release(over: Record<string, unknown> = {}) {
+  return {
+    tag_name: 'v1.0.0', draft: false, prerelease: false, published_at: '2026-12-18T01:00:00Z', body: '# VISTA Lab Station 1.0.0\n- one sign-in',
+    assets: [
+      { name: 'VISTA.Lab.Station-1.0.0-amd64.deb', size: 136650930, digest: `sha256:${SHA_DEB}`, browser_download_url: `${BASE}VISTA.Lab.Station-1.0.0-amd64.deb` },
+      { name: 'SHA256SUMS', size: 848, digest: `sha256:${'b'.repeat(64)}`, browser_download_url: `${BASE}SHA256SUMS` },
+    ],
+    ...over,
+  };
+}
 
-  it('accepts only clean HTTPS artifact URLs', () => {
-    expect(isSafePublicDownloadUrl('https://downloads.example.test/vista.AppImage')).toBe(true);
-    expect(isSafePublicDownloadUrl('http://downloads.example.test/vista.AppImage')).toBe(false);
-    expect(isSafePublicDownloadUrl('https://user:secret@downloads.example.test/vista.AppImage')).toBe(false);
-    expect(isSafePublicDownloadUrl('https://downloads.example.test/vista.AppImage?token=secret')).toBe(false);
+describe('parseLatestRelease', () => {
+  it('accepts a published stable release with a verifiable .deb', () => {
+    const r = parseLatestRelease(release());
+    expect(r?.version).toBe('1.0.0');
+    expect(r?.artifacts.map((a) => a.packageType)).toEqual(['DEB']);
+    expect(r?.artifacts[0].sha256).toBe(SHA_DEB);
   });
-
-  it('uses the checksums of the locally verified 0.1.1 Linux artifacts without inventing public URLs', () => {
-    expect(desktopRelease.version).toBe('0.1.1');
-    expect(desktopRelease.previousReleasesUrl).toBe('https://github.com/leduc121/vista_lab/releases');
-    const linux = desktopRelease.artifacts.filter((artifact) => artifact.os === 'linux' && artifact.availability === 'release-candidate');
-    expect(linux.map((artifact) => artifact.sha256)).toEqual([
-      '9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1',
-      '7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452',
+  it('lists the AppImage only when it is an official, digest-carrying asset, after the .deb', () => {
+    const withApp = release({ assets: [
+      { name: 'VISTA.Lab.Station-1.0.0-x86_64.AppImage', size: 5, digest: `sha256:${SHA_APP}`, browser_download_url: `${BASE}VISTA.Lab.Station-1.0.0-x86_64.AppImage` },
+      ...release().assets,
+    ] });
+    expect(parseLatestRelease(withApp)?.artifacts.map((a) => a.packageType)).toEqual(['DEB', 'AppImage']);
+  });
+  it('refuses drafts, pre-releases, candidate tags, missing digests, foreign hosts and a missing .deb', () => {
+    expect(parseLatestRelease(release({ draft: true }))).toBeNull();
+    expect(parseLatestRelease(release({ prerelease: true }))).toBeNull();
+    expect(parseLatestRelease(release({ tag_name: 'v1.1.0-rc.1' }))).toBeNull();
+    expect(parseLatestRelease(release({ assets: [{ ...release().assets[0], digest: null }] }))).toBeNull();
+    expect(parseLatestRelease(release({ assets: [{ ...release().assets[0], browser_download_url: 'https://evil.example/VISTA.Lab.Station-1.0.0-amd64.deb' }] }))).toBeNull();
+    expect(parseLatestRelease(release({ assets: [{ ...release().assets[0], browser_download_url: `${BASE}VISTA.Lab.Station-1.0.0-amd64.deb?x=1` }] }))).toBeNull();
+    expect(parseLatestRelease(release({ assets: [release().assets[1]] }))).toBeNull();
+    expect(parseLatestRelease(null)).toBeNull();
+  });
+  it('builds the install command from the public URL: download, verify SHA-256, then apt', () => {
+    const cmd = buildInstallCommand(parseLatestRelease(release())!.artifacts[0]);
+    expect(cmd.split('\n')).toEqual([
+      `curl -fL "${BASE}VISTA.Lab.Station-1.0.0-amd64.deb" -o vista-lab-station.deb &&`,
+      `echo "${SHA_DEB}  vista-lab-station.deb" | sha256sum -c - &&`,
+      'sudo apt install ./vista-lab-station.deb',
     ]);
-    expect(linux.every((artifact) => artifact.artifactUrl === null)).toBe(true);
+    expect(cmd).not.toMatch(/\/home\/|quangduc/);
   });
+});
 
+describe('DownloadPage', () => {
   let container: HTMLDivElement;
   let root: Root;
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  });
-
-  async function render() {
-    await act(async () => {
-      root.render(<DownloadPage />);
-      await Promise.resolve();
-    });
+  async function render(response: unknown, ok = true) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok, json: async () => response }));
+    await act(async () => { root.render(<DownloadPage />); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   }
 
-  it('shows all desktop operating systems and starts with safe unavailable artifacts', async () => {
-    await render();
-    expect(container.textContent).toContain('Download VISTA Lab Station');
-    for (const platform of ['macOS', 'Windows', 'Linux']) {
-      expect(container.querySelector(`[data-platform="${platform.toLowerCase()}"]`)).not.toBeNull();
-    }
-    expect(container.querySelectorAll('a[download]')).toHaveLength(0);
-    expect(container.textContent).toContain('Coming soon');
+  it('shows only Linux x86_64: no macOS, Windows, ARM64 or Coming soon', async () => {
+    await render(release());
+    expect(container.textContent).toContain('Linux (x86_64)');
+    expect(container.querySelector('[data-platform]')).toBeNull();
+    expect(container.textContent).not.toMatch(/macOS|Windows|ARM64|Coming soon/i);
   });
 
-  it('says the Desktop app is for Instructors and Operators, and has no student Lab return link', async () => {
-    window.history.replaceState({}, '', `/download?returnTo=${encodeURIComponent('/my-learning/7fef64a0-04be-44fb-9fa2-c42cf949f865')}`);
-    await render();
+  it('shows the latest published version, date, size, SHA-256, notes, the .deb as the main button and the previous-releases link', async () => {
+    await render(release());
+    expect(container.querySelector('[data-testid="release-version"]')?.textContent).toBe('Version 1.0.0');
+    expect(container.textContent).toContain('2026-12-18');
+    expect(container.textContent).toContain('130.3 MiB');
+    expect(container.querySelector('[data-testid="sha-DEB"]')?.textContent).toBe(SHA_DEB);
+    expect(container.querySelector<HTMLAnchorElement>('[data-testid="download-deb"]')?.href).toBe(`${BASE}VISTA.Lab.Station-1.0.0-amd64.deb`);
+    expect(container.querySelector('[data-testid="download-appimage"]')).toBeNull();
+    expect(container.querySelector('[data-testid="release-notes"]')?.textContent).toContain('one sign-in');
+    expect(container.querySelector('a[href="https://github.com/leduc121/vista_lab/releases"]')?.textContent).toBe('View previous releases');
+    expect(container.textContent).not.toContain('0.1.1');
+  });
+
+  it('shows the install command with a Copy button that copies exactly it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await render(release());
+    const shown = container.querySelector('[data-testid="install-command"]')?.textContent ?? '';
+    expect(shown).toContain('sha256sum -c -');
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Copy install command"]')?.click(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith(shown);
+  });
+
+  it('offers no download while no stable release is published (draft, error or network failure)', async () => {
+    for (const [response, ok] of [[release({ draft: true }), true], [{ message: 'Not Found' }, false]] as const) {
+      await render(response, ok);
+      expect(container.querySelector('[data-testid="no-release"]')).not.toBeNull();
+      expect(container.querySelector('a[download]')).toBeNull();
+      expect(container.querySelector('[data-testid="install-command"]')).toBeNull();
+      act(() => root.unmount()); root = createRoot(container);
+    }
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await act(async () => { root.render(<DownloadPage />); await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('[data-testid="no-release"]')).not.toBeNull();
+  });
+
+  it('says the Desktop app is for Instructors and Operators', async () => {
+    await render(release());
     expect(container.querySelector('[data-testid="desktop-audience"]')?.textContent).toMatch(/Instructors and Operators.*Students do not need it/);
-    expect(container.querySelector('header a[href*="my-learning"]')).toBeNull(); // the old "back to the assigned Lab" link is gone
     expect(container.querySelector('header a[href="/"]')).not.toBeNull();
-    expect(container.textContent).not.toMatch(/student Simulation Lab|assigned Lab/i);
-    window.history.replaceState({}, '', '/');
-  });
-
-  it('selects desktop OS after mount and preserves manual selection', async () => {
-    vi.stubGlobal('navigator', {
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
-      platform: 'Linux x86_64',
-      userAgentData: { platform: 'Linux', getHighEntropyValues: vi.fn().mockResolvedValue({ architecture: 'x86' }) },
-    });
-    await render();
-    const linux = container.querySelector<HTMLButtonElement>('[data-platform="linux"]');
-    expect(linux?.getAttribute('aria-pressed')).toBe('true');
-    const windows = container.querySelector<HTMLButtonElement>('[data-platform="windows"]');
-    act(() => windows?.click());
-    expect(windows?.getAttribute('aria-pressed')).toBe('true');
-    expect(linux?.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('does not classify mobile systems as desktop Linux or macOS', async () => {
-    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l' });
-    await render();
-    expect(container.querySelector('[data-platform="linux"]')?.getAttribute('aria-pressed')).toBe('false');
-    expect(container.textContent).toContain('Choose an operating system');
-  });
-
-  it('does not show an installer command until its endpoint and installer source are verified', async () => {
-    await render();
-    act(() => container.querySelector<HTMLButtonElement>('[data-platform="linux"]')?.click());
-    expect(container.textContent).not.toContain('VISTA Quick Install');
-    expect(container.textContent).not.toContain('curl -fsSL');
-    expect(container.querySelector('button[aria-label="Copy installer command"]')).toBeNull();
-    expect(container.querySelector('a[href*="install-linux.sh"]')).toBeNull();
-  });
-
-  it('does not show a Linux command while Windows or macOS is selected', async () => {
-    await render();
-    for (const platform of ['windows', 'macos']) {
-      act(() => container.querySelector<HTMLButtonElement>(`[data-platform="${platform}"]`)?.click());
-      expect(container.textContent).not.toContain('VISTA Quick Install');
-      expect(container.textContent).not.toContain('curl -fsSL');
-    }
   });
 });
