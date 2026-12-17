@@ -1,36 +1,36 @@
-export type DesktopArtifact = {
-  os: 'macos' | 'windows' | 'linux';
-  architecture: 'x64' | 'arm64';
-  packageType: 'AppImage' | 'DEB' | 'EXE' | 'DMG' | 'PKG';
-  artifactUrl?: string | null;
-  sizeBytes?: number;
-  sha256?: string;
-  availability: 'available' | 'release-candidate' | 'unavailable';
-};
+/**
+ * VISTA Lab Station download metadata.
+ *
+ * Nothing about a version is hardcoded here: the Download page reads the latest *published, stable* GitHub Release of the
+ * public repository at run time (drafts and pre-releases are never returned by `/releases/latest`), so publishing a new
+ * release updates the page without a Web deploy. Only Linux x86_64 is distributed.
+ */
+export const DESKTOP_REPO = 'leduc121/vista_lab';
+export const LATEST_RELEASE_API = `https://api.github.com/repos/${DESKTOP_REPO}/releases/latest`;
+export const PREVIOUS_RELEASES_URL = `https://github.com/${DESKTOP_REPO}/releases`;
+const DOWNLOAD_PREFIX = `https://github.com/${DESKTOP_REPO}/releases/download/`;
 
-/** Current verified candidate metadata; no artifact is public until approval and hosting are verified. */
-export const desktopRelease = {
-  version: '0.1.1',
-  releaseDate: '2026-11-29',
-  status: 'release-candidate-not-publicly-approved',
-  previousReleasesUrl: 'https://github.com/leduc121/vista_lab/releases',
-  artifacts: [
-    { os: 'linux', architecture: 'x64', packageType: 'AppImage', artifactUrl: null, sizeBytes: 188535322, sha256: '9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1', availability: 'release-candidate' },
-    { os: 'linux', architecture: 'x64', packageType: 'DEB', artifactUrl: null, sizeBytes: 131403906, sha256: '7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452', availability: 'release-candidate' },
-    { os: 'windows', architecture: 'arm64', packageType: 'EXE', artifactUrl: null, availability: 'unavailable' },
-    { os: 'linux', architecture: 'arm64', packageType: 'AppImage', artifactUrl: null, availability: 'unavailable' },
-    { os: 'macos', architecture: 'arm64', packageType: 'DMG', artifactUrl: null, availability: 'unavailable' },
-    { os: 'macos', architecture: 'x64', packageType: 'DMG', artifactUrl: null, availability: 'unavailable' },
-  ] as readonly DesktopArtifact[],
-  minimumRequirements: {
-    linux: 'Linux x86_64; the DEB declares and installs its runtime libraries. Minimum OS version, RAM, and storage are not verified on a clean system.',
-    windows: 'Windows x64; no verified installer is available. Minimum Windows version, RAM, and storage are unknown.',
-    macos: 'No macOS installer exists, so minimum requirements are not available.',
-  },
+export type DesktopPackageType = 'DEB' | 'AppImage';
+
+export interface DesktopArtifact {
+  packageType: DesktopPackageType;
+  name: string;
+  url: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+export interface DesktopRelease {
+  version: string;
+  publishedAt: string;
+  notes: string;
+  artifacts: readonly DesktopArtifact[];
+}
+
+export const desktopRequirements = {
+  platform: 'Linux x86_64 (amd64): Ubuntu or Debian with apt. The .deb installs its own runtime libraries.',
+  note: 'Minimum RAM and disk space have not been measured on a clean system.',
 } as const;
-
-export type DesktopOS = 'macos' | 'windows' | 'linux' | 'unknown';
-export type DesktopArchitecture = 'x64' | 'arm64' | 'unknown';
 
 export function isSafePublicDownloadUrl(value: string | null | undefined): value is string {
   if (!value) return false;
@@ -42,20 +42,44 @@ export function isSafePublicDownloadUrl(value: string | null | undefined): value
   }
 }
 
-export function detectDesktopOS(userAgent: string, platform: string, maxTouchPoints = 0): DesktopOS {
-  const value = `${userAgent} ${platform}`.toLowerCase();
-  if (/iphone|ipad|ipod|android/.test(value)) return 'unknown';
-  if (maxTouchPoints > 1 && /macintosh|macintel|mac os/.test(value)) return 'unknown';
-  if (/windows|win32|win64/.test(value)) return 'windows';
-  if (/macintosh|mac os|macintel|macppc|mac68k/.test(value)) return 'macos';
-  if (/linux|x11/.test(value)) return 'linux';
-  return 'unknown';
+interface GithubAsset { name?: unknown; size?: unknown; digest?: unknown; browser_download_url?: unknown; state?: unknown }
+
+/** Accepts only a published, stable release and only assets that are verifiable: pinned host, size and a SHA-256 digest. */
+export function parseLatestRelease(raw: unknown): DesktopRelease | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { tag_name?: unknown; draft?: unknown; prerelease?: unknown; published_at?: unknown; body?: unknown; assets?: unknown };
+  if (r.draft !== false || r.prerelease !== false) return null;
+  const tag = typeof r.tag_name === 'string' ? r.tag_name : '';
+  const match = /^v(\d+\.\d+\.\d+)$/.exec(tag);
+  if (!match) return null;
+  const version = match[1];
+  const published = typeof r.published_at === 'string' ? r.published_at : '';
+  if (Number.isNaN(Date.parse(published))) return null;
+  const artifacts: DesktopArtifact[] = [];
+  for (const item of Array.isArray(r.assets) ? (r.assets as GithubAsset[]) : []) {
+    const name = typeof item.name === 'string' ? item.name : '';
+    const url = typeof item.browser_download_url === 'string' ? item.browser_download_url : '';
+    const digest = typeof item.digest === 'string' ? /^sha256:([0-9a-f]{64})$/.exec(item.digest) : null;
+    const packageType: DesktopPackageType | null = /^VISTA[.\- ]Lab[.\- ]Station-[\d.]+-amd64\.deb$/.test(name) ? 'DEB'
+      : /^VISTA[.\- ]Lab[.\- ]Station-[\d.]+-x86_64\.AppImage$/.test(name) ? 'AppImage' : null;
+    if (!packageType || !digest || typeof item.size !== 'number' || item.size <= 0) continue;
+    if (!isSafePublicDownloadUrl(url) || url !== `${DOWNLOAD_PREFIX}${tag}/${name}`) continue;
+    artifacts.push({ packageType, name, url, sizeBytes: item.size, sha256: digest[1] });
+  }
+  if (!artifacts.some((a) => a.packageType === 'DEB')) return null; // the .deb is the primary package; without it nothing is offered
+  artifacts.sort((a, b) => (a.packageType === 'DEB' ? -1 : 1) - (b.packageType === 'DEB' ? -1 : 1));
+  return { version, publishedAt: published, notes: typeof r.body === 'string' ? r.body.slice(0, 6000) : '', artifacts };
 }
 
-export function detectDesktopArchitecture(architecture: string, platform: string, bitness = ''): DesktopArchitecture {
-  const value = `${architecture} ${platform}`.toLowerCase();
-  const arch = architecture.toLowerCase();
-  if (/arm64|aarch64/.test(value) || (arch === 'arm' && bitness === '64')) return 'arm64';
-  if (/x86_64|amd64|x64/.test(value) || (arch === 'x86' && bitness === '64')) return 'x64';
-  return 'unknown';
+/** Download, verify the SHA-256, then install with apt. Uses only the public release URL. */
+export function buildInstallCommand(artifact: DesktopArtifact): string {
+  return [
+    `curl -fL "${artifact.url}" -o vista-lab-station.deb &&`,
+    `echo "${artifact.sha256}  vista-lab-station.deb" | sha256sum -c - &&`,
+    'sudo apt install ./vista-lab-station.deb',
+  ].join('\n');
+}
+
+export function formatMiB(bytes: number): string {
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 }
