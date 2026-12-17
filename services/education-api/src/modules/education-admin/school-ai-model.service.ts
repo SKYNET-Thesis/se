@@ -2,8 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
-import { findCatalogModel, MODEL_CATALOG } from "./ai-model-catalog";
-import type { DisableSchoolAiModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
+import { findCatalogModel, MODEL_CATALOG, type CatalogModel } from "./ai-model-catalog";
+import { resolveHuggingFaceModel } from "./hf-model-resolver";
+import type { DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 
 /** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
 const MANAGE = "education.ai_model.manage";
@@ -62,16 +63,60 @@ export class SchoolAiModelService {
     const entry = findCatalogModel(dto.catalogKey);
     if (!entry) throw new BadRequestException("MODEL_NOT_SUPPORTED");
     if (dto.version !== entry.version) throw new BadRequestException("MODEL_VERSION_MISMATCH");
+    return this.insert(user, organizationId, entry);
+  }
+
+  /** What the server read from Hugging Face for this name/type/repository: shown to the School Administrator before anything is stored. Nothing is downloaded or saved. */
+  async resolve(user: AuthenticatedUser, organizationId: string, dto: ImportHuggingFaceModelDto) {
+    await this.authorize(user, organizationId);
+    const { checksumSha256, ...entry } = await resolveHuggingFaceModel(dto, this.fetchHf);
+    return { ...entry, checksumSha256 };
+  }
+
+  /**
+   * Register a Hugging Face model by name, type and repository id. The server resolves and pins everything itself (the client supplies no metadata), so the
+   * registered row is exactly what `resolve` shows: commit hash, checkpoint SHA-256, licence, tensor sizes. It still starts REGISTERED: READY needs the checksum
+   * attestation from the runtime machine, and nothing is executed.
+   */
+  async registerFromHuggingFace(user: AuthenticatedUser, organizationId: string, dto: ImportHuggingFaceModelDto) {
+    await this.authorize(user, organizationId);
+    return this.insert(user, organizationId, await resolveHuggingFaceModel(dto, this.fetchHf));
+  }
+
+  /** Test seam: replaces the network read of Hugging Face. */
+  fetchHf: Parameters<typeof resolveHuggingFaceModel>[1];
+
+  private async insert(user: AuthenticatedUser, organizationId: string, entry: CatalogModel) {
     const robots = await this.prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM public.robots WHERE owner_organization_id=${organizationId}::uuid AND model_name ILIKE ${`%${entry.robotType}%`} AND status<>'retired'`;
     if (Number(robots[0]?.n ?? 0) === 0) throw new BadRequestException("NO_COMPATIBLE_ROBOT");
     const existing = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.school_ai_models WHERE organization_id=${organizationId}::uuid AND catalog_key=${entry.key} AND version=${entry.version}`;
     if (existing[0]) throw new ConflictException("MODEL_ALREADY_REGISTERED");
-    const [row] = await this.prisma.$queryRaw<Row[]>`INSERT INTO public.school_ai_models(organization_id,catalog_key,name,version,source,license,checksum_sha256,robot_type,runtime,registered_by,updated_by)
-      VALUES(${organizationId}::uuid,${entry.key},${entry.name},${entry.version},${entry.source},${entry.license},${entry.checksumSha256},${entry.robotType},${entry.runtime},${user.vistaUserId}::uuid,${user.vistaUserId}::uuid)
+    const validation = JSON.stringify({ registry: entry.registry ?? null });
+    const [row] = await this.prisma.$queryRaw<Row[]>`INSERT INTO public.school_ai_models(organization_id,catalog_key,name,version,source,license,checksum_sha256,robot_type,runtime,validation,registered_by,updated_by)
+      VALUES(${organizationId}::uuid,${entry.key},${entry.name},${entry.version},${entry.source},${entry.license},${entry.checksumSha256},${entry.robotType},${entry.runtime},${validation}::jsonb,${user.vistaUserId}::uuid,${user.vistaUserId}::uuid)
       RETURNING id, status, active`;
-    await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key });
+    await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key, origin: entry.registry?.origin ?? "catalogue", source: entry.source });
     this.events?.aiModel(row!.id, "registered");
     return { id: row!.id, status: row!.status, active: row!.active };
+  }
+
+  /**
+   * The Desktop's view of the school's models: only ACTIVE and READY ones, with the pins a station needs to fetch and verify a checkpoint. It needs the VIEW
+   * permission (Instructor, School Administrator) and says nothing about robot control: managing or viewing models and controlling a robot are separate rights.
+   * `generatedAt` and the per-model `updatedAt` let the Desktop tell a model that was disabled since its last sync.
+   */
+  async sync(user: AuthenticatedUser, organizationId: string) {
+    this.requireActive(user);
+    const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(VIEW) || m.permissions.includes(MANAGE)));
+    if (!member) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
+    const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE organization_id=$1::uuid AND active AND status='READY' ORDER BY created_at DESC`, organizationId);
+    const models = rows.map((r) => {
+      const registry = (r.validation as { registry?: unknown } | null)?.registry ?? findCatalogModel(String(r.catalogKey))?.registry ?? null;
+      return { id: r.id, catalogKey: r.catalogKey, name: r.name, version: r.version, source: r.source, license: r.license, robotType: r.robotType, runtime: r.runtime,
+        checksumSha256: r.checksumSha256, registry, physicalAcceptance: "NOT_ACCEPTED", updatedAt: r.updatedAt };
+    });
+    return { generatedAt: new Date().toISOString(), organizationId, models };
   }
 
   async validate(user: AuthenticatedUser, organizationId: string, id: string, dto: ValidateSchoolAiModelDto) {
@@ -81,7 +126,7 @@ export class SchoolAiModelService {
     const ok = dto.artifactSha256 === row.checksumSha256;
     const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method: "operator-supplied-sha256-attestation", checksumMatches: ok, artifactVerifiedByServer: false, inferenceVerified: false });
     const status = ok ? "READY" : "FAILED";
-    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=COALESCE(validation,'{}'::jsonb) || ${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
     await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, {});
     if (!ok) this.events?.aiModel(id, "activation_failed");
     return { id, status };

@@ -17,6 +17,12 @@ Every check is on the server (`SchoolAiModelService`); another school's id retur
 3. **Activate** (only `READY`) / **Disable** (any state; clears active; a disabled model fails `assertUsable` with `MODEL_NOT_ACTIVE`). A database CHECK forbids `active` without `READY`.
 4. Every step writes `audit_logs` (`ai_model.registered|validated|validation_failed|activated|disabled`).
 
+## Added 2026-12-17: ACT, SmolVLA and a three-field Hugging Face import
+- **Catalogue**: `act-so101-lichtphyz`, `act-so101-jenyao`, `smolvla-so101-elbarbary` (Apache-2.0 on their Hugging Face cards, full commit pinned, checkpoint SHA-256 pinned, cameras, 6-in/6-out). Each carries `physicalAcceptance: NOT_ACCEPTED`: inference on recorded frames is not a robot test.
+- **Import from Hugging Face** (UI: Import model → From Hugging Face; API `POST organizations/:org/ai-models/huggingface/resolve` then `POST .../ai-models/huggingface`): the administrator types a name, a type and `owner/name`. The server reads only the public huggingface.co page and pins the commit, the checkpoint SHA-256 (from Hugging Face's own listing), the licence and the tensor sizes. It refuses: private/gated repositories, a licence outside Apache-2.0/MIT/BSD/CC0, a checkpoint that is not `model.safetensors` or is over 3 GB, a policy type different from the one chosen, a state/action size other than 6, and **YOLO** (its `.pt` weights are pickles that can run code). Nothing is downloaded by the server; the client supplies no metadata. The model still starts `REGISTERED` and needs the checksum attestation to become READY.
+- **Desktop sync**: `GET organizations/:org/ai-models/sync` returns only ACTIVE + READY models of the school with the pins a station needs (permission `education.ai_model.view`; no `robot.control` involved). Another school, a Student or an account without the permission gets 404.
+- No migration: the extra metadata lives in the existing `validation` jsonb (`validation.registry`), which `validate` now merges instead of replacing.
+
 ## Refused by design
 Arbitrary URLs, uploaded files or code, a model naming its own permissions, a wrong version, cross-school access, validating a disabled model, a duplicate registration (409).
 
