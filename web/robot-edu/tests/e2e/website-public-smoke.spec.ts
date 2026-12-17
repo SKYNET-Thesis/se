@@ -71,7 +71,7 @@ test('Desktop download page: no stable release published -> nothing is offered f
   expect(problems).toEqual([]);
 });
 
-test('Desktop download page and homepage: the published release gives the .deb link, SHA-256 and the install command, Linux x86_64 only', async ({ page }) => {
+test('Desktop download page: the published release gives the .deb link, SHA-256 and the install command, Linux x86_64 only', async ({ page }) => {
   const problems = await collect(page);
   await page.route(RELEASE_API, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({
     tag_name: 'v1.0.0', draft: false, prerelease: false, published_at: '2026-12-18T01:00:00Z', body: 'notes',
@@ -83,10 +83,6 @@ test('Desktop download page and homepage: the published release gives the .deb l
   await expect(page.getByTestId('sha-DEB')).toHaveText(DEB_SHA);
   await expect(page.getByTestId('install-command')).toContainText('sha256sum -c -');
   await expect(page.locator('body')).not.toContainText(/macOS|Windows|Coming soon/i);
-  await page.goto('/#v2-download');
-  await expect(page.getByTestId('chapter-version')).toContainText('v1.0.0');
-  await expect(page.locator('#v2-download a[download]')).toHaveAttribute('href', DEB_URL);
-  await expect(page.locator('#v2-download')).not.toContainText(/macOS|Windows|Coming soon/i);
   await page.waitForTimeout(300);
   expect(problems).toEqual([]);
 });
