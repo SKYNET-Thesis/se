@@ -51,24 +51,42 @@ test('entry points: Sign in leads to the sign-in page; there is no public self-r
   await expect(page).toHaveURL(/\/login/);
 });
 
+const RELEASE_API = 'https://api.github.com/repos/leduc121/vista_lab/releases/latest';
+const DEB_SHA = '09c5bf87b82a5bdf1e3ff25ee2c29ee1b59a34792ceb9adcd2d4b39eac009e0c';
+const DEB_URL = 'https://github.com/leduc121/vista_lab/releases/download/v1.0.0/VISTA.Lab.Station-1.0.0-amd64.deb';
+
 /**
- * The Desktop download moved from a homepage chapter (#v2-download, public v0.1.0 DEB) to the dedicated /download page (commit 429be03). That page deliberately
- * publishes NO installer link while the v0.1.1 candidate is not approved and hosted (`desktopRelease.artifactUrl === null`). This test asserts that honest state
- * in a real browser: the candidate and its checksums are shown, no installer link is exposed, nothing claims Windows/macOS availability, no console errors.
+ * /download and the homepage chapter read the latest PUBLISHED stable GitHub Release at run time (Linux x86_64 only). The GitHub API is stubbed so the
+ * test is deterministic: no published release -> no download is offered; a published release -> .deb link, SHA-256 and install command; never Windows/macOS.
  */
-test('Desktop download page: candidate v0.1.1 with verified checksums, no public installer link, no unavailable platform presented as downloadable', async ({ page }) => {
+test('Desktop download page: no stable release published -> nothing is offered for download', async ({ page }) => {
   const problems = await collect(page);
+  await page.route(RELEASE_API, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ tag_name: 'v1.0.0', draft: true, prerelease: false }) }));
   await page.goto('/download');
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-  const body = page.locator('body');
-  await expect(body).toContainText('0.1.1');
-  await expect(body).toContainText('9a83dca09df7bdece0e6d91f036a782e11690b03ff554a46df511b917a4e91d1');   // AppImage candidate checksum (src/data/desktop-release.ts)
-  await expect(body).toContainText('7d1b910575bc8663061426e4d22f167fceb50da99dace98a26905646bb16b452');   // DEB candidate checksum
-  // no installer is linked anywhere on the page: nothing is public until the owner approves and hosts the release
-  const links = await page.locator('a[href]').evaluateAll((nodes) => nodes.map((node) => (node as HTMLAnchorElement).href));
-  expect(links.filter((href) => /\.(exe|dmg|pkg|msi|deb|rpm|appimage|zip|tar\.gz)(\?|$)/i.test(href))).toEqual([]);
-  // unavailable platforms are never offered as a working download
-  await expect(page.getByRole('link', { name: /download.*(windows|macos|\.exe|\.dmg)/i })).toHaveCount(0);
+  await expect(page.getByTestId('no-release')).toBeVisible();
+  expect(await page.locator('a[download]').count()).toBe(0);
+  await expect(page.locator('body')).not.toContainText(/macOS|Windows|Coming soon/i);
+  await page.waitForTimeout(300);
+  expect(problems).toEqual([]);
+});
+
+test('Desktop download page and homepage: the published release gives the .deb link, SHA-256 and the install command, Linux x86_64 only', async ({ page }) => {
+  const problems = await collect(page);
+  await page.route(RELEASE_API, (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({
+    tag_name: 'v1.0.0', draft: false, prerelease: false, published_at: '2026-12-18T01:00:00Z', body: 'notes',
+    assets: [{ name: 'VISTA.Lab.Station-1.0.0-amd64.deb', size: 136650930, digest: `sha256:${DEB_SHA}`, browser_download_url: DEB_URL }],
+  }) }));
+  await page.goto('/download');
+  await expect(page.getByTestId('release-version')).toHaveText('Version 1.0.0');
+  await expect(page.getByTestId('download-deb')).toHaveAttribute('href', DEB_URL);
+  await expect(page.getByTestId('sha-DEB')).toHaveText(DEB_SHA);
+  await expect(page.getByTestId('install-command')).toContainText('sha256sum -c -');
+  await expect(page.locator('body')).not.toContainText(/macOS|Windows|Coming soon/i);
+  await page.goto('/#v2-download');
+  await expect(page.getByTestId('chapter-version')).toContainText('v1.0.0');
+  await expect(page.locator('#v2-download a[download]')).toHaveAttribute('href', DEB_URL);
+  await expect(page.locator('#v2-download')).not.toContainText(/macOS|Windows|Coming soon/i);
   await page.waitForTimeout(300);
   expect(problems).toEqual([]);
 });
