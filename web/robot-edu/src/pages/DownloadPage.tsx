@@ -1,49 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Apple, Laptop, MonitorDown, Terminal } from 'lucide-react';
-import { desktopRelease, detectDesktopArchitecture, detectDesktopOS, isSafePublicDownloadUrl, type DesktopArchitecture, type DesktopOS } from '../data/desktop-release';
+import { Check, Copy, Download } from 'lucide-react';
+import { LATEST_RELEASE_API, PREVIOUS_RELEASES_URL, buildInstallCommand, desktopRequirements, formatMiB, parseLatestRelease, type DesktopRelease } from '../data/desktop-release';
 
-const PLATFORMS: Array<{ id: Exclude<DesktopOS, 'unknown'>; label: string; Icon: typeof Apple }> = [
-  { id: 'macos', label: 'macOS', Icon: Apple },
-  { id: 'windows', label: 'Windows', Icon: MonitorDown },
-  { id: 'linux', label: 'Linux', Icon: Terminal },
-];
-interface UserAgentDataLike {
-  platform?: string;
-  architecture?: string;
-  getHighEntropyValues?: (hints: string[]) => Promise<{ platform?: string; architecture?: string; bitness?: string }>;
-}
-
-function readBrowserHints(): { os: DesktopOS; architecture: DesktopArchitecture; uaData?: UserAgentDataLike } {
-  if (typeof navigator === 'undefined') return { os: 'unknown' as DesktopOS, architecture: 'unknown' as DesktopArchitecture };
-  const uaData = (navigator as Navigator & { userAgentData?: UserAgentDataLike }).userAgentData;
-  return {
-    os: detectDesktopOS(navigator.userAgent, `${navigator.platform} ${uaData?.platform ?? ''}`, navigator.maxTouchPoints),
-    architecture: detectDesktopArchitecture(uaData?.architecture ?? '', navigator.platform),
-    uaData,
-  };
-}
+type LoadState = { status: 'loading' } | { status: 'ready'; release: DesktopRelease } | { status: 'none' };
 
 export function DownloadPage() {
-  const initial = readBrowserHints();
-  const [selectedOS, setSelectedOS] = useState<DesktopOS>(initial.os);
-  const [architecture, setArchitecture] = useState<DesktopArchitecture>(initial.architecture);
-  const [manuallySelected, setManuallySelected] = useState(false);
+  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    const hints = readBrowserHints();
-    if (!hints.uaData?.getHighEntropyValues) return () => { active = false; };
-    void hints.uaData.getHighEntropyValues(['platform', 'architecture', 'bitness']).then((values) => {
-      if (!active) return;
-      setArchitecture(detectDesktopArchitecture(values.architecture ?? '', navigator.platform, values.bitness ?? ''));
-      if (!manuallySelected) {
-        setSelectedOS(detectDesktopOS(navigator.userAgent, `${navigator.platform} ${values.platform ?? ''}`, navigator.maxTouchPoints));
-      }
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [manuallySelected]);
+    const controller = new AbortController();
+    fetch(LATEST_RELEASE_API, { signal: controller.signal, headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => { const release = parseLatestRelease(json); setState(release ? { status: 'ready', release } : { status: 'none' }); })
+      .catch(() => { if (!controller.signal.aborted) setState({ status: 'none' }); });
+    return () => controller.abort();
+  }, []);
 
-  const candidates = desktopRelease.artifacts.filter((artifact) => artifact.os === selectedOS);
+  const release = state.status === 'ready' ? state.release : null;
+  const deb = release?.artifacts.find((a) => a.packageType === 'DEB');
+  const appImage = release?.artifacts.find((a) => a.packageType === 'AppImage');
+  const command = deb ? buildInstallCommand(deb) : '';
+
+  async function copy() {
+    try { await navigator.clipboard.writeText(command); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { /* the command stays selectable */ }
+  }
+
   return (
     <main className="min-h-screen bg-white text-[#141519]">
       <div className="mx-auto max-w-[1440px] px-5 pb-20 pt-10 sm:px-8 lg:px-16 lg:pt-16">
@@ -59,77 +41,64 @@ export function DownloadPage() {
         <section aria-labelledby="download-title" className="pt-12 sm:pt-16">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <h1 id="download-title" className="max-w-none text-[clamp(2.5rem,5vw,3.5rem)] font-medium leading-[1.08] tracking-[-0.04em]">Download VISTA Lab Station</h1>
-            <a href={desktopRelease.previousReleasesUrl} className="rounded-full bg-[#F6F6F8] px-5 py-3 text-sm font-medium text-[#475467] transition-colors hover:bg-[#ECECEF] hover:text-[#141519]">View previous releases</a>
+            <a href={PREVIOUS_RELEASES_URL} className="rounded-full bg-[#F6F6F8] px-5 py-3 text-sm font-medium text-[#475467] transition-colors hover:bg-[#ECECEF] hover:text-[#141519]">View previous releases</a>
           </div>
-
-          <div className="mt-10 flex flex-wrap gap-2" role="group" aria-label="Operating system">
-            {PLATFORMS.map(({ id, label, Icon }) => {
-              const active = selectedOS === id;
-              return (
-                <button key={id} type="button" data-platform={id} aria-pressed={active} onClick={() => { setManuallySelected(true); setSelectedOS(id); }} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#151619] ${active ? 'border-[#151619] bg-[#151619] text-white' : 'border-[#D5D5D9] bg-white text-[#25262b] hover:bg-[#f7f7f8]'}`}>
-                  <Icon className="h-4 w-4" aria-hidden="true" />{label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-8 min-h-10 text-sm text-[#475467]" aria-live="polite">
-            {selectedOS === 'unknown' ? 'Choose an operating system to view release availability.' : manuallySelected ? `Showing ${PLATFORMS.find((platform) => platform.id === selectedOS)?.label}. You can switch platforms at any time.` : `Detected ${PLATFORMS.find((platform) => platform.id === selectedOS)?.label}. You can switch platforms at any time.`}
-          </div>
+          <p className="mt-6 max-w-[68ch] text-[15px] leading-6 text-[#475467]" data-testid="desktop-audience">VISTA Lab Station is for Instructors and Operators who run the SO-101 robot. Students do not need it: they learn, program, simulate and submit on the VISTA web LMS.</p>
         </section>
 
-        <section aria-labelledby="app-title" className="pb-10 pt-2">
+        <section aria-labelledby="app-title" className="pb-10 pt-10" aria-live="polite">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="app-title" className="text-[30px] font-medium tracking-[-0.025em]">VISTA Lab Station</h2>
-            <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-medium text-[#2455A5]">Version {desktopRelease.version} · release candidate</span>
+            <h2 id="app-title" className="text-[30px] font-medium tracking-[-0.025em]">Linux (x86_64)</h2>
+            {release && <span data-testid="release-version" className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-medium text-[#2455A5]">Version {release.version}</span>}
           </div>
-          <p className="mt-3 max-w-[68ch] text-[15px] leading-6 text-[#475467]" data-testid="desktop-audience">VISTA Lab Station is for Instructors and Operators who run the SO-101 robot. Students do not need it: they learn, program, simulate and submit on the VISTA web LMS.</p>
-          <p className="mt-3 max-w-[68ch] text-[15px] leading-6 text-[#475467]">This candidate has not been approved for public distribution. Download links will be enabled after release review and publication.</p>
 
-          <div className="mt-8 grid gap-4 sm:grid-cols-2">
-            {(selectedOS === 'macos' ? [
-              { arch: 'arm64' as const, label: 'Apple Silicon' },
-              { arch: 'x64' as const, label: 'Intel' },
-            ] : selectedOS === 'windows' ? [
-              { arch: 'x64' as const, label: 'x64' },
-              { arch: 'arm64' as const, label: 'ARM64' },
-            ] : selectedOS === 'linux' ? [
-              { arch: 'x64' as const, label: 'x64' },
-              { arch: 'arm64' as const, label: 'ARM64' },
-            ] : []) .map(({ arch, label }) => {
-              const candidate = candidates.filter((artifact) => artifact.architecture === arch);
-              const isCandidate = candidate.some((artifact) => artifact.availability === 'release-candidate');
-              const availableArtifacts = candidate.filter((artifact) => artifact.availability === 'available' && isSafePublicDownloadUrl(artifact.artifactUrl));
-              const isRecommended = architecture === arch && availableArtifacts.length > 0;
-              return (
-                <div key={arch} className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E1E1E4] py-5">
-                  <div>
-                    <h3 className="font-medium">{selectedOS === 'macos' ? `Download for ${label}` : `Download for ${label}`}</h3>
-                    <p className="mt-1 text-sm text-[#667085]">{isCandidate ? `${candidate.map((artifact) => artifact.packageType).join(' and ')} · release candidate` : 'No verified public artifact'}</p>
+          {state.status === 'loading' && <p className="mt-6 text-sm text-[#667085]">Looking for the latest release…</p>}
+          {state.status === 'none' && <p className="mt-6 text-sm text-[#667085]" data-testid="no-release">No stable release is published yet. Check back soon, or see the previous releases.</p>}
+
+          {release && deb && (
+            <>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a href={deb.url} download data-testid="download-deb" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#151619] px-5 text-sm font-semibold text-white"><Download className="h-4 w-4" aria-hidden="true" />Download Ubuntu/Debian (.deb)</a>
+                {appImage && <a href={appImage.url} download data-testid="download-appimage" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#F6F6F8] px-5 text-sm font-semibold text-[#25262b]"><Download className="h-4 w-4" aria-hidden="true" />Download AppImage</a>}
+              </div>
+
+              <dl className="mt-8 grid max-w-[900px] gap-x-8 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+                <dt className="text-[#667085]">Version</dt><dd>{release.version}</dd>
+                <dt className="text-[#667085]">Released</dt><dd>{new Date(release.publishedAt).toISOString().slice(0, 10)}</dd>
+                {release.artifacts.map((a) => (
+                  <div key={a.packageType} className="contents">
+                    <dt className="text-[#667085]">{a.packageType === 'DEB' ? '.deb' : 'AppImage'} size</dt><dd>{formatMiB(a.sizeBytes)}</dd>
+                    <dt className="text-[#667085]">{a.packageType === 'DEB' ? '.deb' : 'AppImage'} SHA-256</dt><dd><code className="break-all font-mono text-xs" data-testid={`sha-${a.packageType}`}>{a.sha256}</code></dd>
                   </div>
-                  {availableArtifacts.length > 0 ? <div className="flex flex-wrap gap-2">{availableArtifacts.map((artifact, index) => <a key={artifact.packageType} href={artifact.artifactUrl ?? undefined} download className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5 text-sm font-semibold ${isRecommended && index === 0 ? 'bg-[#151619] text-white' : 'bg-[#F6F6F8] text-[#595b62]'}`}><Laptop className="h-4 w-4" aria-hidden="true" />Download for {label} · {artifact.packageType}</a>)}</div> : <button type="button" disabled aria-disabled="true" className="inline-flex min-h-11 min-w-40 cursor-not-allowed items-center justify-center gap-2 rounded-md bg-[#F6F6F8] px-5 text-sm font-semibold text-[#595b62]"><Laptop className="h-4 w-4" aria-hidden="true" />{isCandidate ? 'Coming soon' : 'Unavailable'}</button>}
+                ))}
+              </dl>
+
+              <div className="mt-10 max-w-[900px]">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-medium">Install via Terminal</h3>
+                  <button type="button" onClick={copy} aria-label="Copy install command" className="inline-flex min-h-9 items-center gap-2 rounded-md bg-[#F6F6F8] px-3 text-xs font-medium text-[#25262b] hover:bg-[#ECECEF]">
+                    {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
-              );
-            })}
-            {selectedOS === 'unknown' && <p className="col-span-full text-sm text-[#667085]">Choose an operating system to see its download options.</p>}
-          </div>
-          {selectedOS === 'linux' && <p className="mt-4 text-sm text-[#667085]">The Linux x64 candidate includes both AppImage and DEB packages. Neither is publicly downloadable yet.</p>}
-          {candidates.some((artifact) => artifact.availability === 'release-candidate') && <details className="mt-5 text-sm text-[#667085]">
-            <summary className="w-fit cursor-pointer underline decoration-[#d0d0d4] underline-offset-4">Candidate package metadata</summary>
-            <ul className="mt-3 grid gap-3">
-              {candidates.filter((artifact) => artifact.availability === 'release-candidate').map((artifact) => <li key={`${artifact.architecture}-${artifact.packageType}`} className="border-l-2 border-[#E1E1E4] pl-3">
-                <p className="font-medium text-[#25262b]">{artifact.architecture} · {artifact.packageType} · {artifact.sizeBytes === undefined ? 'size unknown' : `${(artifact.sizeBytes / 1024 / 1024).toFixed(1)} MiB`}</p>
-                <code className="mt-1 block break-all font-mono text-xs">SHA-256: {artifact.sha256}</code>
-              </li>)}
-            </ul>
-          </details>}
+                <p className="mt-1 text-sm text-[#667085]">Downloads the file, checks its SHA-256 (the install stops if it does not match), then installs it with apt.</p>
+                <pre data-testid="install-command" className="mt-3 overflow-x-auto rounded-md bg-[#151619] p-4 font-mono text-xs leading-6 text-[#E6E6EA]">{command}</pre>
+              </div>
+
+              {release.notes.trim() && (
+                <details className="mt-8 max-w-[900px] text-sm text-[#475467]" data-testid="release-notes">
+                  <summary className="w-fit cursor-pointer underline decoration-[#d0d0d4] underline-offset-4">Release notes</summary>
+                  <pre className="mt-3 whitespace-pre-wrap break-words font-sans text-sm leading-6">{release.notes}</pre>
+                </details>
+              )}
+            </>
+          )}
         </section>
 
         <section aria-labelledby="requirements-title" className="border-b border-[#E1E1E4] py-7">
-          <h2 id="requirements-title" className="text-lg font-medium">Minimum Requirements</h2>
-          <p className="mt-2 text-[15px] leading-6 text-[#475467]">{selectedOS === 'unknown' ? 'Choose an operating system to view verified requirements.' : desktopRelease.minimumRequirements[selectedOS]}</p>
+          <h2 id="requirements-title" className="text-lg font-medium">System requirements</h2>
+          <p className="mt-2 text-[15px] leading-6 text-[#475467]">{desktopRequirements.platform}</p>
+          <p className="mt-1 text-sm text-[#667085]">{desktopRequirements.note}</p>
         </section>
-
       </div>
     </main>
   );
