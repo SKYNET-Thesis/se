@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 
 export class RegisterSchoolAiModelDto {
   /** Key of a catalogue entry; anything else is refused. */
@@ -18,4 +18,11 @@ export class DisableSchoolAiModelDto {
 
 export class ProposeVlaDto {
   @IsString() @MaxLength(1000) prompt!: string;
+}
+
+/** The whole import form: a name, a type and a Hugging Face repository id. The server reads and pins every other fact itself. */
+export class ImportHuggingFaceModelDto {
+  @IsString() @MinLength(2) @MaxLength(80) name!: string;
+  @IsIn(["act", "smolvla", "yolo"]) type!: string;
+  @IsString() @Matches(/^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/) huggingFaceId!: string;
 }

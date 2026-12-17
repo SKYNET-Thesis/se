@@ -111,4 +111,33 @@ describeDb('real PostgreSQL school AI model registry', () => {
     await svc.disable(a, w.org.id, m.id, {});
     await expect(svc.propose(instructor, w.org.id, m.id, { prompt: 'pick up the cube' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_NOT_ACTIVE' }) });
   });
+
+  it('registers a catalogue ACT model and a Hugging Face model, keeps the registry metadata through validation, and syncs ONLY active READY models of the own school', async () => {
+    const w = await school(); const a = await admin(w.org.id);
+    const act = findCatalogModel('act-so101-lichtphyz')!;
+    const m = await svc.register(a, w.org.id, { catalogKey: act.key, version: act.version });
+    const sha = 'c'.repeat(40), ckpt = 'd'.repeat(64);
+    svc.fetchHf = (async (url: string) => {
+      const info = url.includes('/api/models/');
+      const body = info ? { sha, cardData: { license: 'mit' }, siblings: [{ rfilename: 'config.json' }, { rfilename: 'model.safetensors', lfs: { sha256: ckpt, size: 1000 } }] }
+        : { type: 'act', input_features: { 'observation.state': { shape: [6] }, 'observation.images.front': { shape: [3, 4, 4] } }, output_features: { action: { shape: [6] } } };
+      return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    }) as never;
+    const hf = await svc.registerFromHuggingFace(a, w.org.id, { name: 'My ACT', type: 'act', huggingFaceId: 'team/my-act' });
+    await expect(svc.registerFromHuggingFace(a, w.org.id, { name: 'My ACT', type: 'act', huggingFaceId: 'team/my-act' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_ALREADY_REGISTERED' }) });
+    const instructor = await member(w.org.id, 'instructor', ['education.ai_model.view']);
+    expect((await svc.sync(instructor, w.org.id)).models).toEqual([]);           // registered but not READY/active
+    await svc.validate(a, w.org.id, m.id, { artifactSha256: act.checksumSha256 }); await svc.activate(a, w.org.id, m.id);
+    await svc.validate(a, w.org.id, hf.id, { artifactSha256: ckpt }); await svc.activate(a, w.org.id, hf.id);
+    const synced = await svc.sync(instructor, w.org.id);
+    expect(synced.models.map((x) => x.catalogKey).sort()).toEqual(['act-so101-lichtphyz', 'hf:team/my-act']);
+    const mine = synced.models.find((x) => x.catalogKey === 'hf:team/my-act')!;
+    expect(mine).toMatchObject({ checksumSha256: ckpt, physicalAcceptance: 'NOT_ACCEPTED' });
+    expect(mine.registry).toMatchObject({ revision: sha, origin: 'huggingface', cameras: ['front'] });
+    const other = await school(); const elsewhere = await member(other.org.id, 'instructor', ['education.ai_model.view']);
+    await expect(svc.sync(elsewhere, w.org.id)).rejects.toBeInstanceOf(NotFoundException);
+    expect((await svc.sync(await member(other.org.id, 'instructor', ['education.ai_model.view']), other.org.id)).models).toEqual([]);
+    await svc.disable(a, w.org.id, hf.id, {});
+    expect((await svc.sync(instructor, w.org.id)).models.map((x) => x.catalogKey)).toEqual(['act-so101-lichtphyz']);
+  });
 });
