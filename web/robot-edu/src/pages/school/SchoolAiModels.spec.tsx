@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchoolAiModel } from '../../lib/api';
 import { SchoolAiModels } from './SchoolAiModels';
 
-const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn() }));
+const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn(), resolveHuggingFace: vi.fn(), registerHuggingFace: vi.fn() }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), schoolAiModelApi: mocks }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ roleCode: 'school_admin', status: 'active', organizationId: 'org-1' }] }) }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
@@ -57,6 +57,41 @@ describe('SchoolAiModels', () => {
     expect(document.body.textContent).toContain('NOT VERIFIED');
     await click('Confirm import');
     expect(mocks.register).toHaveBeenCalledWith('org-1', 'tok', { catalogKey: 'evo1-so101', version: 'final-40k' });
+  });
+
+  it('imports from Hugging Face with three fields: checks first, shows what the server pinned, and only then registers', async () => {
+    await render([]);
+    await click('Import model');
+    await click('From Hugging Face');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const type = async (label: string, value: string) => { const el = Array.from(document.body.querySelectorAll<HTMLInputElement>('input')).find((i) => i.closest('div')?.textContent?.includes(label))!; await act(async () => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
+    expect(find('Check model')).toBeDefined();
+    expect((find('Check model') as HTMLButtonElement).disabled).toBe(true);                       // nothing entered yet
+    await type('Model name', 'My ACT'); await type('Hugging Face model ID', 'team/my-act');
+    mocks.resolveHuggingFace.mockResolvedValue({ key: 'hf:team/my-act', name: 'My ACT', version: 'aaaaaaaa', source: 'huggingface:team/my-act@' + 'a'.repeat(40), license: 'apache-2.0 (Hugging Face model card, read by the server)', robotType: 'SO-101', runtime: 'lerobot>=0.6,act', description: 'ACT policy read from Hugging Face.',
+      checksumSha256: 'b'.repeat(64), registry: { type: 'act', huggingFaceId: 'team/my-act', revision: 'a'.repeat(40), files: ['model.safetensors'], cameras: ['front', 'wrist'], stateDim: 6, actionDim: 6, physicalAcceptance: 'NOT_ACCEPTED', origin: 'huggingface' } });
+    await click('Check model');
+    expect(mocks.resolveHuggingFace).toHaveBeenCalledWith('org-1', 'tok', { name: 'My ACT', type: 'act', huggingFaceId: 'team/my-act' });
+    expect(mocks.registerHuggingFace).not.toHaveBeenCalled();                                     // reviewing is not registering
+    expect(document.body.textContent).toContain('b'.repeat(64));
+    expect(document.body.textContent).toContain('front, wrist');
+    expect(document.body.textContent).toContain('Not accepted yet');
+    await click('Confirm import');
+    expect(mocks.registerHuggingFace).toHaveBeenCalledWith('org-1', 'tok', { name: 'My ACT', type: 'act', huggingFaceId: 'team/my-act' });
+  });
+
+  it('explains a refusal from the server in plain words (for example a YOLO .pt file)', async () => {
+    await render([]);
+    await click('Import model'); await click('From Hugging Face');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const inputs = Array.from(document.body.querySelectorAll<HTMLInputElement>('input'));
+    await act(async () => { set.call(inputs[0]!, 'My YOLO'); inputs[0]!.dispatchEvent(new Event('input', { bubbles: true })); set.call(inputs[1]!, 'team/yolo'); inputs[1]!.dispatchEvent(new Event('input', { bubbles: true })); });
+    const select = Array.from(document.body.querySelectorAll<HTMLSelectElement>('select')).find((x) => x.value === 'act')!;
+    await act(async () => { select.value = 'yolo'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    mocks.resolveHuggingFace.mockRejectedValue(new Error('YOLO_FORMAT_NOT_SUPPORTED'));
+    await click('Check model');
+    expect(document.body.textContent).toContain('can run code when loaded');
+    expect(mocks.registerHuggingFace).not.toHaveBeenCalled();
   });
 
   it('keeps Validate disabled until a 64-hex checksum is entered, then sends it lower-cased', async () => {

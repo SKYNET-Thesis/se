@@ -6,9 +6,30 @@
 export interface CatalogModel {
   key: string; name: string; version: string; source: string; license: string; checksumSha256: string;
   robotType: string; runtime: string; description: string;
+  /** Registry metadata the Desktop needs to fetch and check the checkpoint at the pinned revision (absent on older entries). */
+  registry?: ModelRegistryInfo;
 }
 
-export const MODEL_CATALOG: readonly CatalogModel[] = [
+/** What a station needs to download, verify and describe a checkpoint. Everything is pinned: a branch name is never a revision. */
+export interface ModelRegistryInfo {
+  type: "act" | "smolvla" | "evo1";
+  huggingFaceId: string;
+  /** Full 40-character commit hash. */
+  revision: string;
+  /** Files fetched from that revision (safetensors and JSON only; never code). */
+  files: string[];
+  cameras: string[];
+  stateDim: number;
+  actionDim: number;
+  /** A second repository the policy loads (SmolVLA's vision-language backbone), pinned the same way. */
+  backbone?: { huggingFaceId: string; revision: string };
+  /** Always "NOT_ACCEPTED" until a robot run by the Owner is recorded. Inference on recorded frames is not physical acceptance. */
+  physicalAcceptance: "NOT_ACCEPTED";
+  /** Where the entry came from: "catalogue" (code, reviewed) or "huggingface" (resolved by the server and reviewed by the School Administrator). */
+  origin: "catalogue" | "huggingface";
+}
+
+const ENTRIES: CatalogModel[] = [
   {
     key: "evo1-so101", name: "Evo-1 SO-101", version: "final-40k",
     source: "huggingface:nauq-hna/evo1-final-40k",
@@ -19,4 +40,35 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
   },
 ];
 
+const POLICY_FILES = ["config.json", "model.safetensors", "policy_preprocessor.json", "policy_postprocessor.json", "train_config.json"];
+const APACHE = "Apache-2.0 (Hugging Face model card, checked 2026-12-17). Trained by a third party on other robots and cameras: inference is verified on recorded frames only, never on this school's robot.";
+
+ENTRIES.push(
+  {
+    key: "act-so101-lichtphyz", name: "ACT SO-101 block to bin (lichtphyz)", version: "4a34c2c7",
+    source: "huggingface:lichtphyz/act_v3_aug_desktop@4a34c2c77447daec12c6e787d83f118856ec2352", license: APACHE,
+    checksumSha256: "d7ff22fddadd037686da70fd44416c80a225b0af98a180a09a34395e9ebd50f1", robotType: "SO-101", runtime: "lerobot>=0.6,act",
+    description: "ACT policy for one task: pick a wooden block and drop it in a bin (front and wrist cameras, 6 joints, 100-step chunks).",
+    registry: { type: "act", huggingFaceId: "lichtphyz/act_v3_aug_desktop", revision: "4a34c2c77447daec12c6e787d83f118856ec2352", files: [...POLICY_FILES, "policy_postprocessor_step_0_unnormalizer_processor.safetensors", "policy_preprocessor_step_3_normalizer_processor.safetensors"],
+      cameras: ["front", "wrist"], stateDim: 6, actionDim: 6, physicalAcceptance: "NOT_ACCEPTED", origin: "catalogue" },
+  },
+  {
+    key: "act-so101-jenyao", name: "ACT SO-101 pick and place (jenyao)", version: "8d534f74",
+    source: "huggingface:jenyao/so101_act_policy@8d534f741b3148cc167b2e630c1930fa4f00d230", license: APACHE,
+    checksumSha256: "bdda6c0f9818703c9ef559a3c5e9401a4c588170015503830451d12f0e854f3e", robotType: "SO-101", runtime: "lerobot>=0.6,act",
+    description: "ACT policy trained on a 30-episode pick-and-place dataset (front and hand-eye cameras, 6 joints). A technical trial model.",
+    registry: { type: "act", huggingFaceId: "jenyao/so101_act_policy", revision: "8d534f741b3148cc167b2e630c1930fa4f00d230", files: [...POLICY_FILES, "policy_postprocessor_step_0_unnormalizer_processor.safetensors", "policy_preprocessor_step_3_normalizer_processor.safetensors"],
+      cameras: ["front", "handeye"], stateDim: 6, actionDim: 6, physicalAcceptance: "NOT_ACCEPTED", origin: "catalogue" },
+  },
+  {
+    key: "smolvla-so101-elbarbary", name: "SmolVLA SO-101 (Elbarbary)", version: "3df582af",
+    source: "huggingface:Elbarbary/so101_smolvla@3df582afb90979b9f31294c2a149f8cd4a61eb58", license: APACHE,
+    checksumSha256: "73f32e8357711dfce8b997e7a164245911c9ba8ec4c214d442faaf9e487999df", robotType: "SO-101", runtime: "lerobot>=0.6,smolvla",
+    description: "SmolVLA policy fine-tuned from lerobot/smolvla_base on an SO-100 pick-and-place dataset (top and wrist cameras, 6 joints, 50-step chunks). Loads the SmolVLM2-500M backbone.",
+    registry: { type: "smolvla", huggingFaceId: "Elbarbary/so101_smolvla", revision: "3df582afb90979b9f31294c2a149f8cd4a61eb58", files: [...POLICY_FILES, "policy_postprocessor_step_0_unnormalizer_processor.safetensors", "policy_preprocessor_step_5_normalizer_processor.safetensors"],
+      cameras: ["top", "wrist"], stateDim: 6, actionDim: 6, backbone: { huggingFaceId: "HuggingFaceTB/SmolVLM2-500M-Video-Instruct", revision: "4cde9d208e19519c36917aa170fffc7e381aa0ad" }, physicalAcceptance: "NOT_ACCEPTED", origin: "catalogue" },
+  },
+);
+
+export const MODEL_CATALOG: readonly CatalogModel[] = ENTRIES;
 export const findCatalogModel = (key: string): CatalogModel | undefined => MODEL_CATALOG.find((m) => m.key === key);

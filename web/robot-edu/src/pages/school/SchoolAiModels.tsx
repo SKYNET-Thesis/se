@@ -15,6 +15,19 @@ import { schoolAiModelApi, type ApiCatalogModel, type ApiSchoolAiModel } from '.
 const STATUS = { REGISTERED: ['Registered', 'neutral'], VALIDATING: ['Validating', 'warn'], READY: ['Ready', 'ok'], FAILED: ['Failed', 'danger'], DISABLED: ['Disabled', 'neutral'] } as const;
 /** The server answers with stable codes; an administrator needs to know what to do. */
 const REASONS: Record<string, string> = {
+  HUGGINGFACE_ID_INVALID: 'Enter the repository id as owner/name, for example lichtphyz/act_v3_aug_desktop.',
+  HUGGINGFACE_MODEL_NOT_FOUND: 'Hugging Face has no public model with this id (private and gated models are not supported).',
+  HUGGINGFACE_UNAVAILABLE: 'Hugging Face could not be reached from the server. Try again in a moment.',
+  HUGGINGFACE_REVISION_UNKNOWN: 'The repository did not report a commit to pin.',
+  LICENSE_NOT_ALLOWED: 'The model card does not state a permissive licence (Apache-2.0, MIT, BSD or CC0), so it cannot be registered.',
+  CHECKPOINT_NOT_SAFETENSORS: 'The repository has no model.safetensors checkpoint. Pickle checkpoints are not accepted.',
+  CHECKPOINT_TOO_LARGE: 'The checkpoint is larger than the 3 GB limit.',
+  POLICY_CONFIG_MISSING: 'The repository has no readable config.json.',
+  POLICY_CONFIG_INVALID: 'The policy configuration could not be understood.',
+  MODEL_TYPE_MISMATCH: 'The repository is a different type of policy than the one you selected.',
+  MODEL_TYPE_NOT_SUPPORTED: 'Only ACT and SmolVLA policies can be imported from Hugging Face.',
+  YOLO_FORMAT_NOT_SUPPORTED: 'YOLO weights are .pt files, which can run code when loaded, so they cannot be imported. Ask the system team to add a reviewed YOLO model.',
+  ROBOT_NOT_COMPATIBLE: 'The policy is not for a 6-value arm state and action, so it does not fit the SO-101.',
   MODEL_NOT_SUPPORTED: 'This model is not in the system catalogue, so it cannot be registered.',
   MODEL_VERSION_MISMATCH: 'The catalogue now lists a different version. Reload the page and review it again.',
   NO_COMPATIBLE_ROBOT: 'Your school has no registered robot this model is made for. Register a compatible robot first.',
@@ -35,8 +48,14 @@ function Facts({ label, rows }: { label: string; rows: Array<[string, string | u
     </dl>
   );
 }
+const TYPE_LABEL: Record<string, string> = { act: 'ACT policy', smolvla: 'SmolVLA policy', evo1: 'Evo-1 VLA policy' };
+const typeText = (r?: ApiCatalogModel['registry'] | null) => (r ? TYPE_LABEL[r.type] ?? r.type : 'Vision-Language-Action (VLA) policy');
+const registryRows = (r?: ApiCatalogModel['registry'] | null): Array<[string, string | undefined]> => (r ? [
+  ['Hugging Face', r.huggingFaceId], ['Pinned revision', r.revision], ['Cameras needed', r.cameras.join(', ')], ['Input / output', `${r.stateDim} joint values in, ${r.actionDim} out`],
+  ['Physical acceptance', 'Not accepted yet. Inference on recorded frames is not a robot test.'],
+] : []);
 const catalogRows = (c: ApiCatalogModel): Array<[string, string | undefined]> => [
-  ['Identifier', c.key], ['Name', c.name], ['Version', c.version], ['Type', 'Vision-Language-Action (VLA) policy'], ['Compatible robot', `${c.robotType} (your school needs one registered)`],
+  ['Identifier', c.key], ['Name', c.name], ['Version', c.version], ['Type', typeText(c.registry)], ...registryRows(c.registry), ['Compatible robot', `${c.robotType} (your school needs one registered)`],
   ['Runtime', c.runtime], ['Source', c.source], ['Licence', c.license], ['Description', c.description],
 ];
 
@@ -57,6 +76,12 @@ export function SchoolAiModels() {
   const catalog = useQuery({ queryKey: ['school-admin', 'ai-model-catalog'], queryFn: () => schoolAiModelApi.catalog(token), enabled: Boolean(token && orgId && ready) });
   const [importing, setImporting] = useState(false);
   const [catalogKey, setCatalogKey] = useState('');
+  const [source, setSource] = useState<'catalogue' | 'huggingface'>('catalogue');
+  const [hf, setHf] = useState({ name: '', type: 'act', huggingFaceId: '' });
+  const hfReady = hf.name.trim().length >= 2 && /^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/.test(hf.huggingFaceId.trim());
+  const hfBody = () => ({ name: hf.name.trim(), type: hf.type, huggingFaceId: hf.huggingFaceId.trim() });
+  const resolve = useMutation({ mutationFn: () => schoolAiModelApi.resolveHuggingFace(orgId!, token, hfBody()) });
+  const registerHf = useMutation({ mutationFn: () => schoolAiModelApi.registerHuggingFace(orgId!, token, hfBody()), onSuccess: () => { setImporting(false); setHf({ name: '', type: 'act', huggingFaceId: '' }); resolve.reset(); return refresh(); } });
   const [validating, setValidating] = useState<ApiSchoolAiModel | null>(null);
   const [details, setDetails] = useState<ApiSchoolAiModel | null>(null);
   const [disabling, setDisabling] = useState<ApiSchoolAiModel | null>(null);
@@ -75,7 +100,7 @@ export function SchoolAiModels() {
   const loadError = capability.error ?? list.error ?? catalog.error;
   return (
     <div className="mx-auto w-full min-w-0 max-w-[1240px] space-y-6 px-4 py-6 md:px-8 md:py-9">
-      <PageHeader title="AI Models" description="VLA models your school may use, chosen from the system catalogue. Registering or activating a model never runs it and never moves a robot; every robot run still needs Instructor approval and an Operator." actions={<Button onClick={() => { register.reset(); setCatalogKey(''); setImporting(true); }} disabled={!ready}>Import model</Button>} />
+      <PageHeader title="AI Models" description="VLA models your school may use, from the system catalogue or read from a public Hugging Face repository. Registering or activating a model never runs it and never moves a robot; every robot run still needs Instructor approval and an Operator." actions={<Button onClick={() => { register.reset(); setCatalogKey(''); setSource('catalogue'); resolve.reset(); registerHf.reset(); setImporting(true); }} disabled={!ready}>Import model</Button>} />
       {capability.isLoading || list.isLoading ? <p role="status" className="text-sm text-ink-muted">Loading models…</p> : null}
       {loadError ? <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => { void capability.refetch(); if (ready) { void list.refetch(); void catalog.refetch(); } }}>Retry</Button>}>{message(loadError)}</Alert> : null}
       {activate.error ? <Alert tone="danger">{message(activate.error)}</Alert> : null}
@@ -101,8 +126,28 @@ export function SchoolAiModels() {
       </ul>
 
       <Dialog open={importing} onClose={() => setImporting(false)} title="Import model" description="Register a model the system supports. Nothing is uploaded, downloaded or run."
-        footer={<><Button variant="secondary" onClick={() => setImporting(false)}>Cancel</Button><Button disabled={!chosen || registered(chosen) || register.isPending} loading={register.isPending} onClick={() => register.mutate()}>Confirm import</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setImporting(false)}>Cancel</Button>
+          {source === 'catalogue'
+            ? <Button disabled={!chosen || registered(chosen) || register.isPending} loading={register.isPending} onClick={() => register.mutate()}>Confirm import</Button>
+            : resolve.isSuccess && !resolve.isPending
+              ? <Button disabled={registerHf.isPending} loading={registerHf.isPending} onClick={() => registerHf.mutate()}>Confirm import</Button>
+              : <Button disabled={!hfReady || resolve.isPending} loading={resolve.isPending} onClick={() => resolve.mutate()}>Check model</Button>}</>}>
         <div className="space-y-4">
+          <div role="tablist" aria-label="Model source" className="flex gap-2">
+            {(['catalogue', 'huggingface'] as const).map((k) => <Button key={k} variant={source === k ? 'primary' : 'secondary'} role="tab" aria-selected={source === k} onClick={() => setSource(k)}>{k === 'catalogue' ? 'From the catalogue' : 'From Hugging Face'}</Button>)}
+          </div>
+          {source === 'huggingface' ? (
+            <div className="space-y-4">
+              <Field label="Model name">{(p) => <input {...p} className={inputClasses} value={hf.name} maxLength={80} onChange={(e) => { resolve.reset(); setHf({ ...hf, name: e.target.value }); }} />}</Field>
+              <Field label="Model type">{(p) => <select {...p} className={inputClasses} value={hf.type} onChange={(e) => { resolve.reset(); setHf({ ...hf, type: e.target.value }); }}>
+                <option value="act">ACT</option><option value="smolvla">SmolVLA</option><option value="yolo">YOLO</option></select>}</Field>
+              <Field label="Hugging Face model ID" hint="owner/name, for example lichtphyz/act_v3_aug_desktop. The server reads the public page; nothing is downloaded.">{(p) => <input {...p} className={inputClasses} value={hf.huggingFaceId} spellCheck={false} autoComplete="off" onChange={(e) => { resolve.reset(); setHf({ ...hf, huggingFaceId: e.target.value }); }} />}</Field>
+              {resolve.isPending ? <p role="status" className="text-sm text-ink-muted">Reading Hugging Face…</p> : null}
+              {resolve.isSuccess ? <Facts label="Model read from Hugging Face" rows={[...catalogRows(resolve.data), ['Checkpoint SHA-256', resolve.data.checksumSha256], ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
+              {resolve.isError ? <p role="alert" className="text-sm text-danger">{message(resolve.error)}</p> : null}
+              {registerHf.isError ? <p role="alert" className="text-sm text-danger">{message(registerHf.error)}</p> : null}
+            </div>) : null}
+        {source === 'catalogue' ? <div className="space-y-4">
           {catalog.isLoading ? <p role="status" className="text-sm text-ink-muted">Loading the catalogue…</p> : null}
           {catalog.error ? <Alert tone="danger">{message(catalog.error)}</Alert> : null}
           {catalog.isSuccess && catalog.data.length === 0 ? <p className="text-sm text-ink-muted">The system catalogue has no models yet. A model appears here once the system team adds it.</p> : null}
@@ -116,13 +161,14 @@ export function SchoolAiModels() {
           {chosen ? <Facts label="Model information" rows={[...catalogRows(chosen), ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
           {chosen && registered(chosen) ? <p className="text-sm text-warn">{REASONS.MODEL_ALREADY_REGISTERED}</p> : null}
           {register.isError ? <p role="alert" className="text-sm text-danger">{message(register.error)}</p> : null}
+        </div> : null}
         </div>
       </Dialog>
 
       <Dialog open={Boolean(details)} onClose={() => setDetails(null)} title="Model details" footer={<Button variant="secondary" onClick={() => setDetails(null)}>Close</Button>}>
         {details ? <Facts label="Registered model" rows={[
-          ['Identifier', details.catalogKey], ['Name', details.name], ['Version', details.version], ['Type', 'Vision-Language-Action (VLA) policy'],
-          ['Description', entryOf(details)?.description ?? 'This model is no longer in the system catalogue.'],
+          ['Identifier', details.catalogKey], ['Name', details.name], ['Version', details.version], ['Type', typeText(details.validation?.registry ?? entryOf(details)?.registry)], ...registryRows(details.validation?.registry ?? entryOf(details)?.registry),
+          ['Description', entryOf(details)?.description ?? (details.validation?.registry?.origin === 'huggingface' ? 'Imported from Hugging Face; the server read and pinned its metadata.' : 'This model is no longer in the system catalogue.')],
           ['Compatible robot', details.robotType], ['Runtime', details.runtime], ['Source', details.source], ['Licence', details.license],
           ['Status', `${STATUS[details.status][0]}, ${details.active ? 'active' : 'inactive'}`], ['Validation', validationText(details)],
           ['Inference', 'Not connected. This server has no inference runtime for the model.'], ['Registered', new Date(details.createdAt).toLocaleString()],
