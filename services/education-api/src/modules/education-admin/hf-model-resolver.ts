@@ -20,11 +20,26 @@ const BACKBONES: Record<string, { huggingFaceId: string; revision: string }> = {
 };
 
 type Fetch = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
-type Sibling = { rfilename: string; size?: number; lfs?: { sha256?: string; size?: number } };
+type Sibling = { rfilename: string; size?: number; blobId?: string; lfs?: { sha256?: string; size?: number } };
 type Feature = { shape?: number[]; type?: string };
 
-export async function resolveHuggingFaceModel(input: { huggingFaceId: string; type: string; name: string }, fetchImpl: Fetch = fetch as never): Promise<CatalogModel> {
-  const { huggingFaceId: id, type } = input;
+/**
+ * Accepts `owner/name` or a huggingface.co page URL of that repository (https only, exactly that host, optional /tree|blob|resolve/<revision>/…) and returns the repository
+ * id and the commit hash when the URL names one. Anything else comes back unchanged so the usual id check refuses it.
+ */
+export function parseHuggingFaceReference(raw: string): { id: string; revision?: string } {
+  const text = String(raw ?? "").trim();
+  const m = /^https:\/\/huggingface\.co\/([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95})(?:\/(?:tree|blob|resolve)\/([0-9a-f]{40}|[\w.-]{1,100})(?:\/.*)?)?\/?(?:[?#].*)?$/.exec(text);
+  if (!m) return { id: text };
+  return { id: m[1]!, ...(m[2] && /^[0-9a-f]{40}$/.test(m[2]) ? { revision: m[2] } : {}) };
+}
+
+export async function resolveHuggingFaceModel(input: { huggingFaceId: string; type: string; name: string; revision?: string }, fetchImpl: Fetch = fetch as never): Promise<CatalogModel> {
+  const parsed = parseHuggingFaceReference(input.huggingFaceId);
+  const id = parsed.id;
+  const { type } = input;
+  const pinned = input.revision ?? parsed.revision;
+  if (pinned !== undefined && !/^[0-9a-f]{40}$/.test(pinned)) throw new BadRequestException("HUGGINGFACE_REVISION_INVALID");
   if (type === "yolo") throw new BadRequestException("YOLO_FORMAT_NOT_SUPPORTED");           // YOLO weights are .pt pickles, which can run code when loaded
   if (!(POLICY_TYPES as readonly string[]).includes(type)) throw new BadRequestException("MODEL_TYPE_NOT_SUPPORTED");
   if (!HF_ID.test(id)) throw new BadRequestException("HUGGINGFACE_ID_INVALID");
@@ -35,12 +50,13 @@ export async function resolveHuggingFaceModel(input: { huggingFaceId: string; ty
     catch { throw new ServiceUnavailableException("HUGGINGFACE_UNAVAILABLE"); }
     finally { clearTimeout(timer); }
   };
-  const info = await get(`${HOST}/api/models/${id}?blobs=true`);
+  const info = await get(pinned ? `${HOST}/api/models/${id}/revision/${pinned}?blobs=true` : `${HOST}/api/models/${id}?blobs=true`);
   if (info.status === 404 || info.status === 401 || info.status === 403) throw new BadRequestException("HUGGINGFACE_MODEL_NOT_FOUND");   // private or gated repositories are refused too
   if (!info.ok) throw new ServiceUnavailableException("HUGGINGFACE_UNAVAILABLE");
   const meta = (await info.json()) as { sha?: string; gated?: boolean | string; private?: boolean; cardData?: { license?: string | string[] }; tags?: string[]; siblings?: Sibling[] };
   if (meta.private || meta.gated) throw new BadRequestException("HUGGINGFACE_MODEL_NOT_FOUND");
   if (!meta.sha || !/^[0-9a-f]{40}$/.test(meta.sha)) throw new BadRequestException("HUGGINGFACE_REVISION_UNKNOWN");
+  if (pinned && meta.sha !== pinned) throw new BadRequestException("HUGGINGFACE_REVISION_UNKNOWN");      // never register a different commit than the one asked for
   const licence = String(Array.isArray(meta.cardData?.license) ? meta.cardData?.license[0] : meta.cardData?.license ?? "").toLowerCase();
   if (!(ALLOWED_LICENSES as readonly string[]).includes(licence)) throw new BadRequestException("LICENSE_NOT_ALLOWED");
   const siblings = meta.siblings ?? [];
@@ -73,7 +89,9 @@ export async function resolveHuggingFaceModel(input: { huggingFaceId: string; ty
     { check: "jointOrder", status: "UNVERIFIED", detail: "The repository does not state the joint order or units. The SO-101 order (shoulder pan, shoulder lift, elbow, wrist flex, wrist roll, gripper) is assumed until it is confirmed on the robot." },
   ];
   const files = siblings.map((f) => f.rfilename).filter((n) => WANTED.test(n));
-  const registry: ModelRegistryInfo = { type: type as "act" | "smolvla", huggingFaceId: id, revision: meta.sha, files, cameras, stateDim: 6, actionDim: 6,
+  const blobId = typeof weights.blobId === "string" && /^[0-9a-f]{40}$/.test(weights.blobId) ? weights.blobId : undefined;
+  const reference = { commitSha: meta.sha, ...(blobId ? { gitBlobId: blobId } : {}), artifactSha256: checkpoint, artifactSha256Source: "huggingface-lfs" as const, sizeBytes: size };
+  const registry: ModelRegistryInfo = { type: type as "act" | "smolvla", huggingFaceId: id, revision: meta.sha, reference, files, cameras, stateDim: 6, actionDim: 6,
     ...(BACKBONES[type] ? { backbone: BACKBONES[type] } : {}), physicalAcceptance: "NOT_ACCEPTED", origin: "huggingface", compatibility };
   return {
     key: `hf:${id}`, name: input.name, version: meta.sha.slice(0, 8), source: `huggingface:${id}@${meta.sha}`,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Alert } from '../../components/ui/Alert';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '../../components/ui/Badge';
@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { schoolAiModelApi, type ApiCatalogModel, type ApiSchoolAiModel } from '../../lib/api';
+import { hashFile, HashCancelled, type FileHashJob } from '../../lib/file-sha256';
 
 const STATUS = { REGISTERED: ['Registered', 'neutral'], VALIDATING: ['Validating', 'warn'], READY: ['Ready', 'ok'], FAILED: ['Failed', 'danger'], DISABLED: ['Disabled', 'neutral'] } as const;
 /** The server answers with stable codes; an administrator needs to know what to do. */
@@ -36,10 +37,26 @@ const REASONS: Record<string, string> = {
   MODEL_HAS_NO_REGISTRY: 'This model has no registry entry to attach tasks to.',
   MODEL_NOT_READY: 'Only a model that passed validation can be activated.',
   MODEL_DISABLED: 'A disabled model cannot be validated or activated again.',
+  HUGGINGFACE_REVISION_INVALID: 'The revision must be the full 40-character commit hash.',
 };
 const message = (error: unknown) => (error instanceof Error ? REASONS[error.message] ?? error.message : 'The request failed.');
 const validationText = (m: ApiSchoolAiModel) => (m.validation?.checksumMatches === undefined ? 'Not validated yet.'
-  : m.validation.checksumMatches ? 'Checksum attested. The server did not read the file and no inference was verified.' : 'Checksum did not match the catalogue.');
+  : m.validation.checksumMatches ? `Checksum matched${m.validation.method === 'browser-file-sha256' ? ' (computed in the browser from the chosen file)' : ' (SHA-256 entered by hand)'}. The server did not read the file and no inference was verified.` : 'Checksum did not match the pinned reference.');
+const SHA64 = /^[0-9a-f]{64}$/;
+const HF_INPUT = /^([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}|https:\/\/huggingface\.co\/[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}(\/[^\s]*)?)$/;
+const mb = (n: number) => `${(n / 1024 ** 2).toFixed(n > 10 * 1024 ** 2 ? 0 : 1)} MB`;
+const CHECKSUM_TEXT = { VERIFIED: 'Checksum verified on the station', CHECKSUM_MISMATCH: 'Checksum does NOT match', REVISION_MISMATCH: 'Wrong revision downloaded' } as const;
+const RUNTIME_TEXT = { NOT_TESTED: 'Runtime not tested', CONFIG_LOADS: 'Runtime reads the configuration (not a run)', CONFIG_REFUSED: 'Runtime refused the configuration' } as const;
+/** One line per station: the file checksum, the runtime check and the physical task are three separate facts, and only the first is a hash comparison. */
+const verificationRows = (m: ApiSchoolAiModel): Array<[string, string | undefined]> => {
+  const all = Object.values(m.validation?.desktopVerifications ?? {});
+  if (!all.length) return [['Desktop verification', 'No station has reported yet. Metadata alone does not verify a checkpoint.']];
+  return all.map((v, i) => [`Station ${i + 1}`, `${CHECKSUM_TEXT[v.checksum]} · ${RUNTIME_TEXT[v.runtime]} · Physical task: not verified · ${new Date(v.reportedAt).toLocaleString()}`]);
+};
+const referenceRows = (r?: ApiCatalogModel['registry'] | null): Array<[string, string | undefined]> => (r?.reference ? [
+  ['Pinned commit', r.reference.commitSha], ['Git blob id (not a file hash)', r.reference.gitBlobId],
+  ['Reference file SHA-256', r.reference.artifactSha256], ['Checkpoint size', r.reference.sizeBytes ? mb(r.reference.sizeBytes) : undefined],
+] : []);
 
 /** Label/value rows; only values the registry or the catalogue really has are listed. */
 function Facts({ label, rows }: { label: string; rows: Array<[string, string | undefined]> }) {
@@ -85,7 +102,7 @@ export function SchoolAiModels() {
   const [catalogKey, setCatalogKey] = useState('');
   const [source, setSource] = useState<'catalogue' | 'huggingface'>('catalogue');
   const [hf, setHf] = useState({ name: '', type: 'act', huggingFaceId: '' });
-  const hfReady = hf.name.trim().length >= 2 && /^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/.test(hf.huggingFaceId.trim());
+  const hfReady = hf.name.trim().length >= 2 && HF_INPUT.test(hf.huggingFaceId.trim());
   const hfBody = () => ({ name: hf.name.trim(), type: hf.type, huggingFaceId: hf.huggingFaceId.trim() });
   const resolve = useMutation({ mutationFn: () => schoolAiModelApi.resolveHuggingFace(orgId!, token, hfBody()) });
   const registerHf = useMutation({ mutationFn: () => schoolAiModelApi.registerHuggingFace(orgId!, token, hfBody()), onSuccess: () => { setImporting(false); setHf({ name: '', type: 'act', huggingFaceId: '' }); resolve.reset(); return refresh(); } });
@@ -93,6 +110,22 @@ export function SchoolAiModels() {
   const [details, setDetails] = useState<ApiSchoolAiModel | null>(null);
   const [disabling, setDisabling] = useState<ApiSchoolAiModel | null>(null);
   const [sha, setSha] = useState('');
+  // Validate dialog: the hash of a chosen file is computed here, in a worker; the file itself is never sent anywhere.
+  const [fileHash, setFileHash] = useState<{ name: string; size: number; sha: string } | null>(null);
+  const [hashing, setHashing] = useState<{ name: string; bytes: number; total: number } | null>(null);
+  const [hashError, setHashError] = useState('');
+  const job = useRef<FileHashJob | null>(null);
+  const resetHash = () => { job.current?.cancel(); job.current = null; setFileHash(null); setHashing(null); setHashError(''); };
+  const chooseFile = (file: File | undefined) => {
+    resetHash(); setSha('');
+    if (!file) return;
+    if (!/\.safetensors$/i.test(file.name)) { setHashError('Choose the model.safetensors checkpoint file.'); return; }
+    setHashing({ name: file.name, bytes: 0, total: file.size });
+    const current = hashFile(file, (bytes, total) => setHashing({ name: file.name, bytes, total }));
+    job.current = current;
+    current.promise.then((value) => { if (job.current !== current) return; job.current = null; setHashing(null); setFileHash({ name: file.name, size: file.size, sha: value }); setSha(value); },
+      (error) => { if (job.current !== current && error instanceof HashCancelled) return; job.current = null; setHashing(null); if (!(error instanceof HashCancelled)) setHashError('The file could not be read. Choose it again or enter the SHA-256 by hand.'); });
+  };
   const [tasking, setTasking] = useState<ApiSchoolAiModel | null>(null);
   const [draft, setDraft] = useState({ task: '', objects: '', tray: false, box: false, bin: false });
   const openTasks = (m: ApiSchoolAiModel) => {
@@ -103,7 +136,7 @@ export function SchoolAiModels() {
   };
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['school-admin', 'ai-models'] });
   const register = useMutation({ mutationFn: () => { const m = catalog.data!.find((c) => c.key === catalogKey)!; return schoolAiModelApi.register(orgId!, token, { catalogKey: m.key, version: m.version }); }, onSuccess: () => { setImporting(false); setCatalogKey(''); return refresh(); } });
-  const validate = useMutation({ mutationFn: () => schoolAiModelApi.validate(orgId!, validating!.id, token, sha.trim().toLowerCase()), onSuccess: () => { setValidating(null); setSha(''); return refresh(); } });
+  const validate = useMutation({ mutationFn: () => { const value = sha.trim().toLowerCase(); const fromFile = fileHash !== null && fileHash.sha === value; return schoolAiModelApi.validate(orgId!, validating!.id, token, value, fromFile ? { method: 'browser-file-sha256', fileName: fileHash.name, sizeBytes: fileHash.size } : { method: 'manual-sha256' }); }, onSuccess: () => { resetHash(); setValidating(null); setSha(''); return refresh(); } });
   const activate = useMutation({ mutationFn: (id: string) => schoolAiModelApi.activate(orgId!, id, token), onSuccess: refresh });
   const declare = useMutation({
     mutationFn: () => {
@@ -140,7 +173,7 @@ export function SchoolAiModels() {
             {m.status === 'DISABLED' ? <p className="text-sm text-ink-muted">Disabled models stay listed and cannot be activated again.</p> : null}
             <div className="mt-auto flex flex-wrap gap-2 pt-4">
               <Button variant="ghost" onClick={() => setDetails(m)}>Details</Button>
-              {m.status !== 'DISABLED' && m.status !== 'READY' ? <Button variant="secondary" onClick={() => { validate.reset(); setSha(''); setValidating(m); }}>Validate</Button> : null}
+              {m.status !== 'DISABLED' && m.status !== 'READY' ? <Button variant="secondary" onClick={() => { validate.reset(); resetHash(); setSha(''); setValidating(m); }}>Validate</Button> : null}
               {m.status === 'READY' && !m.active ? <Button onClick={() => activate.mutate(m.id)} disabled={activate.isPending}>Activate</Button> : null}
               {m.status !== 'DISABLED' && (m.validation?.registry ?? entryOf(m)?.registry) ? <Button variant="secondary" onClick={() => openTasks(m)}>Tasks</Button> : null}
               {m.status !== 'DISABLED' ? <Button variant="secondary" onClick={() => { disable.reset(); setDisabling(m); }}>Disable</Button> : null}
@@ -165,9 +198,9 @@ export function SchoolAiModels() {
               <Field label="Model name">{(p) => <input {...p} className={inputClasses} value={hf.name} maxLength={80} onChange={(e) => { resolve.reset(); setHf({ ...hf, name: e.target.value }); }} />}</Field>
               <Field label="Model type">{(p) => <select {...p} className={inputClasses} value={hf.type} onChange={(e) => { resolve.reset(); setHf({ ...hf, type: e.target.value }); }}>
                 <option value="act">ACT</option><option value="smolvla">SmolVLA</option><option value="yolo">YOLO</option></select>}</Field>
-              <Field label="Hugging Face model ID" hint="owner/name, for example lichtphyz/act_v3_aug_desktop. The server reads the public page; nothing is downloaded.">{(p) => <input {...p} className={inputClasses} value={hf.huggingFaceId} spellCheck={false} autoComplete="off" onChange={(e) => { resolve.reset(); setHf({ ...hf, huggingFaceId: e.target.value }); }} />}</Field>
+              <Field label="Hugging Face model ID or URL" hint="owner/name or the huggingface.co page address. The server pins the current commit and reads the file SHA-256 Hugging Face reports; nothing is downloaded.">{(p) => <input {...p} className={inputClasses} value={hf.huggingFaceId} spellCheck={false} autoComplete="off" onChange={(e) => { resolve.reset(); setHf({ ...hf, huggingFaceId: e.target.value }); }} />}</Field>
               {resolve.isPending ? <p role="status" className="text-sm text-ink-muted">Reading Hugging Face…</p> : null}
-              {resolve.isSuccess ? <Facts label="Model read from Hugging Face" rows={[...catalogRows(resolve.data), ['Checkpoint SHA-256', resolve.data.checksumSha256], ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
+              {resolve.isSuccess ? <Facts label="Model read from Hugging Face" rows={[...catalogRows(resolve.data), ...referenceRows(resolve.data.registry), ['Checkpoint SHA-256', resolve.data.checksumSha256], ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
               {resolve.isError ? <p role="alert" className="text-sm text-danger">{message(resolve.error)}</p> : null}
               {registerHf.isError ? <p role="alert" className="text-sm text-danger">{message(registerHf.error)}</p> : null}
             </div>) : null}
@@ -195,7 +228,7 @@ export function SchoolAiModels() {
           ...compatibilityRows(details.validation?.registry ?? entryOf(details)?.registry),
           ['Description', entryOf(details)?.description ?? (details.validation?.registry?.origin === 'huggingface' ? 'Imported from Hugging Face; the server read and pinned its metadata.' : 'This model is no longer in the system catalogue.')],
           ['Compatible robot', details.robotType], ['Runtime', details.runtime], ['Source', details.source], ['Licence', details.license],
-          ['Status', `${STATUS[details.status][0]}, ${details.active ? 'active' : 'inactive'}`], ['Validation', validationText(details)],
+          ...referenceRows(details.validation?.registry ?? entryOf(details)?.registry), ['Status', `${STATUS[details.status][0]}, ${details.active ? 'active' : 'inactive'}`], ['Validation', validationText(details)], ...verificationRows(details),
           ['Inference', 'Not connected. This server has no inference runtime for the model.'], ['Registered', new Date(details.createdAt).toLocaleString()],
         ]} /> : null}
       </Dialog>
@@ -213,10 +246,29 @@ export function SchoolAiModels() {
         </div>
       </Dialog>
 
-      <Dialog open={Boolean(validating)} onClose={() => setValidating(null)} title="Validate model" description="Paste the SHA-256 of the checkpoint file as computed on the runtime machine (scripts/vla_attest_artifact.py). It must equal the catalogue pin."
-        footer={<><Button variant="secondary" onClick={() => setValidating(null)}>Cancel</Button><Button disabled={!/^[0-9a-fA-F]{64}$/.test(sha.trim()) || validate.isPending} onClick={() => validate.mutate()}>Validate</Button></>}>
-        <Field label="Artifact SHA-256" hint="64 hexadecimal characters">{(p) => <input {...p} className={inputClasses} value={sha} onChange={(e) => setSha(e.target.value)} spellCheck={false} autoComplete="off" />}</Field>
-        {validate.isError ? <p role="alert" className="mt-2 text-sm text-danger">{message(validate.error)}</p> : null}
+      <Dialog open={Boolean(validating)} onClose={() => { resetHash(); setValidating(null); }} title="Validate model"
+        description="Choose the checkpoint file on this computer. Its SHA-256 is computed here in your browser while the file is read in pieces; the file is never uploaded. You can also paste a SHA-256 by hand."
+        footer={<><Button variant="secondary" onClick={() => { resetHash(); setValidating(null); }}>Cancel</Button><Button disabled={!SHA64.test(sha.trim().toLowerCase()) || validate.isPending || hashing !== null} loading={validate.isPending} onClick={() => validate.mutate()}>Validate</Button></>}>
+        {(() => {
+          const reference = (validating?.validation?.registry ?? (validating ? entryOf(validating)?.registry : undefined))?.reference?.artifactSha256;
+          const value = sha.trim().toLowerCase();
+          return (
+            <div className="space-y-4">
+              <Field label="Checkpoint file (model.safetensors)" hint="Large files are read in a background worker, so this page stays usable. Nothing is uploaded.">{(p) => <input {...p} type="file" accept=".safetensors" className={inputClasses} onChange={(e) => chooseFile(e.target.files?.[0])} />}</Field>
+              {hashing ? <div role="status" className="space-y-1 text-sm text-ink-muted">
+                <p>Computing SHA-256 of {hashing.name}: {hashing.total ? Math.min(100, Math.floor((hashing.bytes / hashing.total) * 100)) : 0}% ({mb(hashing.bytes)} of {mb(hashing.total)})</p>
+                <progress className="w-full" max={hashing.total || 1} value={hashing.bytes} aria-label="SHA-256 progress" />
+                <Button size="sm" variant="secondary" onClick={() => { resetHash(); }}>Stop</Button></div> : null}
+              {hashError ? <p role="alert" className="text-sm text-danger">{hashError}</p> : null}
+              {fileHash ? <p role="status" className="text-sm text-ink-muted">SHA-256 of {fileHash.name} ({mb(fileHash.size)}) computed and filled in below.</p> : null}
+              <Field label="Artifact SHA-256" hint="64 hexadecimal characters. Filled in from the file, or enter it by hand.">{(p) => <input {...p} className={inputClasses} value={sha} onChange={(e) => { setSha(e.target.value); }} spellCheck={false} autoComplete="off" />}</Field>
+              {reference && SHA64.test(value) ? (value === reference
+                ? <p role="status" className="text-sm text-ok">Matches the Hugging Face reference SHA-256 for the pinned commit.</p>
+                : <p role="alert" className="text-sm text-danger">Does not match the Hugging Face reference SHA-256. The file is a different version, or it is damaged. Do not validate it.</p>) : null}
+              {reference ? <p className="break-all text-xs text-ink-muted">Reference: {reference}</p> : <p className="text-xs text-ink-muted">This model has no stored Hugging Face reference; the server compares with its pinned checksum when you validate.</p>}
+              {validate.isError ? <p role="alert" className="text-sm text-danger">{message(validate.error)}</p> : null}
+            </div>);
+        })()}
       </Dialog>
 
       <ConfirmDialog open={Boolean(disabling)} title={`Disable ${disabling?.name ?? 'this model'}?`} description="Instructors stop seeing it. A disabled model cannot be activated or registered again."

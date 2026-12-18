@@ -29,8 +29,20 @@ export interface ModelRegistryInfo {
   origin: "catalogue" | "huggingface";
   /** What the server could and could not check against the SO-101 runtime. Nothing here is a physical acceptance. */
   compatibility?: CompatibilityCheck[];
+  /** Three different identifiers that are easy to confuse. `commitSha` pins the repository state; `gitBlobId` is Git's id of the file's pointer; `artifactSha256` is the SHA-256 of the real file bytes (the only one a checksum check can use). */
+  reference?: ArtifactReference;
   /** Tasks the School Administrator declared after reading the model card and dataset. Importing declares nothing: a policy without a declaration is not run from a prompt. */
   supportedTasks?: SupportedTask[];
+}
+
+export interface ArtifactReference {
+  commitSha: string;
+  /** Git blob id reported by Hugging Face for model.safetensors (the id of the LFS pointer file, NOT a hash of the weights). */
+  gitBlobId?: string;
+  /** SHA-256 of model.safetensors as Hugging Face reports it for the LFS object. */
+  artifactSha256: string;
+  artifactSha256Source: "huggingface-lfs";
+  sizeBytes?: number;
 }
 
 export interface CompatibilityCheck {
