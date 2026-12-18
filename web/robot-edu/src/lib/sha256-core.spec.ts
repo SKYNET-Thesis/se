@@ -25,6 +25,6 @@ describe('incremental SHA-256', () => {
     const seen: number[] = [];
     expect(await sha256Stream(make(), (n) => seen.push(n))).toBe(node(b));
     expect(seen).toEqual([1700, 3333, 5000]);
-    expect(await sha256Stream(make(), () => {}, () => true)).toBeNull();
+    expect(await sha256Stream(make(), (_n) => undefined, () => true)).toBeNull();
   });
 });

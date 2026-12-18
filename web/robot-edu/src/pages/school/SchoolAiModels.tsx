@@ -136,7 +136,7 @@ export function SchoolAiModels() {
   };
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['school-admin', 'ai-models'] });
   const register = useMutation({ mutationFn: () => { const m = catalog.data!.find((c) => c.key === catalogKey)!; return schoolAiModelApi.register(orgId!, token, { catalogKey: m.key, version: m.version }); }, onSuccess: () => { setImporting(false); setCatalogKey(''); return refresh(); } });
-  const validate = useMutation({ mutationFn: () => { const value = sha.trim().toLowerCase(); const fromFile = fileHash !== null && fileHash.sha === value; return schoolAiModelApi.validate(orgId!, validating!.id, token, value, fromFile ? { method: 'browser-file-sha256', fileName: fileHash.name, sizeBytes: fileHash.size } : { method: 'manual-sha256' }); }, onSuccess: (data) => { void refresh(); if ((data as { checksumMatches?: boolean }).checksumMatches === false) return; resetHash(); setValidating(null); setSha(''); } });
+  const validate = useMutation({ mutationFn: () => { const value = sha.trim().toLowerCase(); const fromFile = fileHash !== null && fileHash.sha === value; return schoolAiModelApi.validate(orgId!, validating!.id, token, value, fromFile ? { method: 'browser-file-sha256', fileName: fileHash.name, sizeBytes: fileHash.size } : { method: 'manual-sha256' }); }, onSuccess: () => { resetHash(); setValidating(null); setSha(''); return refresh(); } });
   const activate = useMutation({ mutationFn: (id: string) => schoolAiModelApi.activate(orgId!, id, token), onSuccess: refresh });
   const declare = useMutation({
     mutationFn: () => {
@@ -267,7 +267,6 @@ export function SchoolAiModels() {
                 : <p role="alert" className="text-sm text-danger">Does not match the Hugging Face reference SHA-256. The file is a different version, or it is damaged. Do not validate it.</p>) : null}
               {reference ? <p className="break-all text-xs text-ink-muted">Reference: {reference}</p> : <p className="text-xs text-ink-muted">This model has no stored Hugging Face reference; the server compares with its pinned checksum when you validate.</p>}
               {validate.isError ? <p role="alert" className="text-sm text-danger">{message(validate.error)}</p> : null}
-              {validate.isSuccess && (validate.data as { checksumMatches?: boolean }).checksumMatches === false ? <p role="alert" className="text-sm text-danger">The server compared the checksum and it did not match the pin.</p> : null}
             </div>);
         })()}
       </Dialog>

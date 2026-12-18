@@ -55,7 +55,16 @@ export class SchoolAiModelService {
     if (!staff && !viewer && !this.isSystem(user)) throw new NotFoundException("Organization was not found.");
     await this.requireSchema();
     const rows = await this.prisma.$queryRawUnsafe<Row[]>(`SELECT ${SELECT} FROM public.school_ai_models WHERE organization_id=$1::uuid ${staff || this.isSystem(user) ? "" : "AND active"} ORDER BY created_at DESC`, organizationId);
-    return rows.map(({ checksumSha256: _c, ...r }) => r);
+    return rows.map(({ checksumSha256: _c, ...r }) => (staff || this.isSystem(user) ? r : this.withoutHashes(r)));
+  }
+
+  /** A viewer (Instructor) never sees an artifact hash: not the pin, not the Hugging Face reference, not what a station reported. */
+  private withoutHashes<T extends object>(row: T): T {
+    const v = { ...(((row as { validation?: unknown }).validation as Record<string, unknown> | null) ?? {}) } as Record<string, unknown>;
+    const registry = v.registry as Record<string, unknown> | undefined;
+    if (registry) { const { reference: _r, ...rest } = registry; v.registry = rest; }
+    if (v.desktopVerifications) v.desktopVerifications = Object.fromEntries(Object.entries(v.desktopVerifications as Record<string, Record<string, unknown>>).map(([k, { artifactSha256: _a, ...e }]) => [k, e]));
+    return { ...row, validation: v };
   }
 
   async register(user: AuthenticatedUser, organizationId: string, dto: RegisterSchoolAiModelDto) {
@@ -130,7 +139,7 @@ export class SchoolAiModelService {
     if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
     const ok = dto.artifactSha256 === row.checksumSha256;
     const method = dto.method ?? "operator-supplied-sha256-attestation";
-    const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method, checksumMatches: ok, submittedSha256: dto.artifactSha256, ...(dto.fileName ? { fileName: dto.fileName.replace(/[^\w.\- ]/g, "_").slice(0, 120) } : {}),
+    const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method, checksumMatches: ok, ...(dto.fileName ? { fileName: dto.fileName.replace(/[^\w.\- ]/g, "_").slice(0, 120) } : {}),
       ...(dto.sizeBytes ? { sizeBytes: dto.sizeBytes } : {}), artifactVerifiedByServer: false, inferenceVerified: false });
     const status = ok ? "READY" : "FAILED";
     await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=COALESCE(validation,'{}'::jsonb) || ${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;

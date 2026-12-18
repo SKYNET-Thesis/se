@@ -121,3 +121,15 @@ describe('Desktop verification report', () => {
     expect(NotFoundException).toBeDefined(); expect(ConflictException).toBeDefined();
   });
 });
+
+describe('Viewer privacy', () => {
+  it('an Instructor never receives the pin, the Hugging Face reference hash or a station-reported hash; the School Admin does', async () => {
+    const row = { id: MODEL, organizationId: ORG, status: 'READY', active: true, robotType: 'SO-101', checksumSha256: CKPT, catalogKey: 'hf:a/b',
+      validation: { registry: { revision: SHA, reference: { commitSha: SHA, artifactSha256: CKPT } }, desktopVerifications: { [ROBOT]: { checksum: 'VERIFIED', artifactSha256: CKPT } } } };
+    const prisma = { $queryRaw: jest.fn(async () => [{ ready: true }]), $queryRawUnsafe: jest.fn(async () => [row]), $executeRaw: jest.fn() };
+    const svc = new SchoolAiModelService(prisma as never);
+    expect(JSON.stringify(await svc.list(instructor, ORG))).not.toContain(CKPT);
+    expect(JSON.stringify(await svc.list(instructor, ORG))).toContain('VERIFIED');
+    expect(JSON.stringify(await svc.list(admin, ORG))).toContain(CKPT);
+  });
+});
