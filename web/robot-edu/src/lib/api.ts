@@ -734,7 +734,10 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
-export interface ApiModelRegistry { type:'act'|'smolvla'|'evo1'; huggingFaceId:string; revision:string; files:string[]; cameras:string[]; stateDim:number; actionDim:number; backbone?:{huggingFaceId:string;revision:string}; physicalAcceptance:'NOT_ACCEPTED'; origin:'catalogue'|'huggingface' }
+export interface ApiModelRegistry { type:'act'|'smolvla'|'evo1'; huggingFaceId:string; revision:string; files:string[]; cameras:string[]; stateDim:number; actionDim:number; backbone?:{huggingFaceId:string;revision:string}; physicalAcceptance:'NOT_ACCEPTED'; origin:'catalogue'|'huggingface'; compatibility?:ApiCompatibilityCheck[]; supportedTasks?:ApiModelTask[] }
+export interface ApiCompatibilityCheck { check:'robotType'|'cameras'|'jointOrder'|'actionDimension'|'normalization'; status:'OK'|'UNVERIFIED'; detail:string }
+/** objects: colour names, or null for any object (colour not distinguished). */
+export interface ApiModelTask { task:string; objects:Array<string|null>; destinations:Array<'tray'|'box'|'bin'>}
 export interface ApiCatalogModel { key:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; description:string; registry?:ApiModelRegistry }
 /** What the server read from Hugging Face for a name, type and repository id. */
 export interface ApiResolvedModel extends ApiCatalogModel { checksumSha256:string }
@@ -750,6 +753,7 @@ export const schoolAiModelApi = {
   resolveHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string}) => apiRequest<ApiResolvedModel>(`/education-admin/organizations/${organizationId}/ai-models/huggingface/resolve`,token,'POST',body),
   registerHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/huggingface`,token,'POST',body),
   propose: (organizationId:string,id:string,token:string,prompt:string) => apiRequest<{state:'UNAVAILABLE';code:string;actionDecoding:'BLOCKED';message:string;proposal:null}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/proposals`,token,'POST',{prompt}),
+  declareTasks: (organizationId:string,id:string,token:string,tasks:ApiModelTask[]) => apiRequest<{id:string;supportedTasks:ApiModelTask[]}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/tasks`,token,'PUT',{tasks}),
   activate: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/activate`,token,'POST',{}),
   disable: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/disable`,token,'POST',{}),
 };

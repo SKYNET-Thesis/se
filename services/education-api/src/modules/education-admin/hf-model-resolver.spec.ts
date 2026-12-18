@@ -23,6 +23,14 @@ describe('Hugging Face model resolver (read-only, pins everything itself)', () =
     expect(entry.registry).toMatchObject({ type: 'act', revision: SHA, cameras: ['front', 'wrist'], stateDim: 6, actionDim: 6, physicalAcceptance: 'NOT_ACCEPTED', origin: 'huggingface' });
     expect(entry.registry?.files).toEqual(['config.json', 'model.safetensors', 'policy_preprocessor.json']);   // README.md and model.py are not fetched
   });
+  it('reports what it could and could not check, and never claims the joint order was verified', async () => {
+    const withNorm = { ...JSON.parse(JSON.stringify(act)), normalization_mapping: { VISUAL: 'MEAN_STD', STATE: 'MEAN_STD', ACTION: 'MEAN_STD' } };
+    const checks = (await resolveHuggingFaceModel(input, hub({ config: withNorm }) as never)).registry!.compatibility!;
+    expect(Object.fromEntries(checks.map((c) => [c.check, c.status]))).toEqual({ robotType: 'OK', cameras: 'OK', actionDimension: 'OK', normalization: 'OK', jointOrder: 'UNVERIFIED' });
+    const bare = (await resolveHuggingFaceModel(input, hub() as never)).registry!.compatibility!;
+    expect(bare.find((c) => c.check === 'normalization')!.status).toBe('UNVERIFIED');
+    expect((await resolveHuggingFaceModel(input, hub() as never)).registry!.supportedTasks).toBeUndefined();   // importing declares nothing
+  });
   it('fetches only huggingface.co at the pinned commit; the id cannot choose a host', async () => {
     const fetchImpl = hub();
     await resolveHuggingFaceModel(input, fetchImpl as never);
@@ -106,6 +114,26 @@ describe('model sync for the Desktop (RBAC and tenant isolation on the server)',
     }
     const { s } = svc([row]);
     await expect(s.sync(member(ORG, ['education.ai_model.view'], { status: 'suspended' }), ORG)).rejects.toMatchObject({ status: 403 });
+  });
+  it('lets only the School Administrator of the school declare tasks, validates them and stores them in the registry the Desktop syncs', async () => {
+    const { s, prisma } = svc([row]);
+    const tasks = [{ task: 'Pick a block into the tray', objects: ['red', 'blue', 'red'], destinations: ['tray'] }];
+    await expect(s.declareTasks(member(ORG, ['education.ai_model.view']), ORG, 'r1', { tasks } as never)).rejects.toMatchObject({ status: 404 });
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(await s.declareTasks(member(ORG, ['education.ai_model.manage']), ORG, 'r1', { tasks } as never))
+      .toEqual({ id: 'r1', supportedTasks: [{ task: 'Pick a block into the tray', objects: ['red', 'blue'], destinations: ['tray'] }] });
+    const stored = prisma.$executeRaw.mock.calls.map((c) => JSON.stringify(c)).join('');
+    expect(stored).toContain('supportedTasks');
+    expect(stored).toContain('lichtphyz/act_v3_aug_desktop');      // the catalogue registry is kept and extended, not replaced
+    for (const bad of [{ task: 'x', objects: ['red'], destinations: ['tray'] }, { task: 'Pick', objects: [], destinations: ['tray'] }, { task: 'Pick', objects: ['Red;'], destinations: ['tray'] },
+      { task: 'Pick', objects: ['red'], destinations: ['sink'] }, { task: 'Pick', objects: ['red'], destinations: [] }]) {
+      await expect(s.declareTasks(member(ORG, ['education.ai_model.manage']), ORG, 'r1', { tasks: [bad] } as never)).rejects.toMatchObject({ status: 400 });
+    }
+  });
+  it('syncs a declaration to the station together with the registry (no JSON file to edit)', async () => {
+    const declared = { ...row, validation: { registry: { ...MODEL_CATALOG.find((m) => m.key === 'act-so101-lichtphyz')!.registry, supportedTasks: [{ task: 'Pick', objects: [null], destinations: ['tray'] }] } } };
+    const out = await svc([declared]).s.sync(member(ORG, ['education.ai_model.view']), ORG);
+    expect((out.models[0]!.registry as { supportedTasks: unknown }).supportedTasks).toEqual([{ task: 'Pick', objects: [null], destinations: ['tray'] }]);
   });
   it('holds Hugging Face import to School Administrators of the school (VIEW alone cannot resolve or register)', async () => {
     const { s } = svc();

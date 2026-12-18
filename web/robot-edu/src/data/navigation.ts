@@ -25,6 +25,14 @@ export interface NavItem {
   end?: boolean;
   /** Extra routes that belong to this item, e.g. a student's course and lesson pages belong to My Learning. */
   activePattern?: RegExp;
+  /** A parent row with no page of its own: it only opens and closes its children, each of which is a route. */
+  children?: NavChild[];
+}
+
+export interface NavChild {
+  to: string;
+  label: string;
+  activePattern?: RegExp;
 }
 
 export interface NavSection {
@@ -49,8 +57,10 @@ export const navigationByRole: Record<Role, NavSection[]> = {
   {
     title: 'Build',
     items: [
-    // One entry for the Blockly and Python labs; `/studio` (block programs saved in this browser) is reached from the Blockly mode.
-    { to: '/coding-studio', label: 'Coding Studio', icon: PuzzleIcon, activePattern: /^\/(blockly-lab|python-lab|studio)(\/|$)/ },
+    // Coding Studio is only a parent that opens and closes; Blockly and Python Lab are separate screens with their own routes. `/studio` (block programs saved in this browser) belongs to Blockly.
+    { to: '/coding-studio', label: 'Coding Studio', icon: PuzzleIcon, children: [
+      { to: '/blockly-lab', label: 'Blockly', activePattern: /^\/(blockly-lab|studio)(\/|$)/ },
+      { to: '/python-lab', label: 'Python Lab', activePattern: /^\/python-lab(\/|$)/ }] },
     { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
     { to: '/lab', label: 'Robotics Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]

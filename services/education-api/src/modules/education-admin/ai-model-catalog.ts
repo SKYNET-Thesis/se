@@ -27,7 +27,21 @@ export interface ModelRegistryInfo {
   physicalAcceptance: "NOT_ACCEPTED";
   /** Where the entry came from: "catalogue" (code, reviewed) or "huggingface" (resolved by the server and reviewed by the School Administrator). */
   origin: "catalogue" | "huggingface";
+  /** What the server could and could not check against the SO-101 runtime. Nothing here is a physical acceptance. */
+  compatibility?: CompatibilityCheck[];
+  /** Tasks the School Administrator declared after reading the model card and dataset. Importing declares nothing: a policy without a declaration is not run from a prompt. */
+  supportedTasks?: SupportedTask[];
 }
+
+export interface CompatibilityCheck {
+  check: "robotType" | "cameras" | "jointOrder" | "actionDimension" | "normalization";
+  /** OK: the server read it from the checkpoint's own files. UNVERIFIED: the files do not say; the station and the Owner must confirm it. */
+  status: "OK" | "UNVERIFIED";
+  detail: string;
+}
+
+/** `objects` holds colour names, or null for "any object, colour not distinguished". */
+export interface SupportedTask { task: string; objects: Array<string | null>; destinations: Array<"tray" | "box" | "bin"> }
 
 const ENTRIES: CatalogModel[] = [
   {
