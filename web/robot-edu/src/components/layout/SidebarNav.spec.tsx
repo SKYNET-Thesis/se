@@ -123,7 +123,8 @@ describe('SidebarNav role-based navigation', () => {
 
   it('names every icon-only row, and shows that name on keyboard focus until Escape', async () => {
     await renderNav('student', '/', false);
-    const names = [...container.querySelectorAll('a')].map((link) => link.textContent);
+    // the Coding Studio parent is a button in the open sidebar and its icon-rail link has the same name
+    const names = [...container.querySelectorAll('a, button[aria-expanded]')].map((row) => row.textContent);
     await renderNav('student', '/', true);
     const links = [...container.querySelectorAll('a')];
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(names);
@@ -137,5 +138,42 @@ describe('SidebarNav role-based navigation', () => {
     }
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(container.querySelector('[data-testid="nav-tooltip"]')).toBeNull();
+  });
+
+  describe('Coding Studio tree (student)', () => {
+    const group = () => container.querySelector('button[aria-controls]') as HTMLButtonElement;
+    const childLinks = () => Array.from(container.querySelectorAll('ul[id^="nav-group-"] a')).map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]);
+
+    it('is closed on other pages and opens and closes on click, with no page of its own', async () => {
+      await renderNav('student', '/my-learning');
+      expect(group().textContent).toContain('Coding Studio');
+      expect(group().getAttribute('aria-expanded')).toBe('false');
+      expect(container.querySelector('a[href="/coding-studio"]')).toBeNull();
+      expect(childLinks()).toEqual([]);
+      await act(async () => { group().click(); });
+      expect(group().getAttribute('aria-expanded')).toBe('true');
+      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', null]]);
+      await act(async () => { group().click(); });
+      expect(childLinks()).toEqual([]);
+    });
+
+    it('opens by itself on a lab route and marks only that child as current', async () => {
+      await renderNav('student', '/python-lab?lessonRef=A');
+      expect(group().getAttribute('aria-expanded')).toBe('true');
+      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', 'page']]);
+    });
+
+    it('treats /studio (saved block programs) as part of Blockly', async () => {
+      await renderNav('student', '/studio');
+      expect(childLinks().find((row) => row[2])?.[0]).toBe('Blockly');
+    });
+
+    it('is a real button, so Enter and Space work, and in the icon rail it links to Blockly', async () => {
+      await renderNav('student', '/my-learning');
+      expect(group().tagName).toBe('BUTTON');
+      await renderNav('student', '/my-learning', true);
+      const rail = container.querySelector('a[aria-label="Coding Studio"]');
+      expect(rail?.getAttribute('href')).toBe('/blockly-lab');
+    });
   });
 });
