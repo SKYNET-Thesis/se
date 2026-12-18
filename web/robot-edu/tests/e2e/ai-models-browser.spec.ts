@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { call, loadFixture, signIn } from './helpers/academic';
@@ -35,6 +36,15 @@ test.describe.serial('AI Models (browser)', () => {
     await expect(card).toContainText('Failed');
     await expect(card).toContainText('did not match');
     await shot(page, '02-invalid-checksum');
+
+    // A wrong checkpoint file: the browser computes its SHA-256 itself, fills the field (no terminal), and the server refuses it.
+    const wrong = Buffer.from('this is not the checkpoint');
+    await card.getByRole('button', { name: 'Validate' }).click();
+    await page.getByRole('dialog').locator('input[type="file"]').setInputFiles({ name: 'model.safetensors', mimeType: 'application/octet-stream', buffer: wrong });
+    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(createHash('sha256').update(wrong).digest('hex'));
+    await page.getByRole('dialog').getByRole('button', { name: 'Validate' }).click();
+    await expect(card).toContainText('Failed');
+    await expect(card).toContainText('did not match');
 
     await card.getByRole('button', { name: 'Validate' }).click();
     await page.getByRole('dialog').getByRole('textbox').fill(PIN);

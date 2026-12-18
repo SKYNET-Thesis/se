@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchoolAiModel } from '../../lib/api';
 import { SchoolAiModels } from './SchoolAiModels';
 
+const hashing = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock('../../lib/file-sha256', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/file-sha256')>()), hashFile: hashing.start }));
 const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn(), declareTasks: vi.fn(), resolveHuggingFace: vi.fn(), registerHuggingFace: vi.fn() }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), schoolAiModelApi: mocks }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ roleCode: 'school_admin', status: 'active', organizationId: 'org-1' }] }) }));
@@ -35,7 +37,7 @@ describe('SchoolAiModels', () => {
     expect(find('Import model')).toBeUndefined();
   });
 
-  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); Object.values(mocks).forEach((m) => m.mockReset().mockResolvedValue({})); });
+  beforeEach(() => { hashing.start.mockReset(); container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); Object.values(mocks).forEach((m) => m.mockReset().mockResolvedValue({})); });
   afterEach(() => { act(() => root.unmount()); container.remove(); });
 
   it('only offers Activate for a READY model and never claims inference was verified', async () => {
@@ -97,13 +99,78 @@ describe('SchoolAiModels', () => {
   it('keeps Validate disabled until a 64-hex checksum is entered, then sends it lower-cased', async () => {
     await render([model()]);
     await click('Validate');
-    const input = document.body.querySelector<HTMLInputElement>('input')!;
+    const input = document.body.querySelector<HTMLInputElement>('input:not([type="file"])')!;
     const validate = Array.from(document.body.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Validate') as HTMLButtonElement;
     expect(validate.disabled).toBe(true);
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => { set.call(input, 'A'.repeat(64)); input.dispatchEvent(new Event('input', { bubbles: true })); });
     await click('Validate', document.querySelector('[role="dialog"]')!);
-    expect(mocks.validate).toHaveBeenCalledWith('org-1', 'm1', 'tok', 'a'.repeat(64));
+    expect(mocks.validate).toHaveBeenCalledWith('org-1', 'm1', 'tok', 'a'.repeat(64), { method: 'manual-sha256' });
+  });
+
+  const REF = 'c'.repeat(64);
+  const withReference = () => model({ validation: { registry: { type: 'act', huggingFaceId: 'a/b', revision: 'a'.repeat(40), files: [], cameras: ['top'], stateDim: 6, actionDim: 6, physicalAcceptance: 'NOT_ACCEPTED', origin: 'huggingface',
+    reference: { commitSha: 'a'.repeat(40), gitBlobId: 'd'.repeat(40), artifactSha256: REF, artifactSha256Source: 'huggingface-lfs', sizeBytes: 4096 } } } });
+  const pickFile = async (name = 'model.safetensors') => {
+    const input = document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array(8)], name);
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush();
+  };
+  const shaInput = () => document.body.querySelector<HTMLInputElement>('input:not([type="file"])')!;
+
+  it('computes the SHA-256 of the chosen file in the browser, fills the field, shows progress and compares with the reference', async () => {
+    let finish!: (v: string) => void;
+    hashing.start.mockImplementation((_f: Blob, onProgress: (b: number, t: number) => void) => { onProgress(4, 8); return { promise: new Promise<string>((r) => { finish = r; }), cancel: vi.fn() }; });
+    await render([withReference()]);
+    await click('Validate');
+    await pickFile();
+    expect(document.body.textContent).toContain('Computing SHA-256 of model.safetensors: 50%');
+    expect(document.body.querySelector('progress')).not.toBeNull();
+    const validate = () => Array.from(document.body.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Validate') as HTMLButtonElement;
+    expect(validate().disabled).toBe(true);                                   // not while hashing
+    await act(async () => { finish(REF); }); await flush();
+    expect(shaInput().value).toBe(REF);
+    expect(document.body.textContent).toContain('Matches the Hugging Face reference SHA-256');
+    await click('Validate', document.querySelector('[role="dialog"]')!);
+    expect(mocks.validate).toHaveBeenCalledWith('org-1', 'm1', 'tok', REF, { method: 'browser-file-sha256', fileName: 'model.safetensors', sizeBytes: 8 });
+  });
+
+  it('warns when the file hash differs from the reference, and an edited hash is sent as manual', async () => {
+    hashing.start.mockImplementation(() => ({ promise: Promise.resolve('e'.repeat(64)), cancel: vi.fn() }));
+    await render([withReference()]);
+    await click('Validate');
+    await pickFile();
+    expect(document.body.textContent).toContain('Does not match the Hugging Face reference SHA-256');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => { set.call(shaInput(), REF); shaInput().dispatchEvent(new Event('input', { bubbles: true })); });
+    await click('Validate', document.querySelector('[role="dialog"]')!);
+    expect(mocks.validate).toHaveBeenCalledWith('org-1', 'm1', 'tok', REF, { method: 'manual-sha256' });
+  });
+
+  it('refuses a file that is not a safetensors checkpoint without hashing it', async () => {
+    await render([withReference()]);
+    await click('Validate');
+    await pickFile('model.bin');
+    expect(hashing.start).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Choose the model.safetensors checkpoint file.');
+  });
+
+  it('shows the three identifiers apart and what each Desktop station verified, never as physical acceptance', async () => {
+    const m = withReference();
+    m.validation.desktopVerifications = { r1: { robotId: 'r1', checksum: 'VERIFIED', revision: 'a'.repeat(40), registeredRevision: 'a'.repeat(40), runtime: 'NOT_TESTED', runtimeVersion: null, physical: 'NOT_VERIFIED', reportedAt: '2026-12-18T01:00:00Z' } };
+    await render([m]);
+    await click('Details');
+    const text = document.body.textContent!;
+    expect(text).toContain('Git blob id (not a file hash)'); expect(text).toContain(REF);
+    expect(text).toContain('Checksum verified on the station'); expect(text).toContain('Runtime not tested'); expect(text).toContain('Physical task: not verified');
+  });
+
+  it('says plainly that metadata alone verifies nothing when no station has reported', async () => {
+    await render([withReference()]);
+    await click('Details');
+    expect(document.body.textContent).toContain('No station has reported yet. Metadata alone does not verify a checkpoint.');
   });
 
   it('disables a model through the API', async () => {
