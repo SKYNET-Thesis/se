@@ -32,6 +32,8 @@ const REASONS: Record<string, string> = {
   MODEL_VERSION_MISMATCH: 'The catalogue now lists a different version. Reload the page and review it again.',
   NO_COMPATIBLE_ROBOT: 'Your school has no registered robot this model is made for. Register a compatible robot first.',
   MODEL_ALREADY_REGISTERED: 'Your school already registered this model version.',
+  MODEL_TASK_INVALID: 'Enter a task of at least 3 characters, colours as plain lowercase names (or leave empty for any object) and at least one destination.',
+  MODEL_HAS_NO_REGISTRY: 'This model has no registry entry to attach tasks to.',
   MODEL_NOT_READY: 'Only a model that passed validation can be activated.',
   MODEL_DISABLED: 'A disabled model cannot be validated or activated again.',
 };
@@ -52,8 +54,13 @@ const TYPE_LABEL: Record<string, string> = { act: 'ACT policy', smolvla: 'SmolVL
 const typeText = (r?: ApiCatalogModel['registry'] | null) => (r ? TYPE_LABEL[r.type] ?? r.type : 'Vision-Language-Action (VLA) policy');
 const registryRows = (r?: ApiCatalogModel['registry'] | null): Array<[string, string | undefined]> => (r ? [
   ['Hugging Face', r.huggingFaceId], ['Pinned revision', r.revision], ['Cameras needed', r.cameras.join(', ')], ['Input / output', `${r.stateDim} joint values in, ${r.actionDim} out`],
-  ['Physical acceptance', 'Not accepted yet. Inference on recorded frames is not a robot test.'],
+  ['Supported tasks', tasksText(r)], ['Physical acceptance', 'Not accepted yet. Inference on recorded frames is not a robot test.'],
 ] : []);
+const CHECK_LABEL: Record<string, string> = { robotType: 'Robot type', cameras: 'Camera schema', jointOrder: 'Joint order', actionDimension: 'Action dimension', normalization: 'Normalization' };
+const compatibilityRows = (r?: ApiCatalogModel['registry'] | null): Array<[string, string | undefined]> => (r?.compatibility ?? []).map((c) => [CHECK_LABEL[c.check] ?? c.check, `${c.status === 'OK' ? 'Checked' : 'Not verified'}. ${c.detail}`]);
+const tasksText = (r?: ApiCatalogModel['registry'] | null) => (r?.supportedTasks?.length
+  ? r.supportedTasks.map((t) => `${t.task} (${t.objects.map((o) => o ?? 'any object').join(', ')} → ${t.destinations.join(', ')})`).join('; ')
+  : 'None declared. A prompt is not run on this model until a task is declared.');
 const catalogRows = (c: ApiCatalogModel): Array<[string, string | undefined]> => [
   ['Identifier', c.key], ['Name', c.name], ['Version', c.version], ['Type', typeText(c.registry)], ...registryRows(c.registry), ['Compatible robot', `${c.robotType} (your school needs one registered)`],
   ['Runtime', c.runtime], ['Source', c.source], ['Licence', c.license], ['Description', c.description],
@@ -86,10 +93,26 @@ export function SchoolAiModels() {
   const [details, setDetails] = useState<ApiSchoolAiModel | null>(null);
   const [disabling, setDisabling] = useState<ApiSchoolAiModel | null>(null);
   const [sha, setSha] = useState('');
+  const [tasking, setTasking] = useState<ApiSchoolAiModel | null>(null);
+  const [draft, setDraft] = useState({ task: '', objects: '', tray: false, box: false, bin: false });
+  const openTasks = (m: ApiSchoolAiModel) => {
+    const t = (m.validation?.registry ?? entryOf(m)?.registry)?.supportedTasks?.[0];
+    declare.reset();
+    setDraft({ task: t?.task ?? '', objects: (t?.objects ?? []).filter(Boolean).join(', '), tray: Boolean(t?.destinations.includes('tray')), box: Boolean(t?.destinations.includes('box')), bin: Boolean(t?.destinations.includes('bin')) });
+    setTasking(m);
+  };
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['school-admin', 'ai-models'] });
   const register = useMutation({ mutationFn: () => { const m = catalog.data!.find((c) => c.key === catalogKey)!; return schoolAiModelApi.register(orgId!, token, { catalogKey: m.key, version: m.version }); }, onSuccess: () => { setImporting(false); setCatalogKey(''); return refresh(); } });
   const validate = useMutation({ mutationFn: () => schoolAiModelApi.validate(orgId!, validating!.id, token, sha.trim().toLowerCase()), onSuccess: () => { setValidating(null); setSha(''); return refresh(); } });
   const activate = useMutation({ mutationFn: (id: string) => schoolAiModelApi.activate(orgId!, id, token), onSuccess: refresh });
+  const declare = useMutation({
+    mutationFn: () => {
+      const colours = draft.objects.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
+      const destinations = (['tray', 'box', 'bin'] as const).filter((d) => draft[d]);
+      return schoolAiModelApi.declareTasks(orgId!, tasking!.id, token, draft.task.trim() ? [{ task: draft.task.trim(), objects: colours.length ? colours : [null], destinations }] : []);
+    },
+    onSuccess: () => { setTasking(null); return refresh(); },
+  });
   const disable = useMutation({ mutationFn: (id: string) => schoolAiModelApi.disable(orgId!, id, token), onSuccess: () => { setDisabling(null); return refresh(); } });
   const chosen = catalog.data?.find((c) => c.key === catalogKey);
   const registered = (c: ApiCatalogModel) => (list.data ?? []).some((m) => m.catalogKey === c.key && m.version === c.version);
@@ -119,6 +142,7 @@ export function SchoolAiModels() {
               <Button variant="ghost" onClick={() => setDetails(m)}>Details</Button>
               {m.status !== 'DISABLED' && m.status !== 'READY' ? <Button variant="secondary" onClick={() => { validate.reset(); setSha(''); setValidating(m); }}>Validate</Button> : null}
               {m.status === 'READY' && !m.active ? <Button onClick={() => activate.mutate(m.id)} disabled={activate.isPending}>Activate</Button> : null}
+              {m.status !== 'DISABLED' && (m.validation?.registry ?? entryOf(m)?.registry) ? <Button variant="secondary" onClick={() => openTasks(m)}>Tasks</Button> : null}
               {m.status !== 'DISABLED' ? <Button variant="secondary" onClick={() => { disable.reset(); setDisabling(m); }}>Disable</Button> : null}
             </div>
           </li>
@@ -168,11 +192,25 @@ export function SchoolAiModels() {
       <Dialog open={Boolean(details)} onClose={() => setDetails(null)} title="Model details" footer={<Button variant="secondary" onClick={() => setDetails(null)}>Close</Button>}>
         {details ? <Facts label="Registered model" rows={[
           ['Identifier', details.catalogKey], ['Name', details.name], ['Version', details.version], ['Type', typeText(details.validation?.registry ?? entryOf(details)?.registry)], ...registryRows(details.validation?.registry ?? entryOf(details)?.registry),
+          ...compatibilityRows(details.validation?.registry ?? entryOf(details)?.registry),
           ['Description', entryOf(details)?.description ?? (details.validation?.registry?.origin === 'huggingface' ? 'Imported from Hugging Face; the server read and pinned its metadata.' : 'This model is no longer in the system catalogue.')],
           ['Compatible robot', details.robotType], ['Runtime', details.runtime], ['Source', details.source], ['Licence', details.license],
           ['Status', `${STATUS[details.status][0]}, ${details.active ? 'active' : 'inactive'}`], ['Validation', validationText(details)],
           ['Inference', 'Not connected. This server has no inference runtime for the model.'], ['Registered', new Date(details.createdAt).toLocaleString()],
         ]} /> : null}
+      </Dialog>
+
+      <Dialog open={Boolean(tasking)} onClose={() => setTasking(null)} title="Supported tasks" description="What this checkpoint was trained to do, from its model card and dataset. Instructors' prompts outside it are refused. Leave the task empty to remove the declaration."
+        footer={<><Button variant="secondary" onClick={() => setTasking(null)}>Cancel</Button>
+          <Button loading={declare.isPending} disabled={declare.isPending || (draft.task.trim() !== '' && !draft.tray && !draft.box && !draft.bin)} onClick={() => declare.mutate()}>Save</Button></>}>
+        <div className="space-y-4">
+          <Field label="Task">{(p) => <input {...p} className={inputClasses} value={draft.task} maxLength={200} onChange={(e) => setDraft({ ...draft, task: e.target.value })} />}</Field>
+          <Field label="Object colours" hint="Lowercase names separated by commas, for example red, blue. Leave empty when the model does not tell colours apart.">{(p) => <input {...p} className={inputClasses} value={draft.objects} onChange={(e) => setDraft({ ...draft, objects: e.target.value })} />}</Field>
+          <fieldset className="flex flex-wrap gap-4 text-sm"><legend className="mb-1 text-ink-muted">Destinations</legend>
+            {(['tray', 'box', 'bin'] as const).map((d) => <label key={d} className="flex items-center gap-2"><input type="checkbox" checked={draft[d]} onChange={(e) => setDraft({ ...draft, [d]: e.target.checked })} />{d}</label>)}
+          </fieldset>
+          {declare.isError ? <p role="alert" className="text-sm text-danger">{message(declare.error)}</p> : null}
+        </div>
       </Dialog>
 
       <Dialog open={Boolean(validating)} onClose={() => setValidating(null)} title="Validate model" description="Paste the SHA-256 of the checkpoint file as computed on the runtime machine (scripts/vla_attest_artifact.py). It must equal the catalogue pin."

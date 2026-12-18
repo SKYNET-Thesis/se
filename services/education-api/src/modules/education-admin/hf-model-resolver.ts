@@ -1,5 +1,5 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
-import type { CatalogModel, ModelRegistryInfo } from "./ai-model-catalog";
+import type { CatalogModel, CompatibilityCheck, ModelRegistryInfo } from "./ai-model-catalog";
 
 /**
  * Reads the PUBLIC metadata of one Hugging Face model repository so a School Administrator only has to name it (name, type, repository id).
@@ -21,7 +21,7 @@ const BACKBONES: Record<string, { huggingFaceId: string; revision: string }> = {
 
 type Fetch = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
 type Sibling = { rfilename: string; size?: number; lfs?: { sha256?: string; size?: number } };
-type Feature = { shape?: number[] };
+type Feature = { shape?: number[]; type?: string };
 
 export async function resolveHuggingFaceModel(input: { huggingFaceId: string; type: string; name: string }, fetchImpl: Fetch = fetch as never): Promise<CatalogModel> {
   const { huggingFaceId: id, type } = input;
@@ -53,7 +53,7 @@ export async function resolveHuggingFaceModel(input: { huggingFaceId: string; ty
   if (!config.ok) throw new BadRequestException("POLICY_CONFIG_MISSING");
   const raw = await config.text();
   if (raw.length > MAX_JSON_BYTES) throw new BadRequestException("POLICY_CONFIG_INVALID");
-  let cfg: { type?: string; input_features?: Record<string, Feature>; output_features?: Record<string, Feature> };
+  let cfg: { type?: string; input_features?: Record<string, Feature>; output_features?: Record<string, Feature>; normalization_mapping?: Record<string, unknown> };
   try { cfg = JSON.parse(raw); } catch { throw new BadRequestException("POLICY_CONFIG_INVALID"); }
   if (cfg.type !== type) throw new BadRequestException("MODEL_TYPE_MISMATCH");
   const state = cfg.input_features?.["observation.state"]?.shape?.[0];
@@ -61,9 +61,20 @@ export async function resolveHuggingFaceModel(input: { huggingFaceId: string; ty
   if (state !== 6 || action !== 6) throw new BadRequestException("ROBOT_NOT_COMPATIBLE");        // SO-101: five arm joints and a gripper
   const cameras = Object.keys(cfg.input_features ?? {}).filter((k) => k.startsWith("observation.images.")).map((k) => k.slice("observation.images.".length));
   if (!cameras.length) throw new BadRequestException("POLICY_CONFIG_INVALID");
+  const mapping = cfg.normalization_mapping && typeof cfg.normalization_mapping === "object" ? cfg.normalization_mapping : null;
+  const modes = mapping ? [...new Set(Object.values(mapping).filter((v): v is string => typeof v === "string"))].sort() : [];
+  const compatibility: CompatibilityCheck[] = [
+    { check: "robotType", status: "OK", detail: `${state}-value state and ${action}-value action: five arm joints and a gripper, the SO-101 layout.` },
+    { check: "cameras", status: "OK", detail: `Observation images: ${cameras.join(", ")}. The station maps them to the Head and Wrist cameras and refuses a run when one is missing.` },
+    { check: "actionDimension", status: "OK", detail: `${action} values per action step, matching the follower's six servos.` },
+    modes.length
+      ? { check: "normalization", status: "OK", detail: `Declared in config.json: ${modes.join(", ")}. The statistics are in the checkpoint's own preprocessor files.` }
+      : { check: "normalization", status: "UNVERIFIED", detail: "config.json does not declare how inputs and outputs are normalised. Confirm it against the dataset before a robot run." },
+    { check: "jointOrder", status: "UNVERIFIED", detail: "The repository does not state the joint order or units. The SO-101 order (shoulder pan, shoulder lift, elbow, wrist flex, wrist roll, gripper) is assumed until it is confirmed on the robot." },
+  ];
   const files = siblings.map((f) => f.rfilename).filter((n) => WANTED.test(n));
   const registry: ModelRegistryInfo = { type: type as "act" | "smolvla", huggingFaceId: id, revision: meta.sha, files, cameras, stateDim: 6, actionDim: 6,
-    ...(BACKBONES[type] ? { backbone: BACKBONES[type] } : {}), physicalAcceptance: "NOT_ACCEPTED", origin: "huggingface" };
+    ...(BACKBONES[type] ? { backbone: BACKBONES[type] } : {}), physicalAcceptance: "NOT_ACCEPTED", origin: "huggingface", compatibility };
   return {
     key: `hf:${id}`, name: input.name, version: meta.sha.slice(0, 8), source: `huggingface:${id}@${meta.sha}`,
     license: `${licence} (Hugging Face model card, read by the server)`, checksumSha256: checkpoint, robotType: "SO-101", runtime: `lerobot>=0.6,${type}`,

@@ -2,9 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
-import { findCatalogModel, MODEL_CATALOG, type CatalogModel } from "./ai-model-catalog";
+import { findCatalogModel, MODEL_CATALOG, type CatalogModel, type SupportedTask } from "./ai-model-catalog";
 import { resolveHuggingFaceModel } from "./hf-model-resolver";
-import type { DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
+import type { DeclareModelTasksDto, DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 
 /** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
 const MANAGE = "education.ai_model.manage";
@@ -130,6 +130,33 @@ export class SchoolAiModelService {
     await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, {});
     if (!ok) this.events?.aiModel(id, "activation_failed");
     return { id, status };
+  }
+
+  /**
+   * Declare what a checkpoint was trained to do (replaces the previous declaration). The station reads it with the next sync and refuses any prompt outside it, so
+   * an administrator never edits a file on a robot machine. It states what the model card says: it is not a test and never marks the model physically accepted.
+   * Colours are plain names (the station knows the ones its detector has); null means "any object, colour not distinguished".
+   */
+  async declareTasks(user: AuthenticatedUser, organizationId: string, id: string, dto: DeclareModelTasksDto) {
+    await this.authorize(user, organizationId);
+    const row = await this.own(organizationId, id);
+    if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
+    const tasks: SupportedTask[] = [];
+    for (const t of Array.isArray(dto.tasks) ? dto.tasks : []) {
+      const task = typeof t?.task === "string" ? t.task.trim() : "";
+      const objects = Array.isArray(t?.objects) ? t.objects : [];
+      const destinations = Array.isArray(t?.destinations) ? t.destinations : [];
+      const colours = objects.every((o) => o === null || (typeof o === "string" && /^[a-z]{3,16}$/.test(o)));
+      const places = destinations.every((d) => d === "tray" || d === "box" || d === "bin");
+      if (task.length < 3 || task.length > 200 || !objects.length || objects.length > 12 || !destinations.length || !colours || !places) throw new BadRequestException("MODEL_TASK_INVALID");
+      tasks.push({ task, objects: [...new Set(objects)], destinations: [...new Set(destinations)] as SupportedTask["destinations"] });
+    }
+    const current = (row.validation as { registry?: Record<string, unknown> } | null)?.registry ?? findCatalogModel(String(row.catalogKey))?.registry;
+    if (!current) throw new BadRequestException("MODEL_HAS_NO_REGISTRY");
+    const registry = JSON.stringify({ registry: { ...current, supportedTasks: tasks } });
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET validation=COALESCE(validation,'{}'::jsonb) || ${registry}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+    await this.audit(user, organizationId, "ai_model.tasks_declared", id, { tasks: tasks.length });
+    return { id, supportedTasks: tasks };
   }
 
   async activate(user: AuthenticatedUser, organizationId: string, id: string) {

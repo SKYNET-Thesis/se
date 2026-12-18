@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchoolAiModel } from '../../lib/api';
 import { SchoolAiModels } from './SchoolAiModels';
 
-const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn(), resolveHuggingFace: vi.fn(), registerHuggingFace: vi.fn() }));
+const mocks = vi.hoisted(() => ({ capability: vi.fn(), catalog: vi.fn(), list: vi.fn(), register: vi.fn(), validate: vi.fn(), activate: vi.fn(), disable: vi.fn(), declareTasks: vi.fn(), resolveHuggingFace: vi.fn(), registerHuggingFace: vi.fn() }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), schoolAiModelApi: mocks }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ roleCode: 'school_admin', status: 'active', organizationId: 'org-1' }] }) }));
 vi.mock('../../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'tok' } }) }));
@@ -120,6 +120,24 @@ describe('SchoolAiModels', () => {
     await click('Details');
     const details = document.body.querySelector('dl[aria-label="Registered model"]')!.textContent!;
     for (const text of ['evo1-so101', 'final-40k', 'External policy.', 'SO-101', 'NOT VERIFIED', 'Not connected']) expect(details).toContain(text);
+  });
+
+  it('shows the compatibility checks, never presents the joint order as verified, and declares tasks without a JSON file', async () => {
+    const registry = { type: 'act', huggingFaceId: 'a/b', revision: 'a'.repeat(40), files: [], cameras: ['front'], stateDim: 6, actionDim: 6, physicalAcceptance: 'NOT_ACCEPTED', origin: 'huggingface',
+      compatibility: [{ check: 'robotType', status: 'OK', detail: 'SO-101 layout.' }, { check: 'jointOrder', status: 'UNVERIFIED', detail: 'Assumed.' }] } as never;
+    await render([model({ id: 'm3', status: 'READY', validation: { registry } })]);
+    await click('Details');
+    expect(document.body.textContent).toContain('Joint order');
+    expect(document.body.textContent).toContain('Not verified. Assumed.');
+    expect(document.body.textContent).toContain('None declared');
+    await click('Close');
+    await click('Tasks');
+    const [task, colours] = Array.from(document.body.querySelectorAll<HTMLInputElement>('input[type="text"], input:not([type])'));
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; set.call(task, 'Pick a block into the tray'); task.dispatchEvent(new Event('input', { bubbles: true })); set.call(colours, 'Red, blue'); colours.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect((find('Save') as HTMLButtonElement).disabled).toBe(true);      // a task needs a destination
+    await act(async () => { document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+    await click('Save');
+    expect(mocks.declareTasks).toHaveBeenCalledWith('org-1', 'm3', 'tok', [{ task: 'Pick a block into the tray', objects: ['red', 'blue'], destinations: ['tray'] }]);
   });
 
   it('does not offer to register the same version twice', async () => {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useRole } from '../../contexts/RoleContext';
-import { navigationByRole } from '../../data/navigation';
+import { navigationByRole, type NavItem } from '../../data/navigation';
 import { cn } from '../../utils/cn';
 import { navRow } from './sidebarStyles';
 
@@ -40,6 +41,46 @@ function RailItem({ label, children }: { label: string; children: ReactNode }) {
     </li>);
 }
 
+const childActive = (pathname: string, child: { to: string; activePattern?: RegExp }) =>
+  pathname === child.to || pathname.startsWith(`${child.to}/`) || Boolean(child.activePattern?.test(pathname));
+
+/**
+ * A parent row that only opens and closes (`aria-expanded`), with its children as links on a thin tree line. The group opens by itself when the route is one of its children,
+ * and the active child carries the same highlight as any other row. In the icon rail the parent is a link to its first child.
+ */
+function NavGroup({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const children = item.children ?? [];
+  const inside = children.some((child) => childActive(pathname, child));
+  const [open, setOpen] = useState(inside);
+  useEffect(() => { if (inside) setOpen(true); }, [inside]);
+  const groupId = `nav-group-${item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  if (collapsed) {
+    return (
+      <RailItem label={item.label}>
+        <Link to={children[0].to} onClick={onNavigate} aria-label={item.label} aria-current={inside ? 'page' : undefined} className={cn(navRow(inside), 'justify-center px-0')}>
+          <item.icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
+        </Link>
+      </RailItem>);
+  }
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <li>
+      <button type="button" aria-expanded={open} aria-controls={groupId} onClick={() => setOpen((value) => !value)} className={cn(navRow(false), 'px-2.5', inside && 'text-on-ink')}>
+        <item.icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1">{item.label}</span>
+        <Chevron className="h-3.5 w-3.5 shrink-0 text-on-ink/60" aria-hidden />
+      </button>
+      {open && (
+        <ul id={groupId} className="ml-[18px] mt-0.5 space-y-0.5 border-l border-on-ink/15 pl-2">
+          {children.map((child) => {
+            const active = childActive(pathname, child);
+            return <li key={child.to}><Link to={child.to} onClick={onNavigate} aria-current={active ? 'page' : undefined} className={cn(navRow(active), 'px-2.5')}><span className="min-w-0">{child.label}</span></Link></li>;
+          })}
+        </ul>)}
+    </li>);
+}
+
 export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
   const { role, loading } = useRole();
   const { pathname } = useLocation();
@@ -53,6 +94,7 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
           {section.title && collapsed && i > 0 && <div className="mx-3 mb-3 border-t border-on-ink/15" aria-hidden />}
           <ul className="space-y-0.5">
             {section.items.map((item) => {
+              if (item.children?.length) return <NavGroup key={item.to + item.label} item={item} collapsed={collapsed} onNavigate={onNavigate} />;
               const classes = (active: boolean) => cn(navRow(active), collapsed ? 'justify-center px-0' : 'px-2.5');
               const inner = <><item.icon className="h-[17px] w-[17px] shrink-0" aria-hidden />{!collapsed && <span className="min-w-0">{item.label}</span>}</>;
               // The rail has its own tooltip; a `title` there would show a second one.
