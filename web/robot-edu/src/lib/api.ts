@@ -734,24 +734,27 @@ export const schoolRobotApi = {
   reactivate: (organizationId:string,robotId:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/reactivate`,token,'POST',{}),
   retire: (organizationId:string,robotId:string,token:string,confirmSerialNo:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/robots/${robotId}/retire`,token,'POST',{confirmSerialNo}),
 };
-export interface ApiModelRegistry { type:'act'|'smolvla'|'evo1'; huggingFaceId:string; revision:string; files:string[]; cameras:string[]; stateDim:number; actionDim:number; backbone?:{huggingFaceId:string;revision:string}; physicalAcceptance:'NOT_ACCEPTED'; origin:'catalogue'|'huggingface'; compatibility?:ApiCompatibilityCheck[]; supportedTasks?:ApiModelTask[] }
+export interface ApiModelRegistry { type:'act'|'smolvla'|'evo1'; huggingFaceId:string; revision:string; files:string[]; cameras:string[]; stateDim:number; actionDim:number; backbone?:{huggingFaceId:string;revision:string}; physicalAcceptance:'NOT_ACCEPTED'; origin:'catalogue'|'huggingface'; compatibility?:ApiCompatibilityCheck[]; supportedTasks?:ApiModelTask[]; reference?:ApiArtifactReference }
+/** Three different identifiers: the repository commit, Git's blob id of the file pointer, and the SHA-256 of the real file bytes (the only one a checksum check compares). */
+export interface ApiArtifactReference { commitSha:string; gitBlobId?:string; artifactSha256:string; artifactSha256Source:'huggingface-lfs'; sizeBytes?:number }
+export interface ApiDesktopVerification { robotId:string; checksum:'VERIFIED'|'CHECKSUM_MISMATCH'|'REVISION_MISMATCH'; revision:string; registeredRevision:string|null; runtime:'NOT_TESTED'|'CONFIG_LOADS'|'CONFIG_REFUSED'; runtimeVersion:string|null; physical:'NOT_VERIFIED'; reportedAt:string }
 export interface ApiCompatibilityCheck { check:'robotType'|'cameras'|'jointOrder'|'actionDimension'|'normalization'; status:'OK'|'UNVERIFIED'; detail:string }
 /** objects: colour names, or null for any object (colour not distinguished). */
 export interface ApiModelTask { task:string; objects:Array<string|null>; destinations:Array<'tray'|'box'|'bin'>}
 export interface ApiCatalogModel { key:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; description:string; registry?:ApiModelRegistry }
 /** What the server read from Hugging Face for a name, type and repository id. */
 export interface ApiResolvedModel extends ApiCatalogModel { checksumSha256:string }
-export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean;registry?:ApiModelRegistry|null}; createdAt:string }
+export interface ApiSchoolAiModel { id:string; catalogKey:string; name:string; version:string; source:string; license:string; robotType:string; runtime:string; status:'REGISTERED'|'VALIDATING'|'READY'|'FAILED'|'DISABLED'; active:boolean; validation:{checksumMatches?:boolean;method?:string;fileName?:string;sizeBytes?:number;artifactVerifiedByServer?:boolean;inferenceVerified?:boolean;registry?:ApiModelRegistry|null;desktopVerifications?:Record<string,ApiDesktopVerification>}; createdAt:string }
 /** School Administrator registry of catalogue VLA models. Registry only: nothing here runs a model or moves a robot. */
 export const schoolAiModelApi = {
   capability: (token:string) => apiGet<{available:boolean}>('/education-admin/ai-models/capability',token),
   catalog: (token:string) => apiGet<ApiCatalogModel[]>('/education-admin/ai-model-catalog',token),
   list: (organizationId:string,token:string) => apiGet<ApiSchoolAiModel[]>(`/education-admin/organizations/${organizationId}/ai-models`,token),
   register: (organizationId:string,token:string,body:{catalogKey:string;version:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models`,token,'POST',body),
-  validate: (organizationId:string,id:string,token:string,artifactSha256:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/validate`,token,'POST',{artifactSha256}),
+  validate: (organizationId:string,id:string,token:string,artifactSha256:string,evidence:{method?:'browser-file-sha256'|'manual-sha256';fileName?:string;sizeBytes?:number}={}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/validate`,token,'POST',{artifactSha256,...evidence}),
   /** Hugging Face import: three fields. `resolve` only reads and shows; `registerHuggingFace` stores what the server itself resolved. */
-  resolveHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string}) => apiRequest<ApiResolvedModel>(`/education-admin/organizations/${organizationId}/ai-models/huggingface/resolve`,token,'POST',body),
-  registerHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/huggingface`,token,'POST',body),
+  resolveHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string;revision?:string}) => apiRequest<ApiResolvedModel>(`/education-admin/organizations/${organizationId}/ai-models/huggingface/resolve`,token,'POST',body),
+  registerHuggingFace: (organizationId:string,token:string,body:{name:string;type:string;huggingFaceId:string;revision?:string}) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/huggingface`,token,'POST',body),
   propose: (organizationId:string,id:string,token:string,prompt:string) => apiRequest<{state:'UNAVAILABLE';code:string;actionDecoding:'BLOCKED';message:string;proposal:null}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/proposals`,token,'POST',{prompt}),
   declareTasks: (organizationId:string,id:string,token:string,tasks:ApiModelTask[]) => apiRequest<{id:string;supportedTasks:ApiModelTask[]}>(`/education-admin/organizations/${organizationId}/ai-models/${id}/tasks`,token,'PUT',{tasks}),
   activate: (organizationId:string,id:string,token:string) => apiRequest<ApiRecord>(`/education-admin/organizations/${organizationId}/ai-models/${id}/activate`,token,'POST',{}),

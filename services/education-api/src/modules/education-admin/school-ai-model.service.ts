@@ -4,7 +4,7 @@ import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { findCatalogModel, MODEL_CATALOG, type CatalogModel, type SupportedTask } from "./ai-model-catalog";
 import { resolveHuggingFaceModel } from "./hf-model-resolver";
-import type { DeclareModelTasksDto, DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
+import type { DeclareModelTasksDto, DesktopModelVerificationDto, DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 
 /** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
 const MANAGE = "education.ai_model.manage";
@@ -70,7 +70,7 @@ export class SchoolAiModelService {
   async resolve(user: AuthenticatedUser, organizationId: string, dto: ImportHuggingFaceModelDto) {
     await this.authorize(user, organizationId);
     const { checksumSha256, ...entry } = await resolveHuggingFaceModel(dto, this.fetchHf);
-    return { ...entry, checksumSha256 };
+    return { ...entry, checksumSha256 };   // `registry.reference` tells the commit, the Git blob id and the file SHA-256 apart
   }
 
   /**
@@ -95,7 +95,7 @@ export class SchoolAiModelService {
     const [row] = await this.prisma.$queryRaw<Row[]>`INSERT INTO public.school_ai_models(organization_id,catalog_key,name,version,source,license,checksum_sha256,robot_type,runtime,validation,registered_by,updated_by)
       VALUES(${organizationId}::uuid,${entry.key},${entry.name},${entry.version},${entry.source},${entry.license},${entry.checksumSha256},${entry.robotType},${entry.runtime},${validation}::jsonb,${user.vistaUserId}::uuid,${user.vistaUserId}::uuid)
       RETURNING id, status, active`;
-    await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key, origin: entry.registry?.origin ?? "catalogue", source: entry.source });
+    await this.audit(user, organizationId, "ai_model.registered", row!.id, { catalogKey: entry.key, origin: entry.registry?.origin ?? "catalogue", source: entry.source, revision: entry.registry?.revision ?? null, referenceSha256: entry.checksumSha256 });
     this.events?.aiModel(row!.id, "registered");
     return { id: row!.id, status: row!.status, active: row!.active };
   }
@@ -119,17 +119,52 @@ export class SchoolAiModelService {
     return { generatedAt: new Date().toISOString(), organizationId, models };
   }
 
+  /**
+   * Checksum attestation by the School Administrator. The hash comes from the browser (computed over a file the administrator chose; the file never reaches the
+   * server) or was typed in; either way it is compared with the pin the server resolved at import. The server never reads the file, so this proves the file the
+   * administrator holds equals the pinned artifact, nothing about inference or a robot.
+   */
   async validate(user: AuthenticatedUser, organizationId: string, id: string, dto: ValidateSchoolAiModelDto) {
     await this.authorize(user, organizationId);
     const row = await this.own(organizationId, id);
     if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
     const ok = dto.artifactSha256 === row.checksumSha256;
-    const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method: "operator-supplied-sha256-attestation", checksumMatches: ok, artifactVerifiedByServer: false, inferenceVerified: false });
+    const method = dto.method ?? "operator-supplied-sha256-attestation";
+    const validation = JSON.stringify({ checkedAt: new Date().toISOString(), method, checksumMatches: ok, submittedSha256: dto.artifactSha256, ...(dto.fileName ? { fileName: dto.fileName.replace(/[^\w.\- ]/g, "_").slice(0, 120) } : {}),
+      ...(dto.sizeBytes ? { sizeBytes: dto.sizeBytes } : {}), artifactVerifiedByServer: false, inferenceVerified: false });
     const status = ok ? "READY" : "FAILED";
     await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status=${status}, active=CASE WHEN ${ok} THEN active ELSE false END, validation=COALESCE(validation,'{}'::jsonb) || ${validation}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
-    await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, {});
+    await this.audit(user, organizationId, ok ? "ai_model.validated" : "ai_model.validation_failed", id, { method, checksumMatches: ok });
     if (!ok) this.events?.aiModel(id, "activation_failed");
-    return { id, status };
+    return { id, status, checksumMatches: ok, method };
+  }
+
+  /**
+   * A Desktop station's evidence about the checkpoint it downloaded: the commit it fetched and the SHA-256 it computed over the file on disk. The server compares
+   * both with what is registered and stores the outcome per station. Three things are kept apart and none implies another: `checksum` (the bytes equal the pin),
+   * `runtime` (what the station's own LeRobot said about loading the configuration; never "it can run") and `physical` (always NOT_VERIFIED here: only a recorded
+   * robot run by the Owner changes that). A model whose metadata was merely fetched has no verification at all.
+   */
+  async reportVerification(user: AuthenticatedUser, organizationId: string, id: string, dto: DesktopModelVerificationDto) {
+    this.requireActive(user);
+    const member = user.memberships.some((m) => m.organizationId === organizationId && m.status === "active" && (m.permissions.includes(VIEW) || m.permissions.includes(MANAGE)));
+    if (!member) throw new NotFoundException("Organization was not found.");
+    await this.requireSchema();
+    const row = await this.own(organizationId, id);
+    if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
+    const robot = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.robots WHERE id=${dto.robotId}::uuid AND owner_organization_id=${organizationId}::uuid`;
+    if (!robot[0]) throw new NotFoundException("Robot was not found.");
+    const registry = (row.validation as { registry?: { revision?: string } } | null)?.registry ?? findCatalogModel(String(row.catalogKey))?.registry;
+    const registeredRevision = registry?.revision ?? null;
+    const checksum = registeredRevision && dto.revision !== registeredRevision ? "REVISION_MISMATCH" : dto.artifactSha256 === row.checksumSha256 ? "VERIFIED" : "CHECKSUM_MISMATCH";
+    const entry = { robotId: dto.robotId, checksum, revision: dto.revision, registeredRevision, artifactSha256: dto.artifactSha256, runtime: dto.runtime, runtimeVersion: dto.runtimeVersion ?? null,
+      physical: "NOT_VERIFIED", reportedAt: new Date().toISOString(), reportedBy: user.vistaUserId };
+    const current = ((row.validation as { desktopVerifications?: Record<string, unknown> } | null)?.desktopVerifications) ?? {};
+    const keep = Object.entries({ ...current, [dto.robotId]: entry }).sort((a, b) => String((b[1] as { reportedAt: string }).reportedAt).localeCompare(String((a[1] as { reportedAt: string }).reportedAt))).slice(0, 50);
+    const patch = JSON.stringify({ desktopVerifications: Object.fromEntries(keep) });
+    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET validation=COALESCE(validation,'{}'::jsonb) || ${patch}::jsonb, updated_at=now() WHERE id=${id}::uuid`;
+    await this.audit(user, organizationId, checksum === "VERIFIED" ? "ai_model.desktop_verified" : "ai_model.desktop_verification_failed", id, { robotId: dto.robotId, checksum, runtime: dto.runtime, revision: dto.revision });
+    return { id, robotId: dto.robotId, checksum, runtime: dto.runtime, physical: "NOT_VERIFIED" as const };
   }
 
   /**
