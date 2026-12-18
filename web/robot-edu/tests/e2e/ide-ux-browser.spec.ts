@@ -330,7 +330,9 @@ test('Blockly: a closed flyout leaves nothing behind; drag, scroll, pan, zoom, c
 
   // Leave and come back.
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await page.getByRole('dialog', { name: 'Navigation' }).getByRole('button', { name: 'Coding Studio' }).click();
+  // On a lab route the Coding Studio group is already open by itself; a click would close it.
+  const studio = page.getByRole('dialog', { name: 'Navigation' }).getByRole('button', { name: 'Coding Studio' });
+  if ((await studio.getAttribute('aria-expanded')) !== 'true') await studio.click();
   await page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Python Lab' }).click();
   await expect(page.getByRole('button', { name: 'Format Code' })).toBeVisible();
   await page.goto('/blockly-lab');
