@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { closeCompletion, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete';
 import { python } from '@codemirror/lang-python';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import reference from '../data/robotApiReference.json';
-import { activeArgumentIndex, hoverAt, importedMembers, importedModules, INTELLISENSE_SOURCES, pythonDiagnostics, pythonIntelliSense, signatureAt, splitParameters } from './pythonIntelliSense';
+import { activeArgumentIndex, hoverAt, importedMembers, importedModules, INTELLISENSE_SOURCES, pythonDiagnostics, pythonIntelliSense, signatureAt, splitParameters, userClasses } from './pythonIntelliSense';
 
 const views: EditorView[] = [];
 afterEach(() => { while (views.length) views.pop()!.destroy(); document.body.innerHTML = ''; });
@@ -155,6 +155,20 @@ describe('diagnostics', () => {
     const ok = 'import math as m\nfrom time import sleep as nap\nLIMIT = 3\ndef f(a, b=2, *rest, **kw):\n    c = a + b\n    return [x * 2 for x in rest if x]\nclass A:\n    def go(self):\n        return self\nfor i, (p, q) in enumerate([(1, 2)]):\n    print(i, p, q, f(1), A().go(), m.pi, nap, LIMIT)\ntry:\n    pass\nexcept ValueError as err:\n    print(err)\nwith open("x") as fh:\n    pass\nfn = lambda t: t\nprint(fn(1), len([1]))';
     expect(pythonDiagnostics(state(ok))).toEqual([]);
     expect(pythonDiagnostics(state('from math import *\nprint(unknown)'))).toEqual([]);
+  });
+  it('a slow first parse never turns a valid program into a syntax error', () => {
+    // CodeMirror gives the first parse of a new state ~20 ms; on a slow or busy machine that runs out and the state keeps a tree cut short, ending in an error node
+    const valid = 'import math as m\nLIMIT = 3\ntry:\n    pass\nexcept ValueError as err:\n    print(err)\nwith open("x") as fh:\n    pass\nprint(m.pi, LIMIT)';
+    const real = Date.now.bind(Date); let clock = 0;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => { clock += 8; return real() + clock; });
+    let slow: EditorState;
+    try { slow = EditorState.create({ doc: valid, selection: { anchor: valid.length }, extensions: [python(), pythonIntelliSense] }); } finally { spy.mockRestore(); }
+    expect(syntaxTreeAvailable(slow, slow.doc.length)).toBe(false);          // the precondition: the state really holds a cut tree
+    expect(pythonDiagnostics(slow)).toEqual([]);
+    expect(userClasses(slow).size).toBe(0);
+    // and a genuinely broken program is still reported, whatever the speed
+    const broken = EditorState.create({ doc: 'def f(:\n    pass', extensions: [python(), pythonIntelliSense] });
+    expect(pythonDiagnostics(broken).some((d) => d.source === 'syntax')).toBe(true);
   });
   it('imports: stdlib silent, third-party is information, lerobot is a warning', () => {
     expect(pythonDiagnostics(state('import math\nimport time\nfrom collections import deque\nprint(math, time, deque)'))).toEqual([]);

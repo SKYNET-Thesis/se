@@ -1,6 +1,6 @@
 import { acceptCompletion, autocompletion, snippetCompletion, type Completion, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete';
 import { globalCompletion, localCompletionSource } from '@codemirror/lang-python';
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import { Prec, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, hoverTooltip, keymap, showTooltip, type Tooltip } from '@codemirror/view';
@@ -21,6 +21,14 @@ import { JOINT_NAMES, jointNameSource, ROBOT_API_NAMES, robotMemberSource } from
  */
 
 type TreeNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
+
+/**
+ * The syntax tree of the WHOLE program. `syntaxTree(state)` is only what the editor has applied so far: CodeMirror gives the first parse of a new state about 20 ms, and
+ * when that runs out (a slow or busy machine) the tree is cut there and ends in a zero-length error node, which looks like a syntax error on a valid line. The parser
+ * finishes the rest in the background, but `state` keeps the cut tree until a transaction applies the new one; `ensureSyntaxTree` returns the finished tree directly.
+ */
+const PARSE_BUDGET_MS = 500;
+const treeOf = (state: EditorState) => ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
 interface Member { name: string; kind?: string; signature?: string; doc?: string }
 interface StdModule { name: string; doc: string; members: Member[] }
 interface LeClass { module: string; name: string; aliases: string[]; bases: string[]; doc: string; methods: Array<{ name: string; signature: string; doc: string; property: boolean }>; fields: Array<{ name: string; type: string }> }
@@ -77,7 +85,7 @@ export function activeArgumentIndex(source: string): number {
   return index;
 }
 
-const inStringOrComment = (state: EditorState, pos: number) => { const name = syntaxTree(state).resolveInner(pos, -1).name; return name === 'String' || name === 'Comment' || name === 'FormatString' || name === 'ContinuedString'; };
+const inStringOrComment = (state: EditorState, pos: number) => { const name = treeOf(state).resolveInner(pos, -1).name; return name === 'String' || name === 'Comment' || name === 'FormatString' || name === 'ContinuedString'; };
 
 /** `import math`, `import math as m`, `import a, b`: alias -> module. */
 export function importedModules(source: string): Map<string, string> {
@@ -120,7 +128,7 @@ interface UserClass { name: string; methods: Array<{ name: string; parameters: s
 /** Classes defined in the program, from the syntax tree: their methods and the attributes assigned to `self`. */
 export function userClasses(state: EditorState): Map<string, UserClass> {
   const classes = new Map<string, UserClass>();
-  syntaxTree(state).iterate({ enter(node) {
+  treeOf(state).iterate({ enter(node) {
     if (node.name !== 'ClassDefinition') return;
     const name = node.node.getChild('VariableName'); if (!name) return;
     const body = state.sliceDoc(node.from, node.to);
@@ -134,7 +142,7 @@ export function userClasses(state: EditorState): Map<string, UserClass> {
 /** `def name(params)` of a function defined in the program. */
 function userFunction(state: EditorState, name: string): string | null {
   let found: string | null = null;
-  syntaxTree(state).iterate({ enter(node) {
+  treeOf(state).iterate({ enter(node) {
     if (found || node.name !== 'FunctionDefinition') return;
     const id = node.node.getChild('VariableName'); const params = node.node.getChild('ParamList');
     if (id && params && state.sliceDoc(id.from, id.to) === name) found = state.sliceDoc(params.from, params.to);
@@ -195,7 +203,7 @@ export const memberSource: CompletionSource = (context) => {
 
   const classes = userClasses(context.state);
   if (object === 'self') {
-    let owner: UserClass | undefined; let at: TreeNode | null = syntaxTree(context.state).resolveInner(context.pos, -1);
+    let owner: UserClass | undefined; let at: TreeNode | null = treeOf(context.state).resolveInner(context.pos, -1);
     while (at && at.name !== 'ClassDefinition') at = at.parent;
     const id = at?.getChild('VariableName'); if (id) owner = classes.get(context.state.sliceDoc(id.from, id.to));
     if (owner) return done([...owner.methods.filter((m) => m.name !== '__init__').map((m): Completion => ({ label: m.name, type: 'method', detail: `(${m.parameters.replace(/^self,?\s*/, '')})` })), ...owner.attributes.map((a): Completion => ({ label: a, type: 'property' }))]);
@@ -287,7 +295,7 @@ function describeCallee(state: EditorState, callee: string): { signature: string
 
 /** The call the cursor is inside, e.g. `robot.move_joint("elbow_flex", |` -> signature with argument 2 active. */
 export function signatureAt(state: EditorState): SignatureInfo | null {
-  const pos = state.selection.main.head; let node: TreeNode | null = syntaxTree(state).resolveInner(pos, -1);
+  const pos = state.selection.main.head; let node: TreeNode | null = treeOf(state).resolveInner(pos, -1);
   for (let hops = 0; node && hops < 40; hops += 1, node = node.parent) {
     if (node.name !== 'ArgList') continue;
     const closed = state.sliceDoc(node.to - 1, node.to) === ')';
@@ -424,8 +432,9 @@ function robotCallDiagnostics(state: EditorState, command: string, list: { from:
  *  Parse tree + the reference files only; nothing is executed and there are no guesses: when information is missing, nothing is reported. */
 export function pythonDiagnostics(state: EditorState): Diagnostic[] {
   const found: Diagnostic[] = []; const end = state.doc.length; const source = state.doc.toString();
+  if (!syntaxTreeAvailable(state, end) && !ensureSyntaxTree(state, end, PARSE_BUDGET_MS)) return found;   // no complete tree yet: report nothing rather than a guess
   const star = /^\s*from\s+\S+\s+import\s+\*/m.test(source); const bound = boundNames(source);
-  syntaxTree(state).iterate({ enter(node) {
+  treeOf(state).iterate({ enter(node) {
     if (found.length >= 40) return false;
     if (node.type.isError) {
       const from = Math.min(node.from, Math.max(0, end - 1)); const to = Math.max(Math.min(end, node.to), Math.min(end, from + 1));
