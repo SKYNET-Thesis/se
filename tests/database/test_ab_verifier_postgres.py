@@ -24,13 +24,13 @@ class StaticTests(unittest.TestCase):
         manifest = json.loads((ROOT / "database/migrations/manifest.json").read_text())
         ab, aa = scopes["AB"], scopes["AA"]
         self.assertEqual(ab["versions"], [abv.VERSION])
-        self.assertEqual(manifest["migrations"][-2]["version"], abv.VERSION)
+        self.assertEqual(manifest["migrations"][-3]["version"], abv.VERSION)
         self.assertEqual(ab["requiresApplied"], aa["requiresApplied"] + aa["versions"])
-        self.assertEqual(ab["requiresApplied"] + ab["versions"], [m["version"] for m in manifest["migrations"]][:-1])   # AC follows AB
+        self.assertEqual(ab["requiresApplied"] + ab["versions"], [m["version"] for m in manifest["migrations"]][:-2])   # AC and AD follow AB
         self.assertEqual(ab["excludedVersions"], ["20261116_m_revoke_public_temp_privilege"])
         sha = hashlib.sha256(SQL.read_bytes()).hexdigest()
         self.assertEqual(ab["sha256"], {abv.VERSION: sha})
-        self.assertEqual(manifest["migrations"][-2]["sha256"], sha)
+        self.assertEqual(manifest["migrations"][-3]["sha256"], sha)
         self.assertTrue(ab["productionStatus"].startswith("PROPOSED, NOT APPROVED"))
         self.assertEqual(ab["expectedCatalogBefore"], aa["expectedCatalogAfter"])
         self.assertEqual({k: ab["expectedCatalogAfter"][k] - ab["expectedCatalogBefore"][k] for k in ab["expectedCatalogAfter"]}, {"tables": 1, "rls_enabled": 1, "policies": 1, "triggers": 0, "functions": 0})

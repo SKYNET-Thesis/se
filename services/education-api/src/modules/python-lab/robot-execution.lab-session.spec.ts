@@ -62,6 +62,6 @@ describe("Lab Session view of the station: HTTP", () => {
   });
   it("passes the verified Operator and the authenticated device to the service", async () => {
     await request(app.getHttpServer()).get("/devices/me/robot-executions/lab-session").set("X-Operator-Token", "operator-jwt").expect(200);
-    expect(svc.labSession).toHaveBeenCalledWith(device, expect.objectContaining({ vistaUserId: "teacher-1" }));
+    expect(svc.labSession).toHaveBeenCalledWith(device, expect.objectContaining({ vistaUserId: "teacher-1" }), undefined);   // no `sources` asked: the service defaults to ASSIGNMENT only
   });
 });

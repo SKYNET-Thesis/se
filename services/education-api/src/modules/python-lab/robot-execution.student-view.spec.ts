@@ -11,7 +11,7 @@ describe("projectForStudent: what a Student may see of an execution", () => {
   it("never carries the robot, device, classroom, plan or its hash", () => {
     const text = JSON.stringify(projectForStudent(row({ result_code: "ANYTHING_FROM_THE_EDGE", state: "FAILED" })));
     for (const secret of ["robot-SECRET", "device-SECRET", "sha-SECRET", "class-1", "org-A", "lab_session", "robotId", "planSha256", "classroomId", "steps\":[{", "ANYTHING_FROM_THE_EDGE"]) expect(text).not.toContain(secret);
-    expect(Object.keys(projectForStudent(row())).sort()).toEqual(["createdAt", "engine", "finishedAt", "id", "note", "physical", "startBefore", "state", "stepsDone", "submissionId"]);
+    expect(Object.keys(projectForStudent(row())).sort()).toEqual(["codingStudioRequestId", "createdAt", "engine", "finishedAt", "id", "note", "physical", "sourceType", "startBefore", "state", "stepsDone", "submissionId"]);
   });
   it("keeps each backend state as it is (nothing is promoted or invented) and says whether it was a real robot", () => {
     for (const state of ["APPROVED", "CLAIMED", "RUNNING", "COMPLETED", "FAILED", "STOPPED", "TIMED_OUT", "CANCELLED"]) expect(projectForStudent(row({ state })).state).toBe(state);

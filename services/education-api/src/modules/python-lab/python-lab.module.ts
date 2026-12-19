@@ -8,6 +8,8 @@ import { PythonLabSubmissionService } from "./python-lab-submission.service";
 import { LearningModule } from "../learning/learning.module";
 import { RobotExecutionController, RobotExecutionDeviceController } from "./robot-execution.controller";
 import { RobotExecutionService } from "./robot-execution.service";
+import { CodingStudioController } from "./coding-studio.controller";
+import { CodingStudioService } from "./coding-studio.service";
 
-@Module({ imports: [IdentityModule, DevicesModule, LearningModule, NotificationsModule], controllers: [PythonLabController, PythonLabDeviceController, RobotExecutionController, RobotExecutionDeviceController], providers: [PythonLabService, PythonLabSubmissionService, RobotExecutionService] })
+@Module({ imports: [IdentityModule, DevicesModule, LearningModule, NotificationsModule], controllers: [PythonLabController, PythonLabDeviceController, RobotExecutionController, RobotExecutionDeviceController, CodingStudioController], providers: [PythonLabService, PythonLabSubmissionService, RobotExecutionService, CodingStudioService] })
 export class PythonLabModule {}
