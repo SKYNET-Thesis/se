@@ -1,0 +1,620 @@
+{
+ "package": "lerobot",
+ "version": "0.6.1",
+ "source": "https://github.com/huggingface/lerobot",
+ "docs": "https://huggingface.co/docs/lerobot",
+ "executable": false,
+ "note": "Reference only. LeRobot is NOT installed in the Student sandbox: nothing here can run in Python Lab.",
+ "classes": [
+  {
+   "module": "lerobot.robots.so_follower",
+   "name": "SOFollower",
+   "aliases": [
+    "SO100Follower",
+    "SO101Follower"
+   ],
+   "bases": [
+    "Robot"
+   ],
+   "doc": "Generic SO follower base implementing common functionality for SO-100/101/10X. Designed to be subclassed with a per-hardware-model `config_class` and `name`.",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(config: SOFollowerRobotConfig)",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "observation_features",
+     "signature": "() -> dict[str, type | tuple]",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "action_features",
+     "signature": "() -> dict[str, type]",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "is_connected",
+     "signature": "() -> bool",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "connect",
+     "signature": "(calibrate: bool = True) -> None",
+     "doc": "We assume that at connection time, arm is in a rest position, and torque can be safely disabled to run calibration.",
+     "property": false
+    },
+    {
+     "name": "is_calibrated",
+     "signature": "() -> bool",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "calibrate",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "configure",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "setup_motors",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "get_observation",
+     "signature": "() -> RobotObservation",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "send_action",
+     "signature": "(action: RobotAction) -> RobotAction",
+     "doc": "Command arm to move to a target joint configuration.",
+     "property": false
+    },
+    {
+     "name": "disconnect",
+     "signature": "()",
+     "doc": "",
+     "property": false
+    }
+   ],
+   "fields": []
+  },
+  {
+   "module": "lerobot.robots.so_follower",
+   "name": "SOFollowerRobotConfig",
+   "aliases": [
+    "SO101FollowerConfig",
+    "SO100FollowerConfig"
+   ],
+   "bases": [
+    "RobotConfig",
+    "SOFollowerConfig"
+   ],
+   "doc": "",
+   "methods": [],
+   "fields": []
+  },
+  {
+   "module": "lerobot.robots.so_follower",
+   "name": "SOFollowerConfig",
+   "aliases": [],
+   "bases": [],
+   "doc": "Base configuration class for SO Follower robots.",
+   "methods": [],
+   "fields": [
+    {
+     "name": "port",
+     "type": "str"
+    },
+    {
+     "name": "disable_torque_on_disconnect",
+     "type": "bool"
+    },
+    {
+     "name": "max_relative_target",
+     "type": "float | dict[str, float] | None"
+    },
+    {
+     "name": "cameras",
+     "type": "dict[str, CameraConfig]"
+    },
+    {
+     "name": "use_degrees",
+     "type": "bool"
+    },
+    {
+     "name": "position_p_coefficient",
+     "type": "int"
+    },
+    {
+     "name": "position_i_coefficient",
+     "type": "int"
+    },
+    {
+     "name": "position_d_coefficient",
+     "type": "int"
+    },
+    {
+     "name": "num_read_retries",
+     "type": "int"
+    }
+   ]
+  },
+  {
+   "module": "lerobot.robots",
+   "name": "Robot",
+   "aliases": [],
+   "bases": [
+    "abc.ABC"
+   ],
+   "doc": "The base abstract class for all LeRobot-compatible robots.",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(config: RobotConfig)",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "observation_features",
+     "signature": "() -> dict",
+     "doc": "A dictionary describing the structure and types of the observations produced by the robot. Its structure (keys) should match the structure of what is returned by :pymeth:`get_observation`. Values for the dict should either be:     - The typ",
+     "property": true
+    },
+    {
+     "name": "action_features",
+     "signature": "() -> dict",
+     "doc": "A dictionary describing the structure and types of the actions expected by the robot. Its structure (keys) should match the structure of what is passed to :pymeth:`send_action`. Values for the dict should be the type of the value if it's a ",
+     "property": true
+    },
+    {
+     "name": "is_connected",
+     "signature": "() -> bool",
+     "doc": "Whether the robot is currently connected or not. If `False`, calling :pymeth:`get_observation` or :pymeth:`send_action` should raise an error.",
+     "property": true
+    },
+    {
+     "name": "connect",
+     "signature": "(calibrate: bool = True) -> None",
+     "doc": "Establish communication with the robot.",
+     "property": false
+    },
+    {
+     "name": "is_calibrated",
+     "signature": "() -> bool",
+     "doc": "Whether the robot is currently calibrated or not. Should be always `True` if not applicable",
+     "property": true
+    },
+    {
+     "name": "calibrate",
+     "signature": "() -> None",
+     "doc": "Calibrate the robot if applicable. If not, this should be a no-op.",
+     "property": false
+    },
+    {
+     "name": "configure",
+     "signature": "() -> None",
+     "doc": "Apply any one-time or runtime configuration to the robot. This may include setting motor parameters, control modes, or initial state.",
+     "property": false
+    },
+    {
+     "name": "get_observation",
+     "signature": "() -> RobotObservation",
+     "doc": "Retrieve the current observation from the robot.",
+     "property": false
+    },
+    {
+     "name": "send_action",
+     "signature": "(action: RobotAction) -> RobotAction",
+     "doc": "Send an action command to the robot.",
+     "property": false
+    },
+    {
+     "name": "disconnect",
+     "signature": "() -> None",
+     "doc": "Disconnect from the robot and perform any necessary cleanup.",
+     "property": false
+    }
+   ],
+   "fields": [
+    {
+     "name": "config_class",
+     "type": "builtins.type[RobotConfig]"
+    },
+    {
+     "name": "name",
+     "type": "str"
+    }
+   ]
+  },
+  {
+   "module": "lerobot.teleoperators.so_leader",
+   "name": "SOLeader",
+   "aliases": [],
+   "bases": [
+    "Teleoperator"
+   ],
+   "doc": "Generic SO leader base for SO-100/101/10X teleoperators.",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(config: SOLeaderTeleopConfig)",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "action_features",
+     "signature": "() -> dict[str, type]",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "feedback_features",
+     "signature": "() -> dict[str, type]",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "is_connected",
+     "signature": "() -> bool",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "connect",
+     "signature": "(calibrate: bool = True) -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "is_calibrated",
+     "signature": "() -> bool",
+     "doc": "",
+     "property": true
+    },
+    {
+     "name": "calibrate",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "configure",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "enable_torque",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "disable_torque",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "setup_motors",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "get_action",
+     "signature": "() -> dict[str, float]",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "send_feedback",
+     "signature": "(feedback: dict[str, float]) -> None",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "disconnect",
+     "signature": "() -> None",
+     "doc": "",
+     "property": false
+    }
+   ],
+   "fields": []
+  },
+  {
+   "module": "lerobot.teleoperators",
+   "name": "Teleoperator",
+   "aliases": [],
+   "bases": [
+    "abc.ABC"
+   ],
+   "doc": "The base abstract class for all LeRobot-compatible teleoperation devices.",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(config: TeleoperatorConfig)",
+     "doc": "",
+     "property": false
+    },
+    {
+     "name": "action_features",
+     "signature": "() -> dict",
+     "doc": "A dictionary describing the structure and types of the actions produced by the teleoperator. Its structure (keys) should match the structure of what is returned by :pymeth:`get_action`. Values for the dict should be the type of the value if",
+     "property": true
+    },
+    {
+     "name": "feedback_features",
+     "signature": "() -> dict",
+     "doc": "A dictionary describing the structure and types of the feedback actions expected by the robot. Its structure (keys) should match the structure of what is passed to :pymeth:`send_feedback`. Values for the dict should be the type of the value",
+     "property": true
+    },
+    {
+     "name": "is_connected",
+     "signature": "() -> bool",
+     "doc": "Whether the teleoperator is currently connected or not. If `False`, calling :pymeth:`get_action` or :pymeth:`send_feedback` should raise an error.",
+     "property": true
+    },
+    {
+     "name": "connect",
+     "signature": "(calibrate: bool = True) -> None",
+     "doc": "Establish communication with the teleoperator.",
+     "property": false
+    },
+    {
+     "name": "is_calibrated",
+     "signature": "() -> bool",
+     "doc": "Whether the teleoperator is currently calibrated or not. Should be always `True` if not applicable",
+     "property": true
+    },
+    {
+     "name": "calibrate",
+     "signature": "() -> None",
+     "doc": "Calibrate the teleoperator if applicable. If not, this should be a no-op.",
+     "property": false
+    },
+    {
+     "name": "configure",
+     "signature": "() -> None",
+     "doc": "Apply any one-time or runtime configuration to the teleoperator. This may include setting motor parameters, control modes, or initial state.",
+     "property": false
+    },
+    {
+     "name": "get_action",
+     "signature": "() -> RobotAction",
+     "doc": "Retrieve the current action from the teleoperator.",
+     "property": false
+    },
+    {
+     "name": "send_feedback",
+     "signature": "(feedback: dict[str, Any]) -> None",
+     "doc": "Send a feedback action command to the teleoperator.",
+     "property": false
+    },
+    {
+     "name": "disconnect",
+     "signature": "() -> None",
+     "doc": "Disconnect from the teleoperator and perform any necessary cleanup.",
+     "property": false
+    }
+   ],
+   "fields": [
+    {
+     "name": "config_class",
+     "type": "builtins.type[TeleoperatorConfig]"
+    },
+    {
+     "name": "name",
+     "type": "str"
+    }
+   ]
+  },
+  {
+   "module": "lerobot.cameras.opencv",
+   "name": "OpenCVCamera",
+   "aliases": [],
+   "bases": [
+    "Camera"
+   ],
+   "doc": "Manages camera interactions using OpenCV for efficient frame recording.",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(config: OpenCVCameraConfig)",
+     "doc": "Initializes the OpenCVCamera instance.",
+     "property": false
+    },
+    {
+     "name": "is_connected",
+     "signature": "() -> bool",
+     "doc": "Checks if the camera is currently connected and opened.",
+     "property": true
+    },
+    {
+     "name": "connect",
+     "signature": "(warmup: bool = True) -> None",
+     "doc": "Connects to the OpenCV camera specified in the configuration.",
+     "property": false
+    },
+    {
+     "name": "find_cameras",
+     "signature": "() -> list[dict[str, Any]]",
+     "doc": "Detects available OpenCV cameras connected to the system.",
+     "property": false
+    },
+    {
+     "name": "read",
+     "signature": "(color_mode: ColorMode | None = None) -> NDArray[Any]",
+     "doc": "Reads a single frame synchronously from the camera.",
+     "property": false
+    },
+    {
+     "name": "async_read",
+     "signature": "(timeout_ms: float = 200) -> NDArray[Any]",
+     "doc": "Reads the latest available frame asynchronously.",
+     "property": false
+    },
+    {
+     "name": "read_latest",
+     "signature": "(max_age_ms: int = 500) -> NDArray[Any]",
+     "doc": "Return the most recent frame captured immediately (Peeking).",
+     "property": false
+    },
+    {
+     "name": "disconnect",
+     "signature": "() -> None",
+     "doc": "Disconnects from the camera and cleans up resources.",
+     "property": false
+    }
+   ],
+   "fields": []
+  },
+  {
+   "module": "lerobot.datasets",
+   "name": "LeRobotDataset",
+   "aliases": [],
+   "bases": [
+    "torch.utils.data.Dataset"
+   ],
+   "doc": "",
+   "methods": [
+    {
+     "name": "__init__",
+     "signature": "(repo_id: str, root: str | Path | None = None, episodes: list[int] | None = None, episode_filter: Callable[[dict], bool] | None = None, image_transforms: Callable | None = None, delta_timestamps: dict[str, list[float]] | None = None, tolerance_s: float = 0.0001, revision: str | None = None, force_cache_sync: bool = False, download_videos: bool = True, video_backend: str | None = None, return_uint8: bool = False, depth_output_unit: str = DEFAULT_DEPTH_UNIT, batch_encoding_size: int = 1, rgb_encoder: RGBEncoderConfig | None = None, depth_encoder: DepthEncoderConfig | None = None, encoder_threads: int | None = None, streaming_encoding: bool = False, encoder_queue_maxsize: int = 30, *, token: str | bool | None = None)",
+     "doc": "2 modes are available for instantiating this class, depending on 2 different use cases:",
+     "property": false
+    },
+    {
+     "name": "fps",
+     "signature": "() -> int",
+     "doc": "Frames per second used during data collection.",
+     "property": true
+    },
+    {
+     "name": "depth_output_unit",
+     "signature": "() -> str",
+     "doc": "Physical unit (``\"m\"`` or ``\"mm\"``) depth maps and statistics are returned in on read.",
+     "property": true
+    },
+    {
+     "name": "num_frames",
+     "signature": "() -> int",
+     "doc": "Number of frames in selected episodes.",
+     "property": true
+    },
+    {
+     "name": "num_episodes",
+     "signature": "() -> int",
+     "doc": "Number of episodes selected.",
+     "property": true
+    },
+    {
+     "name": "features",
+     "signature": "() -> dict[str, dict]",
+     "doc": "Feature specification dict mapping feature names to their type/shape metadata.",
+     "property": true
+    },
+    {
+     "name": "hf_dataset",
+     "signature": "() -> datasets.Dataset",
+     "doc": "The underlying Hugging Face Dataset object",
+     "property": true
+    },
+    {
+     "name": "absolute_to_relative_idx",
+     "signature": "() -> dict[int, int] | None",
+     "doc": "Mapping from absolute frame indices to HF dataset row positions.",
+     "property": true
+    },
+    {
+     "name": "add_frame",
+     "signature": "(frame: dict) -> None",
+     "doc": "Add a single frame to the current episode buffer.",
+     "property": false
+    },
+    {
+     "name": "save_episode",
+     "signature": "(episode_data: dict | None = None, parallel_encoding: bool = True) -> None",
+     "doc": "Save the current episode buffer to disk.",
+     "property": false
+    },
+    {
+     "name": "clear_episode_buffer",
+     "signature": "(delete_images: bool = True) -> None",
+     "doc": "Discard the current episode buffer without saving.",
+     "property": false
+    },
+    {
+     "name": "has_pending_frames",
+     "signature": "() -> bool",
+     "doc": "Check if there are unsaved frames in the episode buffer.",
+     "property": false
+    },
+    {
+     "name": "finalize",
+     "signature": "()",
+     "doc": "Flush all pending work and close writers.",
+     "property": false
+    },
+    {
+     "name": "select_columns",
+     "signature": "(column_names: str | list[str])",
+     "doc": "Select specific columns from the underlying dataset.",
+     "property": false
+    },
+    {
+     "name": "get_raw_item",
+     "signature": "(idx) -> dict",
+     "doc": "Get a raw frame without image transforms applied.",
+     "property": false
+    },
+    {
+     "name": "set_image_transforms",
+     "signature": "(image_transforms: Callable | None) -> None",
+     "doc": "Replace the transform applied to visual observations.",
+     "property": false
+    },
+    {
+     "name": "clear_image_transforms",
+     "signature": "() -> None",
+     "doc": "Remove the transform applied to visual observations.",
+     "property": false
+    },
+    {
+     "name": "push_to_hub",
+     "signature": "(branch: str | None = None, tags: list | None = None, license: str | None = 'apache-2.0', tag_version: bool = True, push_videos: bool = True, private: bool | None = None, allow_patterns: list[str] | str | None = None, upload_large_folder: bool = False, **card_kwargs) -> None",
+     "doc": "Upload the dataset to the Hugging Face Hub.",
+     "property": false
+    },
+    {
+     "name": "create",
+     "signature": "(repo_id: str, fps: int, features: dict, root: str | Path | None = None, robot_type: str | None = None, use_videos: bool = True, tolerance_s: float = 0.0001, image_writer_processes: int = 0, image_writer_threads: int = 0, video_backend: str | None = None, batch_encoding_size: int = 1, rgb_encoder: RGBEncoderConfig | None = None, depth_encoder: DepthEncoderConfig | None = None, metadata_buffer_size: int = 10, streaming_encoding: bool = False, encoder_queue_maxsize: int = 30, encoder_threads: int | None = None, video_files_size_in_mb: int | None = None, data_files_size_in_mb: int | None = None) -> 'LeRobotDataset'",
+     "doc": "Create a new LeRobotDataset from scratch for recording data.",
+     "property": false
+    },
+    {
+     "name": "resume",
+     "signature": "(repo_id: str, root: str | Path | None = None, tolerance_s: float = 0.0001, revision: str | None = None, force_cache_sync: bool = False, video_backend: str | None = None, batch_encoding_size: int = 1, rgb_encoder: RGBEncoderConfig | None = None, depth_encoder: DepthEncoderConfig | None = None, encoder_threads: int | None = None, image_writer_processes: int = 0, image_writer_threads: int = 0, streaming_encoding: bool = False, encoder_queue_maxsize: int = 30, *, token: str | bool | None = None) -> 'LeRobotDataset'",
+     "doc": "Resume recording on an existing dataset.",
+     "property": false
+    }
+   ],
+   "fields": []
+  }
+ ]
+}
