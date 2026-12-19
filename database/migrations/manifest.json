@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "72c48c85895ae88a2babc4ea7cce5a3c34ec257c",
+  "sourceCommit": "09b9e47fc514c98f1eaee339a9cd41afeb3bf062",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -152,6 +152,12 @@
       "path": "database/migrations/20261213_ac_robot_execution_queue.sql",
       "sha256": "dd13353877559393f4af5201f828952d9c9084594b56c359b3b59f058bfa49ac",
       "order": 25
+    },
+    {
+      "version": "20261220_ad_coding_studio_requests",
+      "path": "database/migrations/20261220_ad_coding_studio_requests.sql",
+      "sha256": "2d356ece5c43ea05d186fd6d8e9754abc538038eba378f83b355aed24ba5e00d",
+      "order": 26
     }
   ]
 }
