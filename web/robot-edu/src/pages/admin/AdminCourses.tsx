@@ -8,7 +8,7 @@ import {
   PlusIcon,
   UploadIcon,
 } from 'lucide-react';
-import { Button } from '../../components/ui/Button';
+import { Button, CLEAR_GHOST } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { catalogApi, type ApiCourse } from '../../lib/api';
@@ -127,7 +127,7 @@ export function AdminCourses() {
           <section aria-label="Course builder resources" className="mt-3 flex flex-wrap items-center gap-1">
             <Button
               size="sm"
-              variant="ghost"
+              variant="ghost" className={CLEAR_GHOST}
               icon={<BookOpenIcon className="h-4 w-4" aria-hidden />}
               disabled={!firstVisibleCourse}
               onClick={() => {
@@ -137,10 +137,10 @@ export function AdminCourses() {
             >
               Open Course Builder
             </Button>
-            <Button size="sm" variant="ghost" icon={<FolderOpenIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
+            <Button size="sm" variant="ghost" className={CLEAR_GHOST} icon={<FolderOpenIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
               Open File Library
             </Button>
-            <Button size="sm" variant="ghost" icon={<LibraryIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
+            <Button size="sm" variant="ghost" className={CLEAR_GHOST} icon={<LibraryIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
               Open Asset Library
             </Button>
           </section>
@@ -156,14 +156,14 @@ export function AdminCourses() {
             </Button>
             <Button
               size="sm"
-              variant="ghost"
+              variant="ghost" className={CLEAR_GHOST}
               onClick={() => openBuilder(course.id, 'details')}
             >
               Edit details
             </Button>
             <Button
               size="sm"
-              variant="ghost"
+              variant="ghost" className={CLEAR_GHOST}
               icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
               aria-label={`Export ${course.title}`}
               onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
@@ -187,7 +187,7 @@ export function AdminCourses() {
             )}
             <Button
               size="sm"
-              variant="ghost"
+              variant="ghost" className={CLEAR_GHOST}
               onClick={() => setCourseToArchive(course)}
               disabled={course.status === 'archived'}
             >

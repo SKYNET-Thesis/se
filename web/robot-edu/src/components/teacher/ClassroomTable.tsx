@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { ApiTeachingClassroom } from '../../lib/api';
 import { awaitingSubmissionsPath } from '../../queries/teacherSubmissionsModel';
 import { cn } from '../../utils/cn';
+import { CLEAR_GHOST } from '../ui/Button';
 import { LinkButton } from '../ui/LinkButton';
 import { ATTENTION_TEXT } from '../ui/statusTones';
 
@@ -45,7 +46,7 @@ export function ClassroomTable({ rooms, toReview, showCode = false }: ClassroomT
               <td className="px-3 py-3 text-right tabular-nums text-ink-muted">{room.student_count}</td>
               <td className="px-3 py-3 text-right tabular-nums text-ink-muted">{room.assignment_count}</td>
               {toReview && <td className="px-3 py-3 text-right tabular-nums"><ToReview room={room} count={toReview[index]} /></td>}
-              <td className="px-3 py-3 text-right"><LinkButton to={`/teacher/classes/${room.id}`} size="sm" variant="ghost" aria-label={`Open ${room.name}`}>Open</LinkButton></td>
+              <td className="px-3 py-3 text-right"><LinkButton to={`/teacher/classes/${room.id}`} size="sm" variant="ghost" className={CLEAR_GHOST} aria-label={`Open ${room.name}`}>Open</LinkButton></td>
             </tr>
           ))}
         </tbody>

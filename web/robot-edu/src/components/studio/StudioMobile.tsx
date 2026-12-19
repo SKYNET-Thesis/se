@@ -37,7 +37,7 @@ export function StudioMobile({ record }: {record: ProgramRecord;}) {
 
       <section className="rounded-lg border border-line bg-surface p-4">
         <h2 className="mb-2 text-sm font-semibold text-ink">What this program does</h2>
-        {errors > 0 && <p className="mb-2 text-[13px] text-danger">{errors} error{errors > 1 ? 's' : ''} need fixing on a larger screen.</p>}
+        {errors > 0 && <p className="mb-2 text-[13px] text-danger">{errors} error{errors > 1 ? 's need' : ' needs'} fixing on a larger screen.</p>}
         {generation && generation.program.commands.length ? <CommandTree commands={generation.program.commands} /> : <p className="text-[13px] text-ink-muted">No commands yet.</p>}
       </section>
 

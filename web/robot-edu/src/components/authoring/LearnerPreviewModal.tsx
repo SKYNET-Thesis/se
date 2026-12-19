@@ -99,7 +99,7 @@ export function LearnerPreviewModal({
           <div className="flex items-center gap-2">
             <EyeIcon className="h-4 w-4 text-accent-ink shrink-0" />
             <span>
-              <strong>Student View Mode:</strong> You are seeing the published curriculum flow and activity sequence.
+              <strong>Student View Mode:</strong> You are seeing the course as a student would, plus content that is still in Draft.
             </span>
           </div>
           <Badge tone="ok">Student Preview</Badge>

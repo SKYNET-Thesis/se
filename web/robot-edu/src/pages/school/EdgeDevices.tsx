@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { Button, CLEAR_GHOST } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
@@ -124,7 +124,7 @@ export function EdgeDevices() {
                         {actionsFor(d.status).includes('resume') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`r${d.id}`, () => edgeDevicesApi.resume(token, orgId, d.id))}>Resume</Button>}
                         {actionsFor(d.status).includes('reenroll') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`e${d.id}`, async () => { const r = await edgeDevicesApi.reenroll(token, orgId, d.id); setIssued({ deviceName: d.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(d.robotId) }); setCopied(false); })}>Re-enroll</Button>}
                         {d.robotId && d.status !== 'revoked' && robots.some((r) => r.id !== d.robotId) && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => { const next = robots.find((r) => r.id !== d.robotId); setChanging({ id: d.id, robotId: next?.id ?? '', name: next ? `${next.name} station` : '', error: null }); }}>Change robot</Button>}
-                        {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
+                        {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="ghost" className={CLEAR_GHOST} disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
                       </div>
                       {changing?.id === d.id && (
                         <div className="mt-2 w-72 max-w-full space-y-2 rounded border border-line p-2" role="group" aria-label={`Change the robot of ${d.name}`}>
