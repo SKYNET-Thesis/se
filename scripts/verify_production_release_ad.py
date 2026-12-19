@@ -89,6 +89,8 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     check("source CHECK ties each source_type to exactly its own reference", len(chk) == 1 and "CODING_STUDIO" in chk[0] and "ASSIGNMENT" in chk[0], json.dumps(chk))
     legacy = base.query(url, f"SELECT count(*) FROM public.{TABLE} WHERE source_type <> 'ASSIGNMENT' OR coding_studio_request_id IS NOT NULL")
     check("every pre-existing execution is still an ASSIGNMENT execution", int(legacy) == 0, str(legacy))
+    uidx = base.query(url, f"SELECT COALESCE(json_agg(indexdef),'[]'::json)::text FROM pg_indexes WHERE schemaname='public' AND tablename='{TABLE}' AND indexname='ux_python_robot_executions_one_open_per_coding_request'")
+    check("partial UNIQUE index: one open approval per Coding Studio revision", len(uidx) == 1 and "UNIQUE" in uidx[0] and "(coding_studio_request_id)" in uidx[0] and "'APPROVED'" in uidx[0], json.dumps(uidx))
     new_rows = base.query(url, "SELECT (SELECT count(*) FROM public.coding_studio_requests)::int + (SELECT count(*) FROM public.coding_studio_request_events)::int")
     check("the new tables are empty after the release", int(new_rows) == 0, str(new_rows))
 
