@@ -20,6 +20,8 @@ import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
 import { starterWorkspaceOf, canSubmit, describeFailure, isActive, isTerminal, STATE_LABEL, stateTone, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { SubmitForReviewDialog } from '../components/learning/SubmitForReviewDialog';
+import { codingStudioApi } from '../lib/codingStudioApi';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const DRAFT_KEY = 'vista.blocklyLab.workspace.v1';
@@ -41,6 +43,7 @@ export function BlocklyLab() {
   const lessonRef = lessonRefFromSearch(search);
   const params = new URLSearchParams(search);
   const linkedAssignmentId = params.get('assignment') ?? '';
+  const reopenId = params.get('request') ?? '';
   const draftKey = linkedAssignmentId ? `${DRAFT_KEY}.${linkedAssignmentId}` : DRAFT_KEY;
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   // The student's own draft wins; otherwise a linked assignment decides the starting blocks (constraints.starterWorkspace); otherwise the blank start block.
@@ -50,6 +53,8 @@ export function BlocklyLab() {
   const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reopened, setReopened] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
   // The blocks AS THEY WERE when Run & Evaluate was pressed: the server checks that they regenerate exactly the program that ran, so these (not later edits) are handed in.
@@ -89,6 +94,17 @@ export function BlocklyLab() {
     });
     return () => { alive = false; };
   }, [token, linkedAssignmentId]);
+
+  // `?request=` reopens a program sent for review: its blocks are loaded and what is sent next is a NEW revision of it.
+  useEffect(() => {
+    if (!token || !reopenId) return;
+    let alive = true;
+    codingStudioApi.mineOne(token, reopenId).then((r) => {
+      if (!alive || r.language !== 'blockly' || !r.blocklyWorkspace) return;
+      setInitialState(r.blocklyWorkspace); setState(r.blocklyWorkspace as unknown as BlocklyState); setReopened({ id: r.id, title: r.title });
+    }).catch(() => { /* not found: the canvas simply starts as usual */ });
+    return () => { alive = false; };
+  }, [token, reopenId]);
 
   const onChange = useCallback((event: Blockly.Events.Abstract) => {
     if (event.isUiEvent) return;
@@ -222,6 +238,8 @@ export function BlocklyLab() {
           {!linkedAssignmentId && <Link className="text-xs text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/studio" title="Block programs saved in this browser, with the 2D preview">My saved programs</Link>}
           {wide && !sideOpen && <Button size="sm" variant="ghost" onClick={() => setSideOpen(true)}>Show side panel</Button>}
           {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
+          {!linkedAssignmentId && <Button size="sm" variant="secondary" onClick={() => setReviewOpen(true)} title="Send these blocks and their simulation to your Instructor">Submit for Review</Button>}
+          {!linkedAssignmentId && <Link className="text-xs text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/coding-requests">My Requests</Link>}
           <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || !generated.ok}>Run &amp; Evaluate</Button>
           <IdeFullscreenButton />
         </div>
@@ -234,6 +252,7 @@ export function BlocklyLab() {
             {objectives.length > 0 && <section aria-label="Learning objectives" className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="flex flex-wrap gap-x-4">{objectives.map((o) => <li key={o} className="before:mr-1.5 before:content-['•']">{o}</li>)}</ul></section>}
           </div>
         </details>)}
+      {!linkedAssignmentId && <SubmitForReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} token={token} job={current} currentSource={generated.ok ? generated.python : ''} language="blockly" blocklyWorkspace={(ranState.current ?? state) as unknown as Record<string, unknown>} previousRequestId={reopened?.id} defaultTitle={reopened?.title ?? ''} />}
       {unavailable && <Alert tone="info">This Blockly assignment is not open for new runs.</Alert>}
       {(error ?? simRun.error) && <Alert tone="danger">{error ?? simRun.error}</Alert>}
       {edited && <p className="text-xs text-warn" data-testid="previous-note">Previous result — Code modified. Run &amp; Evaluate again to update it.</p>}

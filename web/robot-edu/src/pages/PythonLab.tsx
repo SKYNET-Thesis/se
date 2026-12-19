@@ -17,6 +17,8 @@ import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { ApiError, assignmentApi, learnerApi, type ApiAttemptHistoryItem, type ApiClassroomAssignment } from '../lib/api';
 import { pythonLabApi } from '../lib/pythonLabApi';
 import { MyRobotExecutions } from '../components/robot/RobotExecutionPanel';
+import { SubmitForReviewDialog } from '../components/learning/SubmitForReviewDialog';
+import { codingStudioApi } from '../lib/codingStudioApi';
 import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
 import { useSimulationRun } from '../hooks/useSimulationRun';
 import { pythonDraftKey } from '../lib/pythonDraft';
@@ -48,6 +50,8 @@ export function PythonLab() {
   const params = new URLSearchParams(search);
   const linkedAssignmentId = params.get('assignment') ?? '';
   const linkedAttemptId = params.get('attempt') ?? '';
+  /** `?request=` reopens a program sent for review: its code is loaded and what is sent next is a NEW revision of it. */
+  const reopenId = params.get('request') ?? '';
   const draftKey = pythonDraftKey(linkedAssignmentId);
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   const [source, setSource] = useState(() => readDraft(draftKey) || STARTER_CODE);
@@ -79,6 +83,14 @@ export function PythonLab() {
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const restored = useRef(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reopened, setReopened] = useState<{ id: string; title: string } | null>(null);
+  useEffect(() => {
+    if (!token || !reopenId) return;
+    let alive = true;
+    codingStudioApi.mineOne(token, reopenId).then((r) => { if (!alive || r.language !== 'python') return; sourceTouched.current = true; setSource(r.source); setReopened({ id: r.id, title: r.title }); }).catch(() => { /* not found: the editor simply starts as usual */ });
+    return () => { alive = false; };
+  }, [token, reopenId]);
 
   // A Blockly assignment is answered in the Blockly Lab: the Python Lab never takes it as its own practical (the server refuses it too: it needs the blocks).
   const blocklyAssignment = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
@@ -311,6 +323,8 @@ export function PythonLab() {
           <Button size="sm" variant="secondary" onClick={format} loading={formatting} disabled={formatting || !source.trim()} title="Tidy the indentation and spacing (Shift+Alt+F)" aria-keyshortcuts="Shift+Alt+F">Format Code</Button>
           <Button size="sm" variant="ghost" onClick={() => edit(starter)} aria-label="Reset to starter code" title="Reset to starter code">Reset</Button>
           {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
+          {!linkedAssignmentId && <Button size="sm" variant="secondary" onClick={() => setReviewOpen(true)} title="Send this program and its simulation to your Instructor">Submit for Review</Button>}
+          {!linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/coding-requests">My Requests</Link>}
           <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
           <IdeFullscreenButton />
         </div>
@@ -363,6 +377,7 @@ export function PythonLab() {
           )}
         </div>
       )}
+      {!linkedAssignmentId && <SubmitForReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} token={token} job={current} currentSource={source} language="python" previousRequestId={reopened?.id} defaultTitle={reopened?.title ?? ''} />}
       <EditorStatusBar report={cursorReport}>
         <span data-testid="sim-status">{previous ? <Badge tone="warn" dot>Previous result — Code modified</Badge> : <Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge>}</span>
         <span data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? `${previous ? 'Previous run: ' : ''}${STATE_LABEL[current.state]}` : 'Not run yet'}</span>

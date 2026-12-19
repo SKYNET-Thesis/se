@@ -188,12 +188,21 @@ QUEUE_PAGE = 50
 QUEUE_MAX_PAGES = 40
 
 
+def queue_sources(env=None):
+    """Which kinds of approved program this station asks for, from VISTA_QUEUE_SOURCES (e.g. `ASSIGNMENT,CODING_STUDIO`). Unset or unknown = ask for none, and the server then
+    sends ASSIGNMENT only, exactly as before: a Desktop that does not know Coding Studio programs never receives one."""
+    raw = (os.environ if env is None else env).get('VISTA_QUEUE_SOURCES', '')
+    asked = [v for v in (x.strip().upper() for x in raw.split(',')) if v in ('ASSIGNMENT', 'CODING_STUDIO')]
+    return ','.join(dict.fromkeys(asked))
+
+
 def _queue(call):
     """EVERY approved execution of this station's robot: the server pages the queue (keyset cursor), so follow nextCursor until it ends. Nothing is skipped or listed twice;
     an error on any page fails the whole listing (a partial queue is never shown as the complete one)."""
     seen, items, cursor = set(), [], None
+    sources = queue_sources()
     for _ in range(QUEUE_MAX_PAGES):
-        path = f'/devices/me/robot-executions?limit={QUEUE_PAGE}' + (f'&cursor={cursor}' if cursor else '')
+        path = f'/devices/me/robot-executions?limit={QUEUE_PAGE}' + (f'&sources={sources}' if sources else '') + (f'&cursor={cursor}' if cursor else '')
         page = call('GET', path)
         for item in page['executions']:
             if item['id'] not in seen:
@@ -212,7 +221,7 @@ def pending(call):
             ok = wire_sha256(item['plan']) == item['planSha256'] and bool(P.validate_plan(item['plan']))
         except Exception:
             ok = False
-        out.append({'id': item['id'], 'submissionId': item.get('submissionId'), 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
+        out.append({'id': item['id'], 'sourceType': item.get('sourceType') or 'ASSIGNMENT', 'codingStudioRequestId': item.get('codingStudioRequestId'), 'submissionId': item.get('submissionId'), 'robotId': item['robotId'], 'state': item.get('state'), 'startBefore': item.get('startBefore'), 'planSha256': item.get('planSha256'),
                     'physical': item.get('physical') is True, 'context': item.get('context'), 'steps': item['plan'].get('steps', []), 'valid': ok})
     return out
 
