@@ -194,8 +194,10 @@ ROLLBACK;
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "upgrade.sql"
             # Scope AA's table references robot_devices: a real rollback of R would have to remove it first (inside this rolled-back transaction only).
+            # Scope AD's tables reference python_lab_jobs, so they go first as well (same rolled-back transaction).
             script.write_text(f"""BEGIN;
 DROP TABLE IF EXISTS public.python_robot_executions;
+DROP TABLE IF EXISTS public.coding_studio_request_events, public.coding_studio_requests;
 {ROLLBACK}
 \\i {R_SQL}
 \\i {V_SQL}
