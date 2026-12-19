@@ -4,7 +4,7 @@
     "constraints": 644,
     "foreign_tables": 0,
     "functions": 20,
-    "indexes": 295,
+    "indexes": 296,
     "materialized_views": 0,
     "policies": 62,
     "rls_enabled": 63,
@@ -44,5 +44,5 @@
     "20261220_ad_coding_studio_requests"
   ],
   "note": "Schema fingerprint of a fresh PostgreSQL 17 bootstrap (baseline + manifest migrations) for a database owned by user vista_test. Regenerate with --verify-only --write-expectation after a reviewed manifest change.",
-  "schemaFingerprint": "18223dfc5e14b92e0b3ec6ef26b0de59051bd2dab46d6fbcad1199f02ad9585e"
+  "schemaFingerprint": "eeceddc34ee3a5e78769f025f545daa8892ecefb940cf6291007121628b79ef1"
 }

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "baselineSha256": "5b140ce7b5f9b71e5c013f45ec9298cde48db29ac5e6a979b78aea694c2ef962",
-  "sourceCommit": "09b9e47fc514c98f1eaee339a9cd41afeb3bf062",
+  "sourceCommit": "0503102a5f0b59e3afea0d646c0539a9057dc23f",
   "migrations": [
     {
       "version": "20261110_d_activity_content",
@@ -156,7 +156,7 @@
     {
       "version": "20261220_ad_coding_studio_requests",
       "path": "database/migrations/20261220_ad_coding_studio_requests.sql",
-      "sha256": "2d356ece5c43ea05d186fd6d8e9754abc538038eba378f83b355aed24ba5e00d",
+      "sha256": "84417878216b95c9c4ff313fee990dfbd66a6c997cbb119573a18c27d6c9f5a0",
       "order": 26
     }
   ]
