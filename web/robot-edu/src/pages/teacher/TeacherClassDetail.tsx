@@ -19,7 +19,7 @@ import { LabSessionPanel } from '../../components/robot/LabSessionPanel';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
 import { assignmentApi, classroomApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { canPublishAssignment, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
-import { awaitingSubmissionsPath, summarizeSubmissions } from '../../queries/teacherSubmissionsModel';
+import { awaitingSubmissionsPath, stageLabel, stageStatus, submissionStage, summarizeSubmissions } from '../../queries/teacherSubmissionsModel';
 
 export function TeacherClassDetail() {
   const { classroomId = '' } = useParams();
@@ -112,7 +112,7 @@ export function TeacherClassDetail() {
 
       <section className="mt-6 rounded-lg border border-line bg-surface p-5 sm:p-6">
         <h2 className="text-lg font-semibold text-ink">Submitted results</h2>
-        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0 break-words"><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="text-sm text-ink-muted">{result.status} · {result.grading_released_at?'released to student':'not released'} · {result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'} · {result.review_status??'unreviewed'}</p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
+        <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0 break-words"><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted"><StatusBadge status={stageStatus[submissionStage(result)]}>{stageLabel[submissionStage(result)]}</StatusBadge><span className="tabular-nums">{result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'}</span></p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
         {!submissions.isLoading && !submissions.data?.length && <p className="mt-3 text-sm text-ink-muted">No submitted results yet.</p>}
       </section>
     </main>

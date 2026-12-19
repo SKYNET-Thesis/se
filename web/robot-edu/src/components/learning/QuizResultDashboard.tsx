@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { assignmentApi, learnerApi, progressionApi, type QuizResultAnalytics, type QuizResultBucket } from '../../lib/api';
-import { studentLearningKeys } from '../../queries/studentLearningQueries';
-import { nextAction, windowState } from '../submission/submissionState';
+import { progressionApi, type QuizResultAnalytics, type QuizResultBucket } from '../../lib/api';
+import { useQuizNoRetry } from './useQuizNoRetry';
 import { notPassedStatus } from '../ui/statusTones';
 import { Alert } from '../ui/Alert';
 import { LoadingState } from '../ui/LoadingState';
@@ -100,17 +99,13 @@ export function QuizResultView({ data, retakeTo, noRetry }: { data: QuizResultAn
           <p className="mt-2 text-2xs text-ink-subtle">{rec.note}</p>
         </>}
     </div>
-    {retakeTo && <p className="text-sm"><Link className="font-medium text-accent-ink underline underline-offset-4 hover:text-accent-hover" to={retakeTo}>Retake quiz (if attempts remain) or review attempts</Link></p>}
+    {retakeTo && !noRetry && <p className="text-sm"><Link className="font-medium text-accent-ink underline underline-offset-4 hover:text-accent-hover" to={retakeTo}>Retake quiz (if attempts remain) or review attempts</Link></p>}
   </section>;
 }
 
 /** Fetches the learner's own released quiz result analytics; the basic result above stays usable if this is unavailable. */
 export function QuizResultDashboard({ attemptId, token, classroomAssignmentId, retakeTo }: { attemptId: string; token: string; classroomAssignmentId: string; retakeTo?: string }) {
-  // Same rule and cache as the assignment page. Until both are known, a fail stays a warning.
-  const enabled = !!token && !!classroomAssignmentId;
-  const assignment = useQuery({ queryKey: studentLearningKeys.assignment(classroomAssignmentId), queryFn: () => assignmentApi.detail(classroomAssignmentId, token), enabled });
-  const history = useQuery({ queryKey: studentLearningKeys.history(classroomAssignmentId), queryFn: () => learnerApi.attemptHistory(classroomAssignmentId, token), enabled, refetchOnMount: 'always' });
-  const noRetry = !!assignment.data && !!history.data && nextAction(history.data, windowState(assignment.data), assignment.data.max_attempts).kind === 'blocked';
+  const noRetry = useQuizNoRetry(classroomAssignmentId, token);
   const query = useQuery({ queryKey: ['quiz-result-analytics', attemptId], queryFn: () => progressionApi.quizResult(attemptId, token), enabled: !!token && !!attemptId, retry: 1, staleTime: Infinity });
   if (query.isPending) return <LoadingState compact className="mt-4 justify-start px-0" label="Loading performance analysis…" />;
   if (query.isError || !query.data) return <Alert tone="info" className="mt-4">Detailed performance analysis is not available right now.</Alert>;
