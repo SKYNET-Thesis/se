@@ -17,6 +17,9 @@ vi.mock('../../contexts/RoleContext', () => ({
   }),
 }));
 
+let pendingReviews = 0;
+vi.mock('../../hooks/useCodingReviewBadge', () => ({ useCodingReviewBadge: () => pendingReviews }));
+
 describe('SidebarNav role-based navigation', () => {
   let root: Root;
   let container: HTMLDivElement;
@@ -175,5 +178,30 @@ describe('SidebarNav role-based navigation', () => {
       const rail = container.querySelector('a[aria-label="Coding Studio"]');
       expect(rail?.getAttribute('href')).toBe('/blockly-lab');
     });
+  });
+
+  it('shows the waiting-review count on the Coding Studio requests row only, and nothing at zero', async () => {
+    pendingReviews = 3;
+    await renderNav('teacher', '/teacher');
+    const row = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Coding Studio requests'))!;
+    expect(row.querySelector('[data-testid="coding-review-badge"]')?.textContent).toBe('3');
+    expect(row.querySelector('[data-testid="coding-review-badge"]')?.getAttribute('aria-label')).toBe('3 waiting for review');
+    const submissions = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Assignment submissions'))!;
+    expect(submissions.querySelector('[data-testid="coding-review-badge"]')).toBeNull();   // a separate count: Assignment Submissions has none
+    expect(container.querySelectorAll('[data-testid="coding-review-badge"]')).toHaveLength(1);
+    pendingReviews = 0;
+    act(() => root.unmount()); root = createRoot(container);
+    await renderNav('teacher', '/teacher');
+    expect(container.querySelector('[data-testid="coding-review-badge"]')).toBeNull();
+  });
+
+  it('caps a large count at 99+, and a student never gets the badge', async () => {
+    pendingReviews = 240;
+    await renderNav('teacher', '/teacher');
+    expect(container.querySelector('[data-testid="coding-review-badge"]')?.textContent).toBe('99+');
+    act(() => root.unmount()); root = createRoot(container);
+    await renderNav('student', '/my-learning');
+    expect(container.querySelector('[data-testid="coding-review-badge"]')).toBeNull();
+    pendingReviews = 0;
   });
 });

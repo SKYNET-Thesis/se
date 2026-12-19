@@ -33,7 +33,7 @@ export const CATEGORIES: Array<{ value: NotificationCategory; label: string }> =
 export function categoryOf(eventType: string): NotificationCategory {
   const domain = eventType.split('.')[0];
   if (domain === 'assignment') return 'assignments';
-  if (domain === 'submission' || domain === 'grade' || domain === 'feedback') return 'submissions';
+  if (domain === 'submission' || domain === 'grade' || domain === 'feedback' || domain === 'coding') return 'submissions';
   if (domain === 'simulation') return 'simulations';
   if (domain === 'execution') return 'robot';
   if (domain === 'device') return 'devices';
@@ -51,6 +51,9 @@ function ctaLabel(path: string): string {
   if (path.startsWith('/my-learning/')) return 'Open assignment';
   if (path.startsWith('/teacher/classes/')) return 'Open submission';
   if (path.startsWith('/teacher/submissions')) return 'Review submissions';
+  if (path.startsWith('/teacher/coding-studio/')) return 'Open request';
+  if (path.startsWith('/teacher/coding-studio')) return 'Review requests';
+  if (path.startsWith('/coding-requests')) return 'Open my request';
   if (path === '/school/devices') return 'Open devices';
   if (path === '/school/ai-models') return 'Open AI models';
   if (path === '/school/users') return 'Open members';

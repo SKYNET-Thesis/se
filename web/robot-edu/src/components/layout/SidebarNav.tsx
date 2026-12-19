@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useRole } from '../../contexts/RoleContext';
+import { useCodingReviewBadge } from '../../hooks/useCodingReviewBadge';
 import { navigationByRole, type NavItem } from '../../data/navigation';
 import { cn } from '../../utils/cn';
 import { navRow } from './sidebarStyles';
@@ -39,6 +40,14 @@ function RailItem({ label, children }: { label: string; children: ReactNode }) {
         <span className="block whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-on-ink">{label}</span>
       </span>}
     </li>);
+}
+
+/** The number of Coding Studio requests still waiting for this Instructor. Nothing is drawn at zero, and nothing when the server cannot count (no Coding Studio yet). */
+function ReviewCount({ collapsed }: { collapsed: boolean }) {
+  const pending = useCodingReviewBadge();
+  if (pending <= 0) return null;
+  const text = pending > 99 ? '99+' : String(pending);
+  return <span data-testid="coding-review-badge" aria-label={`${pending} waiting for review`} className={cn('rounded-full bg-danger px-1.5 text-[11px] font-semibold leading-5 text-on-accent', collapsed ? 'absolute right-1 top-0.5 min-w-[18px] text-center' : 'ml-auto min-w-[20px] text-center')}>{text}</span>;
 }
 
 const childActive = (pathname: string, child: { to: string; activePattern?: RegExp }) =>
@@ -96,7 +105,7 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
             {section.items.map((item) => {
               if (item.children?.length) return <NavGroup key={item.to + item.label} item={item} collapsed={collapsed} onNavigate={onNavigate} />;
               const classes = (active: boolean) => cn(navRow(active), collapsed ? 'justify-center px-0' : 'px-2.5');
-              const inner = <><item.icon className="h-[17px] w-[17px] shrink-0" aria-hidden />{!collapsed && <span className="min-w-0">{item.label}</span>}</>;
+              const inner = <><item.icon className="h-[17px] w-[17px] shrink-0" aria-hidden />{!collapsed && <span className="min-w-0">{item.label}</span>}{item.badge === 'codingReview' && <ReviewCount collapsed={collapsed} />}</>;
               // The rail has its own tooltip; a `title` there would show a second one.
               const title = collapsed ? undefined : item.label;
               const name = collapsed ? item.label : undefined;

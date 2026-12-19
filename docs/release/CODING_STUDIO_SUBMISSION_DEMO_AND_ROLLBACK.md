@@ -77,3 +77,16 @@ Mọi kết quả "robot" trong kiểm thử tự động là follower giả/sim
 ## 7. Production DB Release: scope AD và Notification Center
 
 Production đã có Notification Center (staged, Owner áp dụng 2026-12-14, không có dòng ledger): +2 bảng, +2 RLS, +2 policy so với catalog 103/61/60 mà scope AD ghim ban đầu. Preflight đã dừng đúng. Scope AD nay chấp nhận **đúng hai trạng thái**: 103/61/60 (chưa có Notification Center) hoặc 105/63/62 (đã có đủ cả hai bảng, có RLS). Thiếu một bảng, thiếu RLS hoặc lệch số khác thì vẫn bị từ chối. Verifier `ad` sau release áp dụng cùng quy tắc (kỳ vọng 105/63/62/38/20 hoặc 107/65/64/38/20).
+
+## 8. Notifications and the Instructor badge (follow-up PR)
+
+Coding Studio uses the existing Notification Center (`notifications` table, per-recipient `dedup_key`, stored while the recipient is offline). Events and recipients:
+
+| Event | Recipient | `event_type` | Opens |
+|---|---|---|---|
+| Student sends (or resubmits) a request | the requested Instructor, else every reviewer of the class | `coding.submitted` | `/teacher/coding-studio/:id` |
+| Feedback published / changes requested / rejected | the Student | `coding.reviewed` / `coding.changes_requested` / `coding.rejected` | `/coding-requests/:id` |
+| Robot demonstration approved / declined | the Student | `execution.approved` / `execution.declined` | `/coding-requests/:id` |
+| Execution completed / failed / stopped / expired | the Student and the Instructors (and Operators) | `execution.*` | Student `/coding-requests/:id`, Instructor `/teacher/coding-studio/:id` |
+
+Saving a draft assessment notifies nobody. The menu badge on "Coding Studio requests" is `GET /coding-studio/pending-review-count` (newest revisions in `SUBMITTED` or `UNDER_REVIEW`, only for classes the caller may review); it refreshes every 30 s, on focus, and immediately after a review action. No migration is needed (the API only writes to `notifications`).
