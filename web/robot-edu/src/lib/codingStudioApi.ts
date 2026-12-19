@@ -38,6 +38,7 @@ export const codingStudioApi = {
   submit: (token: string, body: SubmitCodingRequest) => apiRequest<CodingRequestStudentDetail & { alreadySubmitted: boolean }>('/me/coding-studio/requests', token, 'POST', body),
   mine: (token: string, page: { limit?: number; offset?: number } = {}) => apiGet<CodingRequestList>(`/me/coding-studio/requests${qs(page)}`, token),
   mineOne: (token: string, id: string) => apiGet<CodingRequestStudentDetail>(`/me/coding-studio/requests/${id}`, token),
+  pendingReviewCount: (token: string) => apiGet<{ pending: number }>('/coding-studio/pending-review-count', token),
   list: (token: string, q: { classroomId?: string; status?: string; language?: string; q?: string; limit?: number; offset?: number } = {}) => apiGet<CodingRequestList>(`/coding-studio/requests${qs(q)}`, token),
   detail: (token: string, id: string) => apiGet<CodingRequestInstructorDetail>(`/coding-studio/requests/${id}`, token),
   saveAssessment: (token: string, id: string, body: { score?: number | null; feedback?: string | null }) => apiRequest<unknown>(`/coding-studio/requests/${id}/assessment`, token, 'PUT', body),

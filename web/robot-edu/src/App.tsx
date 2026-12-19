@@ -109,6 +109,7 @@ export function App() {
                   <Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} />
                   <Route path="assignments" element={<RequireRole roles={['student']}><StudentAssignments /></RequireRole>} />
                   <Route path="coding-requests" element={<RequireRole roles={['student']}><MyCodingRequests /></RequireRole>} />
+                  <Route path="coding-requests/:requestId" element={<RequireRole roles={['student']}><MyCodingRequests /></RequireRole>} />
                   <Route path="my-learning" element={<RequireRole roles={['student']}><MyLearning /></RequireRole>} />
                   <Route path="my-learning/:classroomAssignmentId" element={<RequireRole roles={['student']}><StudentAssignmentDetail /></RequireRole>} />
                   <Route path="learning-loop" element={<LearningLoop />} />

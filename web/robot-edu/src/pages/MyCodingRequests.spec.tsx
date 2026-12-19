@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ mine: vi.fn(), mineOne: vi.fn() }));
@@ -44,5 +44,18 @@ describe('My Requests', () => {
     mocks.mine.mockResolvedValue({ total: 0, requests: [] });
     await show();
     expect(host.textContent).toContain('No requests yet');
+  });
+  it('a notification link /coding-requests/:id opens that request’s details at once', async () => {
+    mocks.mine.mockResolvedValue({ total: 1, requests: [row()] });
+    mocks.mineOne.mockResolvedValue({ ...row(), description: '', sourceSha256: 'a'.repeat(64), source: 'robot.home()', blocklyWorkspace: null, feedback: 'Opened from the bell.', reviewedAt: null, previousRequestId: null, execution: { status: 'NOT_REQUESTED', history: [] } });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/coding-requests/r-linked']}><Routes><Route path="/coding-requests/:requestId" element={<MyCodingRequests />} /></Routes></MemoryRouter>); }); await flush();
+    expect(mocks.mineOne).toHaveBeenCalledWith('t', 'r-linked');
+    expect(host.textContent).toContain('Opened from the bell.');
+  });
+  it('says so when the linked request cannot be opened', async () => {
+    mocks.mine.mockResolvedValue({ total: 0, requests: [] });
+    mocks.mineOne.mockRejectedValue(new Error('404'));
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/coding-requests/nope']}><Routes><Route path="/coding-requests/:requestId" element={<MyCodingRequests />} /></Routes></MemoryRouter>); }); await flush();
+    expect(host.textContent).toContain('could not be opened');
   });
 });

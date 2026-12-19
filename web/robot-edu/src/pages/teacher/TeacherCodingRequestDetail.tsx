@@ -11,6 +11,7 @@ import { PythonSourceViewer } from '../../components/learning/PythonSourceViewer
 import { PythonSimulationEvidence } from '../../components/teacher/PythonSimulationEvidence';
 import { RobotExecutionPanel } from '../../components/robot/RobotExecutionPanel';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
+import { useRefreshCodingReviewBadge } from '../../hooks/useCodingReviewBadge';
 import { ApiError } from '../../lib/api';
 import { EXECUTION_LABEL, REVIEW_LABEL, codingStudioApi, executionTone, reviewTone, type CodingRequestInstructorDetail } from '../../lib/codingStudioApi';
 
@@ -33,10 +34,11 @@ export function TeacherCodingRequestDetail() {
   const load = useCallback(() => codingStudioApi.detail(token, requestId).then((d) => { setItem(d); setError(null); return d; }).catch((e) => { setError(e instanceof ApiError ? e.message : 'Could not load this request.'); return null; }), [token, requestId]);
   useEffect(() => { if (token) void load().then((d) => { if (d) { setScore(d.score === null ? '' : String(d.score)); setFeedback(d.feedback ?? ''); } }); }, [token, requestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const refreshBadge = useRefreshCodingReviewBadge();
   const act = async (label: string, run: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setActionError(null); setNotice(null);
-    try { await run(); setNotice(label); await load(); } catch (e) { setActionError(e instanceof ApiError ? e.message : 'That did not work.'); } finally { setBusy(false); }
+    try { await run(); setNotice(label); refreshBadge(); await load(); } catch (e) { setActionError(e instanceof ApiError ? e.message : 'That did not work.'); } finally { setBusy(false); }
   };
   const numeric = score.trim() === '' ? null : Number(score);
   const scoreOk = numeric === null || (Number.isFinite(numeric) && numeric >= 0 && numeric <= 100);

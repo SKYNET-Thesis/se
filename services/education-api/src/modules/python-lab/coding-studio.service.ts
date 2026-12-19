@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { generatePythonFromBlockly } from "./blockly-program";
 import { PlanError, validatePlan } from "./python-plan";
 import { planSha256 } from "./execution-plan-hash";
+import { NotificationEvents } from "../notifications/notification-events.service";
 
 /**
  * Coding Studio requests: a Student's own program (Blockly or Python), simulated in MuJoCo, sent to an Instructor of a classroom the Student belongs to.
@@ -65,7 +66,7 @@ const LIST_JOINS = `FROM public.coding_studio_requests r
 
 @Injectable()
 export class CodingStudioService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly events?: NotificationEvents) {}
 
   /** Deploying the API before migration AD must never break the rest of the product: every Coding Studio call is refused until the tables exist. */
   private async ready(): Promise<void> {
@@ -171,6 +172,7 @@ export class CodingStudioService {
           VALUES (${inserted[0]!.id}::uuid,${user.vistaUserId}::uuid,'student','SUBMITTED','SUBMITTED',${JSON.stringify({ jobId: job.id, language })}::jsonb)`;
         return inserted;
       });
+      this.events?.codingSubmitted(rows[0]!.id);   // observation only: the request above is already committed
       return { ...(await this.projectStudent(rows[0]!.id, user)), alreadySubmitted: false };
     } catch (error) {
       const message = String((error as Error).message);
@@ -304,6 +306,18 @@ export class CodingStudioService {
     return { total: rows[0]?.total ?? 0, requests: rows.map((r) => ({ ...this.projectListRow(r, false), studentName: r.student_name })) };
   }
 
+  /** The badge on the Instructor menu: requests still waiting for a published decision (newest revision only, in classes this person may review). */
+  async pendingReviewCount(user: AuthenticatedUser): Promise<{ pending: number }> {
+    await this.ready();
+    const m = this.manageable(user.vistaUserId);
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ n: number }>>(
+      `SELECT count(*)::int AS n FROM public.coding_studio_requests r
+       WHERE r.classroom_id IN ${m.sql} AND r.review_status IN ('SUBMITTED','UNDER_REVIEW')
+         AND (r.instructor_user_id IS NULL OR r.instructor_user_id=$1::uuid OR EXISTS (SELECT 1 FROM public.memberships sa JOIN public.roles ro ON ro.id=sa.role_id AND ro.code='school_admin' WHERE sa.user_id=$1::uuid AND sa.organization_id=r.organization_id AND sa.status='active'))
+         AND NOT EXISTS (SELECT 1 FROM public.coding_studio_requests n WHERE n.revision_group_id=r.revision_group_id AND n.revision_number>r.revision_number)`, ...m.params);
+    return { pending: rows[0]?.n ?? 0 };
+  }
+
   async detailForInstructor(user: AuthenticatedUser, id: string) {
     await this.ready();
     const row = await this.loadReviewable(user, id);
@@ -367,6 +381,7 @@ export class CodingStudioService {
       return rows;
     });
     void updated;
+    if (publishes) this.events?.codingReviewed(id);   // observation only; saving a draft assessment tells nobody
     return this.detailForInstructor(user, id);
   }
 
