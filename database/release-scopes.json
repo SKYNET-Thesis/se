@@ -673,6 +673,9 @@
         "triggers": 38,
         "functions": 20
       },
+      "acceptedStagedExtensions": [
+        {"name": "notification-center", "tables": ["notifications", "notification_membership_state"], "delta": {"tables": 2, "rls_enabled": 2, "policies": 2, "triggers": 0, "functions": 0}}
+      ],
       "verifier": "ad"
     }
   }

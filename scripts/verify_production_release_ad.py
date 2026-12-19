@@ -69,7 +69,15 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     check("ledger kept every earlier version and gained only this one", set(pre["ledger"]) | {VERSION} == set(by_version), f"{len(pre['ledger'])} -> {len(by_version)}")
 
     cat = base.query(url, CATALOG_SQL)
-    check("catalog counts equal the pinned post-release schema (two tables, two policies, one trigger, one function added)", cat == expected_catalog(root, "AD", by_version), f"found {json.dumps(cat, sort_keys=True)}")
+    expected = expected_catalog(root, "AD", by_version)
+    for ext in scope.get("acceptedStagedExtensions", []):   # Owner-applied staged tables (e.g. the Notification Center) move the catalog by their pinned delta, only when ALL their tables exist with RLS
+        names = ",".join("'" + t + "'" for t in ext["tables"])
+        found = base.query(url, f"SELECT json_build_object('exist',count(*),'rls',count(*) FILTER (WHERE c.relrowsecurity))::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN ({names})")
+        check(f"staged extension {ext['name']}: absent, or fully present with RLS", found["exist"] == 0 or (found["exist"] == len(ext["tables"]) and found["rls"] == len(ext["tables"])), json.dumps(found))
+        if found["exist"] == len(ext["tables"]):
+            for key in expected:
+                expected[key] += ext["delta"][key]
+    check("catalog counts equal the pinned post-release schema (two tables, two policies, one trigger, one function added; plus any accepted staged extension)", cat == expected, f"found {json.dumps(cat, sort_keys=True)}")
 
     for table, grants in (("coding_studio_requests", {"SELECT", "INSERT", "UPDATE"}), ("coding_studio_request_events", {"SELECT", "INSERT"})):
         rls = base.query(url, f"SELECT COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.{table}')),false)::text")
