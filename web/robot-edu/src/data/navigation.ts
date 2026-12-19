@@ -60,7 +60,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     // Coding Studio is only a parent that opens and closes; Blockly and Python Lab are separate screens with their own routes. `/studio` (block programs saved in this browser) belongs to Blockly.
     { to: '/coding-studio', label: 'Coding Studio', icon: PuzzleIcon, children: [
       { to: '/blockly-lab', label: 'Blockly', activePattern: /^\/(blockly-lab|studio)(\/|$)/ },
-      { to: '/python-lab', label: 'Python Lab', activePattern: /^\/python-lab(\/|$)/ }] },
+      { to: '/python-lab', label: 'Python Lab', activePattern: /^\/python-lab(\/|$)/ },
+      { to: '/coding-requests', label: 'My Requests', activePattern: /^\/coding-requests(\/|$)/ }] },
     { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
     { to: '/lab', label: 'Robotics Practice', icon: Cpu },
     { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]
@@ -77,7 +78,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher/assignments', label: 'Assignments', icon: ClipboardCheckIcon },
     { to: '/teacher/challenges', label: 'Blockly challenges', icon: PuzzleIcon },
     { to: '/teacher/quizzes', label: 'Quizzes', icon: FileQuestionIcon },
-    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon },
+    { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon },
     { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
 
   },
@@ -99,7 +101,8 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/teacher', label: 'Overview', icon: LayoutDashboardIcon, end: true },
     { to: '/teacher/classes', label: 'My Classes', icon: UsersIcon },
-    { to: '/teacher/submissions', label: 'Submissions', icon: InboxIcon },
+    { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon },
     { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
   }],
 

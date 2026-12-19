@@ -232,6 +232,15 @@ export class RobotExecutionService {
     return { eligible: problems.length === 0, problems, simulation: { engine: evidence.engine, state: evidence.jobState, verdict: evidence.verdict } };
   }
 
+  async forCodingStudio(user: AuthenticatedUser, requestId: string) {
+    await this.ready();
+    const { row } = await this.cs().approvalContext(user, requestId);
+    await this.instructorOf(user, row.classroom_id);
+    await this.expire();
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE coding_studio_request_id=${requestId}::uuid ORDER BY created_at DESC LIMIT 20`;
+    return rows.map(project);
+  }
+
   async approveCodingStudio(user: AuthenticatedUser, requestId: string, dto: { robotId: string; physical?: boolean }) {
     await this.ready();
     const physical = dto.physical === true;

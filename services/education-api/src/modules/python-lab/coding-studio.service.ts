@@ -311,12 +311,15 @@ export class CodingStudioService {
       SELECT e.at, e.actor_role, e.action, e.from_status, e.to_status, u.full_name AS actor_name FROM public.coding_studio_request_events e LEFT JOIN public.users u ON u.id=e.actor_user_id
       WHERE e.request_id=${id}::uuid ORDER BY e.at`;
     const executions = await this.executionsOf(id, false);
+    // The full MuJoCo report of THE run behind this request (same student, same frozen program), so the Instructor can replay it in the Digital Twin.
+    const [evidence] = await this.prisma.$queryRaw<Array<{ simulation: Record<string, unknown> | null; state: string; updated_at: Date }>>`
+      SELECT j.result->'simulation' AS simulation, j.state, j.updated_at FROM public.python_lab_jobs j WHERE j.id=${row.python_lab_job_id}::uuid AND j.learner_user_id=${row.student_user_id}::uuid AND j.source_sha256=${row.source_sha256}`;
     const [newer] = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.coding_studio_requests WHERE revision_group_id=${row.revision_group_id}::uuid AND revision_number>${row.revision_number}::int LIMIT 1`;
     return {
       id: row.id, title: row.title, description: row.description, language: row.language, classroomId: row.classroom_id, classroomName: row.classroom_name,
       student: { id: row.student_user_id, name: row.student_name }, revisionGroupId: row.revision_group_id, revisionNumber: row.revision_number, superseded: Boolean(newer), submittedAt: row.created_at,
       source: row.source_code, sourceSha256: row.source_sha256, blocklyWorkspace: row.blockly_workspace, generatedPython: row.generated_python, plan: row.plan, planSha256: row.plan_sha256,
-      simulationJobId: row.python_lab_job_id, simulation: row.simulation_summary,
+      simulationJobId: row.python_lab_job_id, simulation: row.simulation_summary, simulationEvidence: evidence?.simulation ? { jobId: row.python_lab_job_id, state: evidence.state, completedAt: evidence.updated_at, simulation: evidence.simulation } : null,
       reviewStatus: row.review_status, score: row.score === null ? null : Number(row.score), scoreMax: 100, feedback: row.feedback, reviewedAt: row.reviewed_at, feedbackPublishedAt: row.feedback_published_at,
       history: events.map((e) => ({ at: e.at, actorRole: e.actor_role, actorName: e.actor_name, action: e.action, fromStatus: e.from_status, toStatus: e.to_status })),
       execution: { status: executions[0]?.status ?? "NOT_REQUESTED", history: executions },

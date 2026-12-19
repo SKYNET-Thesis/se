@@ -50,6 +50,7 @@ export class CodingStudioController {
   @Post("coding-studio/requests/:id/reject") @HttpCode(200) reject(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: FeedbackOnlyDto) { return this.requests.reject(user, id, dto); }
 
   // Physical approval is its own decision. The robot and the kind come from the Instructor's body and are verified by the service; nothing here accepts a source type, student or submission.
+  @Get("coding-studio/requests/:id/robot-executions") executionsOf(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) { return this.executions.forCodingStudio(user, id); }
   @Get("coding-studio/requests/:id/robot-executions/eligibility") eligibility(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) { return this.executions.eligibilityCodingStudio(user, id); }
   @Post("coding-studio/requests/:id/robot-executions") @HttpCode(200) approve(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: CodingApprovalDto) { return this.executions.approveCodingStudio(user, id, dto); }
   @Post("coding-studio/requests/:id/robot-executions/reject") @HttpCode(200) rejectRobot(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: CodingApprovalDto) { return this.executions.rejectCodingStudio(user, id, dto); }
