@@ -706,7 +706,7 @@ export function CourseContentEditor({
                 <div className="rounded-xl border border-line bg-surface p-6 shadow-sm space-y-4">
                   <header className="border-b border-line pb-3 flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold uppercase tracking-wider text-accent-ink">
+                      <span className="text-sm font-medium text-ink-muted">
                         Quiz / Knowledge Check
                       </span>
                       <h3 className="text-xl font-bold text-ink mt-0.5">{activityDraft.title}</h3>
@@ -768,7 +768,7 @@ export function CourseContentEditor({
               ) && (
                 <div className="rounded-xl border border-line bg-surface p-6 shadow-sm space-y-4">
                   <header className="border-b border-line pb-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-purple-600">
+                    <span className="text-sm font-medium text-ink-muted">
                       Assignment Activity
                     </span>
                     <h3 className="text-xl font-bold text-ink mt-0.5">{activityDraft.title}</h3>

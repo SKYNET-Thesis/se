@@ -26,7 +26,7 @@ export function ClassroomTable({ rooms, toReview, showCode = false }: ClassroomT
   return (
     <div className="relative overflow-x-auto rounded-lg border border-line bg-surface">
       <table className="w-full text-left text-sm">
-        <thead className="bg-sunken text-xs text-ink-muted">
+        <thead className="bg-sunken text-sm text-ink-muted">
           <tr>
             <th scope="col" className="px-4 py-2.5 font-medium">Classroom</th>
             <th scope="col" className="px-3 py-2.5 text-right font-medium">Students</th>

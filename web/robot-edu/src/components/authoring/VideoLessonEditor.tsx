@@ -121,7 +121,7 @@ export function VideoLessonEditor({
         <div className="border-b border-line bg-sunken/30 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <VideoIcon className="h-5 w-5 text-accent" />
-            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <span className="text-sm font-medium text-ink-muted">
               Video Lesson Authoring
             </span>
           </div>
@@ -243,7 +243,7 @@ export function VideoLessonEditor({
           {/* Description & Duration */}
           <div className="grid gap-6 md:grid-cols-3">
             <div className="md:col-span-2 space-y-2">
-              <label htmlFor="video-description" className="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              <label htmlFor="video-description" className="block text-sm font-medium text-ink-muted">
                 Lesson Description &amp; Supplementary Notes
               </label>
               <textarea
@@ -262,7 +262,7 @@ export function VideoLessonEditor({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+              <label className="block text-sm font-medium text-ink-muted flex items-center gap-1.5">
                 <ClockIcon className="h-3.5 w-3.5 text-accent" />
                 <span>Estimated Duration</span>
               </label>

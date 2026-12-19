@@ -1087,7 +1087,7 @@ export function CanonicalCurriculumEditor({
           {/* Quick Add Content Menu (Coursera Reference 2, 3, 4, 5) */}
           {section && (
             <div className="mb-3 border-b border-line pb-2.5">
-              <span className="block text-2xs font-semibold uppercase tracking-wider text-ink-subtle mb-1.5">
+              <span className="block text-sm font-medium text-ink-muted mb-1.5">
                 Quick Add Content
               </span>
               <AddContentMenu
@@ -1181,7 +1181,7 @@ export function CanonicalCurriculumEditor({
         >
           <div className="flex items-center justify-between border-b border-line pb-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-accent-ink">
+              <span className="text-sm font-medium text-ink-muted">
                 Authoring Studio
               </span>
               <h3 className="text-lg font-bold text-ink">
@@ -1530,7 +1530,7 @@ function LessonDialog({
             />
           </label>
           <fieldset className="rounded-lg border border-line p-3 bg-sunken/20">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+            <legend className="px-1 text-sm font-medium text-ink-muted">
               Prerequisites
             </legend>
             <div className="mt-2 space-y-1.5 max-h-40 overflow-y-auto">

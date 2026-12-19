@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpenIcon,
   DownloadIcon,
-  FolderOpenIcon,
+  FolderOpenIcon, LibraryIcon,
   PlusIcon,
   UploadIcon,
 } from 'lucide-react';
@@ -124,97 +124,46 @@ export function AdminCourses() {
         selectedCourseId={selected?.id}
         onSelect={choose}
         renderResources={(firstVisibleCourse) => (
-          <section aria-label="Course builder resources" className="mt-6 grid gap-4 md:grid-cols-3">
-            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-accent">
-                  <BookOpenIcon className="h-5 w-5" />
-                  <h2 className="font-bold text-sm text-ink">Course Outline</h2>
-                </div>
-                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-                  The course outline is where you organize and structure your course content. Add lessons, quizzes, labs and instructional robotics activities.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-line/60">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!firstVisibleCourse}
-                  onClick={() => {
-                    const target = selected ?? firstVisibleCourse;
-                    if (target) openBuilder(target.id);
-                  }}
-                >
-                  Open Course Builder
-                </Button>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-blue-500">
-                  <FolderOpenIcon className="h-5 w-5" />
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="font-bold text-sm text-ink">Manage Your Files</h2>
-                    <span className="rounded bg-blue-500/10 px-1.5 py-0.2 text-3xs font-bold text-blue-600">BETA</span>
-                  </div>
-                </div>
-                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-                  Upload videos, reading documents, URDF models and datasets to use them seamlessly in your courses.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-line/60">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={openMediaLibrary}
-                >
-                  Open File Library
-                </Button>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-line bg-surface p-5 shadow-hairline flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-emerald-500">
-                  <FolderOpenIcon className="h-5 w-5" />
-                  <h2 className="font-bold text-sm text-ink">Asset Library</h2>
-                </div>
-                <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-                  Contains publicly accessible links and common instructional assets for VISTA robotics courses.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-line/60">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={openMediaLibrary}
-                >
-                  Open Asset Library
-                </Button>
-              </div>
-            </div>
+          <section aria-label="Course builder resources" className="mt-3 flex flex-wrap items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<BookOpenIcon className="h-4 w-4" aria-hidden />}
+              disabled={!firstVisibleCourse}
+              onClick={() => {
+                const target = selected ?? firstVisibleCourse;
+                if (target) openBuilder(target.id);
+              }}
+            >
+              Open Course Builder
+            </Button>
+            <Button size="sm" variant="ghost" icon={<FolderOpenIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
+              Open File Library
+            </Button>
+            <Button size="sm" variant="ghost" icon={<LibraryIcon className="h-4 w-4" aria-hidden />} onClick={openMediaLibrary}>
+              Open Asset Library
+            </Button>
           </section>
         )}
-        renderActions={(course, isSelected) => (
+        renderActions={(course) => (
           <>
             <Button
               size="sm"
-              variant={isSelected ? 'primary' : 'secondary'}
+              variant="secondary"
               onClick={() => openBuilder(course.id, 'curriculum')}
             >
               Manage curriculum
             </Button>
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
               onClick={() => openBuilder(course.id, 'details')}
             >
               Edit details
             </Button>
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
               icon={<DownloadIcon className="h-4 w-4" aria-hidden />}
               aria-label={`Export ${course.title}`}
               onClick={() => { setError(null); setNotice(null); exportCourse.mutate(course.id); }}
@@ -224,15 +173,18 @@ export function AdminCourses() {
             >
               Export
             </Button>
-            <Button
-              size="sm"
-              onClick={() => publish.mutate(course.id)}
-              disabled={course.status !== 'draft' || !canPublish}
-              title={!canPublish ? PUBLISH_DENIED_MESSAGE : undefined}
-              loading={publish.isPending && selected?.id === course.id}
-            >
-              Publish
-            </Button>
+            {course.status === 'draft' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => publish.mutate(course.id)}
+                disabled={!canPublish}
+                title={!canPublish ? PUBLISH_DENIED_MESSAGE : undefined}
+                loading={publish.isPending && selected?.id === course.id}
+              >
+                Publish
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"

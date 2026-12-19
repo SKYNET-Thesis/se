@@ -61,7 +61,7 @@ describe('TeacherClassDetail', () => {
     mocks.submissions.mockResolvedValue([{ id: 's1', status: 'submitted', submitted_at: null }, { id: 's2', status: 'submitted', submitted_at: null, review_status: 'assessed' }]);
     await mount();
     const summary = container.querySelector('section[aria-label="Summary"]')?.textContent;
-    expect(summary).toBe('Active students1Published assignments1Awaiting your review1');
+    expect(summary).toBe('Active students1Published assignments1Awaiting your review1Open quizzes0');
   });
 
   it('offers Publish only for a draft, and never publishes by itself', async () => {

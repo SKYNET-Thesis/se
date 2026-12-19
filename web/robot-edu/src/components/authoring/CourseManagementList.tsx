@@ -47,6 +47,8 @@ export function CourseManagementList({
 
   return (
     <>
+      {renderResources?.(filteredCourses[0])}
+
       <section aria-label="Course summary statistics" className="mt-6">
         <StatStrip wrap stats={[
           { label: 'Total Courses', value: stats.total },
@@ -55,8 +57,6 @@ export function CourseManagementList({
           { label: 'Archived', value: stats.archived, status: 'archived' },
         ]} />
       </section>
-
-      {renderResources?.(filteredCourses[0])}
 
       {/* Search and Filters */}
       <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -160,8 +160,8 @@ export function CourseManagementList({
                       <td className="hidden whitespace-nowrap px-4 py-4 md:table-cell">
                         <CourseStatus status={course.status} />
                       </td>
-                      <td className="px-3 py-4 text-right md:whitespace-nowrap md:px-5">
-                        <div className="flex flex-col items-end gap-1.5 md:flex-row md:items-center md:justify-end">
+                      <td className="px-3 py-4 text-right max-md:w-1/2 md:whitespace-nowrap md:px-5">
+                        <div className="flex flex-wrap items-center justify-end gap-1 max-md:[&>:first-child]:w-full md:flex-nowrap md:gap-1.5">
                           {renderActions(course, isSelected)}
                         </div>
                       </td>

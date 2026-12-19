@@ -105,7 +105,7 @@ export function TeacherSubmissions() {
                 {visible.length > 0 && (
                   <div className="relative overflow-x-auto">
                     <table className="w-full min-w-[640px] text-left text-sm">
-                      <thead className="bg-sunken text-xs text-ink-muted"><tr><th scope="col" className="px-4 py-3 font-medium">Student</th><th scope="col" className="px-3 py-3 font-medium">Assignment</th><th scope="col" className="px-3 py-3 font-medium">Submitted</th><th scope="col" className="px-3 py-3 font-medium">Status</th><th scope="col" className="sticky right-0 bg-sunken px-3 py-3 text-right font-medium"><span className="sr-only">Review</span></th></tr></thead>
+                      <thead className="bg-sunken text-sm text-ink-muted"><tr><th scope="col" className="px-4 py-3 font-medium">Student</th><th scope="col" className="px-3 py-3 font-medium">Assignment</th><th scope="col" className="px-3 py-3 font-medium">Submitted</th><th scope="col" className="px-3 py-3 font-medium">Status</th><th scope="col" className="sticky right-0 bg-sunken px-3 py-3 text-right font-medium"><span className="sr-only">Review</span></th></tr></thead>
                       <tbody className="divide-y divide-line">{visible.map((item) => { const itemStage = submissionStage(item); return (
                         <tr key={item.id} className="hover:bg-sunken/40">
                           <td className="px-4 py-3"><p className="font-medium text-ink">{item.full_name ?? 'Student'}</p>{(item.attempt_number || item.email) ? <p className="text-xs tabular-nums text-ink-subtle">{[item.attempt_number ? `Attempt ${item.attempt_number}` : '', item.email].filter(Boolean).join(' · ')}</p> : null}</td>

@@ -387,7 +387,7 @@ export function CourseBuilder() {
       {/* Scrollable workspace body (the page's only vertical scroll area) */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-3 sm:px-6">
-          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-ink-subtle">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink-muted">
             <Link
               to={coursesHome}
               onClick={(e) => { if (!requestLeave(coursesHome)) e.preventDefault(); }}
@@ -622,7 +622,7 @@ export function CourseBuilder() {
 function Meta({ term, value, wide, mono }: { term: string; value: string; wide?: boolean; mono?: boolean }) {
   return (
     <div className={wide ? 'sm:col-span-2' : undefined}>
-      <dt className="text-2xs font-semibold uppercase tracking-wider text-ink-subtle">{term}</dt>
+      <dt className="text-sm font-medium text-ink-muted">{term}</dt>
       <dd className={`mt-0.5 break-words text-ink ${mono ? 'font-mono text-xs' : ''}`}>{value}</dd>
     </div>
   );

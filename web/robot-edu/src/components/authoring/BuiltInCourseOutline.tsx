@@ -23,7 +23,7 @@ export function BuiltInCourseOutline({ lessons }: { lessons: Lesson[] }) {
             content: lesson.content as Partial<LessonContent> | undefined,
           }).map((section) => (
             <div key={section.title} className="mt-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">{section.title}</h4>
+              <h4 className="text-sm font-medium text-ink-muted">{section.title}</h4>
               <ul className="mt-1.5 space-y-1.5">
                 {section.items.map((item) => (
                   <li key={item.id} className="rounded-lg border border-line px-3 py-2">

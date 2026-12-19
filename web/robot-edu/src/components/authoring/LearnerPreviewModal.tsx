@@ -117,7 +117,7 @@ export function LearnerPreviewModal({
             </div>
 
             <div className="space-y-1">
-              <span className="text-2xs font-bold uppercase tracking-wider text-ink-subtle">
+              <span className="text-sm font-medium text-ink-muted">
                 Lessons
               </span>
               <div className="space-y-1">
@@ -153,7 +153,7 @@ export function LearnerPreviewModal({
             {activeLesson ? (
               <div className="rounded-xl border border-line bg-surface p-5 space-y-4">
                 <div className="border-b border-line pb-3">
-                  <span className="text-2xs font-semibold uppercase tracking-wider text-accent-ink">
+                  <span className="text-sm font-medium text-ink-muted">
                     Current module
                   </span>
                   <h3 className="text-lg font-bold text-ink">{activeLesson.title}</h3>
@@ -176,7 +176,7 @@ export function LearnerPreviewModal({
                     {visibleSections.map((sec) => (
                       <div key={sec.id} className="rounded-lg border border-line bg-sunken/20 p-4 space-y-3">
                         <div className="flex items-center justify-between">
-                          <h5 className="text-xs font-bold text-ink uppercase tracking-wide">
+                          <h5 className="text-sm font-medium text-ink-muted">
                             {sec.title}
                           </h5>
                           <Badge tone={sec.status === 'published' ? 'ok' : 'neutral'}>
@@ -204,7 +204,7 @@ export function LearnerPreviewModal({
                                 </div>
                                 <div className="flex items-center gap-2">
                                   {act.required && (
-                                    <span className="text-3xs text-ink-subtle uppercase">
+                                    <span className="text-3xs text-ink-subtle">
                                       Required
                                     </span>
                                   )}
