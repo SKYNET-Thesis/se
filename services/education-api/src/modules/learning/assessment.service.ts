@@ -61,11 +61,11 @@ export class AssessmentService {
     return detail;
   }
 
-  /** The simulation run behind a submitted Python program. A Python submission has no learning_experiments row: its evidence is the Edge's report on the
+  /** The simulation run behind a submitted Python or Blockly program. Neither has a learning_experiments row: its evidence is the Edge's report on the
    *  Python Lab job. The job must belong to this learner and hold exactly the submitted source and plan, so a workspace cannot borrow another run's result. */
   private async pythonSimulation(learnerUserId:string,version:{workspaceJson?:{language?:unknown;jobId?:unknown;source?:unknown}|null;robotProgram?:{steps?:unknown}|null}|null|undefined) {
     const workspace=version?.workspaceJson;
-    if(workspace?.language!=="python"||typeof workspace.jobId!=="string"||typeof workspace.source!=="string"||!Array.isArray(version?.robotProgram?.steps))return null;
+    if((workspace?.language!=="python"&&workspace?.language!=="blockly")||typeof workspace.jobId!=="string"||typeof workspace.source!=="string"||!Array.isArray(version?.robotProgram?.steps))return null;
     const rows=await this.prisma.$queryRaw<Array<{job_id:string;state:string;simulation:Record<string,unknown>|null;completed_at:Date|null}>>`
       SELECT j.id AS job_id,j.state,j.result->'simulation' AS simulation,j.updated_at AS completed_at FROM public.python_lab_jobs j
       WHERE j.id::text=${workspace.jobId} AND j.learner_user_id=${learnerUserId}::uuid AND j.source_code=${workspace.source}

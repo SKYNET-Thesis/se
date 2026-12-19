@@ -43,6 +43,24 @@ describe("AssessmentService M2D authorization", () => {
     await expect(service.instructorSubmission(instructor,"submission-a")).resolves.toMatchObject({python_simulation:{jobId:"job-1",simulation:{engine:"mujoco",ok:true}}});
     expect(queryRaw.mock.calls[3].slice(1)).toEqual(["job-1","student-1","robot.home()",JSON.stringify([{op:"home"}])]);
   });
+  it("shows a Blockly submission's own simulation run, matched on learner, generated source and plan",async()=>{
+    const scope={id:"submission-b",assignment_id:"assignment-b",learner_user_id:"student-1",program_id:"program-b",program_version_id:"version-b",classroom_id:"class-a"};
+    const version={id:"version-b",workspaceJson:{language:"blockly",jobId:"job-b",source:"robot.home()\nrobot.wait(1)"},robotProgram:{steps:[{op:"home"},{op:"wait",seconds:1}]}};
+    queryRaw.mockResolvedValueOnce([scope]).mockResolvedValueOnce([{id:"submission-b",program_version:version,symbolic_evaluation:null}]).mockResolvedValueOnce([]).mockResolvedValueOnce([{job_id:"job-b",state:"COMPLETED",completed_at:null,simulation:{engine:"mujoco",ok:true}}]);
+    await expect(service.instructorSubmission(instructor,"submission-b")).resolves.toMatchObject({python_simulation:{jobId:"job-b",simulation:{engine:"mujoco",ok:true}}});
+    expect(queryRaw.mock.calls[3].slice(1)).toEqual(["job-b","student-1","robot.home()\nrobot.wait(1)",JSON.stringify([{op:"home"},{op:"wait",seconds:1}])]);
+  });
+  it("reports no simulation for a Blockly program whose stored run is a different (later-edited) program",async()=>{
+    const scope={id:"submission-b",assignment_id:"assignment-b",learner_user_id:"student-1",program_id:"program-b",program_version_id:"version-b",classroom_id:"class-a"};
+    queryRaw.mockResolvedValueOnce([scope]).mockResolvedValueOnce([{id:"submission-b",program_version:{id:"version-b",workspaceJson:{language:"blockly",jobId:"job-old",source:"x"},robotProgram:{steps:[]}},symbolic_evaluation:null}]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await expect(service.instructorSubmission(instructor,"submission-b")).resolves.toMatchObject({python_simulation:null});
+  });
+  it("ignores a workspace of any other language when looking for a simulation run",async()=>{
+    const scope={id:"submission-c",assignment_id:"assignment-c",learner_user_id:"student-1",program_id:"program-c",program_version_id:"version-c",classroom_id:"class-a"};
+    queryRaw.mockResolvedValueOnce([scope]).mockResolvedValueOnce([{id:"submission-c",program_version:{id:"version-c",workspaceJson:{language:"ruby",jobId:"j",source:"x"},robotProgram:{steps:[]}},symbolic_evaluation:null}]).mockResolvedValueOnce([]);
+    await expect(service.instructorSubmission(instructor,"submission-c")).resolves.toMatchObject({python_simulation:null});
+    expect(queryRaw).toHaveBeenCalledTimes(3);
+  });
   it("reports no Python simulation when no stored run matches the submitted program",async()=>{
     const scope={id:"submission-a",assignment_id:"assignment-a",learner_user_id:"student-1",program_id:"program-a",program_version_id:"version-2",classroom_id:"class-a"};
     queryRaw.mockResolvedValueOnce([scope]).mockResolvedValueOnce([{id:"submission-a",program_version:{id:"version-2",workspaceJson:{language:"python",jobId:"job-x",source:"x"},robotProgram:{steps:[]}},symbolic_evaluation:null}]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
