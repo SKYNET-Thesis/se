@@ -54,6 +54,13 @@ Trạng thái thực thi hiển thị cho Student: Not Requested, Approved, Queu
 
 Trước khi rollback API/Web khi đang có lệnh Coding Studio ở trạng thái `APPROVED`: để chúng hết hạn theo Lab Session hoặc để Instructor thu hồi (`Stop`) trên trang chi tiết; Desktop cũ không nhìn thấy chúng.
 
-## 5. Kiểm thử và giới hạn
+## 5. Desktop 1.2.0 artifact
+
+- Đường dẫn: `/home/quangduc/Code/vistadesktop/backups/coding-studio-1.2.0-71d7c3f/VISTA Lab Station-1.2.0-amd64.deb`
+- SHA-256: `4091264ae007313b8cacfab69d6268cd1ec6219dc86d7d6e05ccd104ab85c862`
+- Commit nguồn: `71d7c3f` (branch Desktop `feat/desktop-coding-studio-queue`, chưa push). Nền: cây làm việc của bản 1.1.0 đang chạy (ACT/Vision/camera), được snapshot nguyên trạng.
+- Bản rollback: `/home/quangduc/Code/vistadesktop/backups/final-demo-f4bf6b6c/VISTA Lab Station-1.1.0-amd64.deb` (SHA-256 `f4bf6b6cfdc64001fcee336c91a6fad2a425df9e0df4bc16a7a121d4804609b4`).
+
+## 6. Kiểm thử và giới hạn
 
 Xem báo cáo cuối phiên làm việc (PASS / FAIL / NOT_TESTED / BLOCKED). Chạy robot thật **chỉ** do Operator giám sát; mọi kết quả "robot" trong các bài kiểm thử tự động là follower giả/simulation, không phải robot thật.
