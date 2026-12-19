@@ -73,3 +73,7 @@ Trước khi rollback API/Web khi đang có lệnh Coding Studio ở trạng th�
 | Robot SO-101 vật lý, Desktop 1.2.0 trên trạm có robot thật | NOT_TESTED | chỉ Operator giám sát; không có bằng chứng vật lý thì không ghi PASS |
 
 Mọi kết quả "robot" trong kiểm thử tự động là follower giả/simulation, không phải robot thật.
+
+## 7. Production DB Release: scope AD và Notification Center
+
+Production đã có Notification Center (staged, Owner áp dụng 2026-12-14, không có dòng ledger): +2 bảng, +2 RLS, +2 policy so với catalog 103/61/60 mà scope AD ghim ban đầu. Preflight đã dừng đúng. Scope AD nay chấp nhận **đúng hai trạng thái**: 103/61/60 (chưa có Notification Center) hoặc 105/63/62 (đã có đủ cả hai bảng, có RLS). Thiếu một bảng, thiếu RLS hoặc lệch số khác thì vẫn bị từ chối. Verifier `ad` sau release áp dụng cùng quy tắc (kỳ vọng 105/63/62/38/20 hoặc 107/65/64/38/20).

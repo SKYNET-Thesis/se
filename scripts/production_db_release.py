@@ -114,6 +114,11 @@ def scope_definition(root: Path, name: str) -> dict:
     for key in ("expectedCatalogBefore", "expectedCatalogAfter"):
         if key in d and (not isinstance(d[key], dict) or set(d[key]) != set(CATALOG_KEYS) or not all(isinstance(v, int) and not isinstance(v, bool) for v in d[key].values())):
             raise ReleaseError(f"Release scope {name!r} has an invalid {key} (needs integer counts for exactly {', '.join(CATALOG_KEYS)})")
+    for ext in d.get("acceptedStagedExtensions", []):
+        if (not isinstance(ext, dict) or set(ext) != {"name", "tables", "delta"} or not ext["tables"] or not all(isinstance(t, str) and re.fullmatch(r"[a-z_0-9]+", t) for t in ext["tables"])
+                or not isinstance(ext["delta"], dict) or set(ext["delta"]) != set(CATALOG_KEYS) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in ext["delta"].values())
+                or ext["delta"]["tables"] != len(ext["tables"])):
+            raise ReleaseError(f"Release scope {name!r} has an invalid acceptedStagedExtensions entry (name, tables, delta with integer counts; delta.tables must equal the number of tables)")
     if ("expectedCatalogBefore" in d) != ("expectedCatalogAfter" in d):
         raise ReleaseError(f"Release scope {name!r} must pin both expectedCatalogBefore and expectedCatalogAfter or neither")
     return d
@@ -215,6 +220,24 @@ def _catalog(runner: MigrationRunner, connection) -> dict:
     return _last_json(runner._psql(connection, sql))
 
 
+def staged_extension_delta(runner: MigrationRunner, connection, definition: dict) -> tuple[dict, list[str]]:
+    """Additive tables released OUTSIDE the migration ledger (staged, Owner-applied; for example the Notification Center) legitimately move the catalog. A scope lists each such
+    extension with the exact tables and catalog delta it adds. An extension counts only when EVERY one of its tables exists with RLS enabled; some-but-not-all is refused. Read-only."""
+    delta = {k: 0 for k in CATALOG_KEYS}
+    present: list[str] = []
+    for ext in definition.get("acceptedStagedExtensions", []):
+        names = ",".join("'" + t + "'" for t in ext["tables"])
+        found = _last_json(runner._psql(connection, f"BEGIN READ ONLY; SELECT json_build_object('exist',count(*),'rls',count(*) FILTER (WHERE c.relrowsecurity))::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN ({names});"))
+        if found["exist"] == 0:
+            continue
+        if found["exist"] != len(ext["tables"]) or found["rls"] != len(ext["tables"]):
+            raise ReleaseError(f"The staged extension {ext['name']!r} is only partly present or lacks RLS ({found}); refusing until the Owner has reviewed it")
+        present.append(ext["name"])
+        for k in CATALOG_KEYS:
+            delta[k] += ext["delta"][k]
+    return delta, present
+
+
 def refuse_blocked_scope(root: Path, args) -> dict:
     """Fail closed BEFORE any database connection: a hosted-blocked scope is never planned or applied against a hosted database."""
     definition = scope_definition(root, args.scope)
@@ -262,9 +285,12 @@ def build_plan(args, operation: str = "read") -> dict:
     if pending and definition.get("expectedCatalogBefore"):
         # K-L requires the exact D-J catalog before it runs (L adds the runtime role's RLS policies; the pinned "after" reflects that).
         catalog = _catalog(runner, connection)
-        drift = {k: (definition["expectedCatalogBefore"][k], catalog[k]) for k in CATALOG_KEYS if definition["expectedCatalogBefore"][k] != catalog[k]}
+        ext_delta, ext_present = staged_extension_delta(runner, connection, definition)
+        required = {k: definition["expectedCatalogBefore"][k] + ext_delta[k] for k in CATALOG_KEYS}
+        drift = {k: (required[k], catalog[k]) for k in CATALOG_KEYS if required[k] != catalog[k]}
         if drift:
-            raise ReleaseError("Catalog differs from the schema this scope requires (expected, found): " + _canonical(drift))
+            raise ReleaseError("Catalog differs from the schema this scope requires (expected, found): " + _canonical(drift)
+                               + (f" [accepted staged extensions present: {', '.join(ext_present)}]" if ext_present else ""))
     preview_fn = getattr(VERIFIERS[definition["verifier"]], "preview", None)
     if pending and preview_fn:  # aggregate, non-sensitive description of the data the migration will meet; bound into the plan hash
         data_preview = preview_fn(env["DATABASE_URL"])
