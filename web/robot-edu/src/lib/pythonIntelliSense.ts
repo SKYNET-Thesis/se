@@ -25,7 +25,8 @@ interface Member { name: string; kind?: string; signature?: string; doc?: string
 interface StdModule { name: string; doc: string; members: Member[] }
 interface LeClass { module: string; name: string; aliases: string[]; bases: string[]; doc: string; methods: Array<{ name: string; signature: string; doc: string; property: boolean }>; fields: Array<{ name: string; type: string }> }
 
-const STD = stdlibReference as unknown as { python: string; modules: StdModule[]; builtins: Member[]; types: Record<string, Member[]> };
+const STD = stdlibReference as unknown as { python: string; modules: StdModule[]; builtins: Member[]; types: Record<string, Member[]>; stdlibNames: string[] };
+const STDLIB_NAMES = new Set(stdlibReference.stdlibNames);
 const STD_MODULES = new Map(STD.modules.map((module) => [module.name, module]));
 const BUILTINS = new Map(STD.builtins.map((builtin) => [builtin.name, builtin]));
 const LEROBOT = lerobotReference as unknown as { version: string; classes: LeClass[]; note: string };
@@ -39,7 +40,11 @@ export const INTELLISENSE_SOURCES = { pythonVersion: STD.python, lerobotVersion:
 
 // ---------------------------------------------------------------------------------------------------------------- helpers
 const text = (tag: string, className: string, content: string) => { const el = document.createElement(tag); el.className = className; el.textContent = content; return el; };
-const infoOf = (...lines: Array<string | undefined>) => () => { const root = document.createElement('div'); root.className = 'cm-vista-info'; for (const line of lines) if (line) root.append(text('p', '', line)); return root; };
+/** Where an API stands: `runtime` runs in Python Lab, `reference` is documentation only, `unsupported` is refused. Shown as the first line of every documentation popup. */
+export type Availability = 'runtime' | 'reference' | 'unsupported';
+export const AVAILABILITY_LABEL: Record<Availability, string> = { runtime: 'Available in Lab Runtime', reference: 'Reference only — not available in Lab Runtime', unsupported: 'Unsupported API' };
+const infoOf = (...lines: Array<string | undefined>) => () => { const root = document.createElement('div'); root.className = 'cm-vista-info'; for (const line of lines) if (line) root.append(text('p', line.startsWith('Available in Lab Runtime') ? 'cm-vista-badge cm-vista-badge-runtime' : line.startsWith('Reference only') ? 'cm-vista-badge cm-vista-badge-reference' : '', line)); return root; };
+const RT = AVAILABILITY_LABEL.runtime; const REF = AVAILABILITY_LABEL.reference;
 
 /** Splits `(a, b=f(1, 2), *args) -> int` into its parameters, ignoring the commas inside brackets and strings. */
 export function splitParameters(signature: string): string[] {
@@ -138,22 +143,23 @@ function userFunction(state: EditorState, name: string): string | null {
 }
 
 // ----------------------------------------------------------------------------------------------------------- completions
-const stdMemberCompletion = (module: string, m: Member): Completion => ({ label: m.name, type: m.kind === 'class' ? 'class' : m.kind === 'function' ? 'function' : 'constant', detail: m.signature || undefined, info: infoOf(m.doc, `${module} · Python ${STD.python} standard library`) });
-const typeMethodCompletion = (type: string, m: Member): Completion => ({ label: m.name, type: 'method', detail: m.signature && m.signature !== '(...)' ? m.signature : '()', info: infoOf(m.doc, `${type} method`) });
-const leMethodCompletion = (c: LeClass, m: LeClass['methods'][number]): Completion => ({ label: m.name, type: m.property ? 'property' : 'method', detail: m.property ? '' : m.signature, info: infoOf(m.doc, `${c.name} · ${LE_NOT_RUNNABLE}`) });
-const leClassCompletion = (c: LeClass, name: string): Completion => ({ label: name, type: 'class', detail: `${c.module} · reference only`, info: infoOf(c.doc, LE_NOT_RUNNABLE), boost: -2 });
+const tidy = (signature: string | undefined) => signature?.replace(/,\s*\/(?=[,)])/g, '').replace(/\(\/,\s*/, '(').replace(/,\s*\*(?=[,)])/g, ''); // positional-only / keyword-only markers are noise for students
+const stdMemberCompletion = (module: string, m: Member): Completion => ({ label: m.name, type: m.kind === 'class' ? 'class' : m.kind === 'function' ? 'function' : 'constant', detail: tidy(m.signature) || undefined, info: infoOf(RT, m.doc, `${module} · Python ${STD.python} standard library`) });
+const typeMethodCompletion = (type: string, m: Member): Completion => ({ label: m.name, type: 'method', detail: m.signature && m.signature !== '(...)' ? m.signature : '()', info: infoOf(RT, m.doc, `${type} method`) });
+const leMethodCompletion = (c: LeClass, m: LeClass['methods'][number]): Completion => ({ label: m.name, type: m.property ? 'property' : 'method', detail: m.property ? '' : m.signature, info: infoOf(REF, m.doc, `${c.name} · ${LE_NOT_RUNNABLE}`) });
+const leClassCompletion = (c: LeClass, name: string): Completion => ({ label: name, type: 'class', detail: `${c.module} · reference only`, info: infoOf(REF, c.doc, LE_NOT_RUNNABLE), boost: -2 });
 
 function moduleCompletions(prefix: string): Completion[] {
   if (prefix === '') {
     return [
-      ...[...STD_MODULES.values()].map((m): Completion => ({ label: m.name, type: 'namespace', detail: 'standard library', info: infoOf(m.doc) })),
-      { label: 'lerobot', type: 'namespace', detail: 'reference only', info: infoOf(LE_NOT_RUNNABLE), boost: -2 },
+      ...[...STD_MODULES.values()].map((m): Completion => ({ label: m.name, type: 'namespace', detail: 'standard library', info: infoOf(RT, m.doc) })),
+      { label: 'lerobot', type: 'namespace', detail: 'reference only', info: infoOf(REF, LE_NOT_RUNNABLE), boost: -2 },
     ];
   }
   if (!`${prefix}.`.startsWith('lerobot.') && prefix !== 'lerobot') return [];
   const seen = new Set<string>();
   for (const module of LE_MODULES) if (module.startsWith(`${prefix}.`)) seen.add(module.slice(prefix.length + 1).split('.')[0]!);
-  return [...seen].map((label): Completion => ({ label, type: 'namespace', detail: 'lerobot · reference only', info: infoOf(LE_NOT_RUNNABLE), boost: -2 }));
+  return [...seen].map((label): Completion => ({ label, type: 'namespace', detail: 'lerobot · reference only', info: infoOf(REF, LE_NOT_RUNNABLE), boost: -2 }));
 }
 
 /** `import ma|`, `from lerobot.ro|`, `from math import sq|`. */
@@ -202,7 +208,7 @@ export const memberSource: CompletionSource = (context) => {
   if (inferred?.kind === 'class') {
     const own = classes.get(inferred.name);
     if (own) return done([...own.methods.filter((m) => m.name !== '__init__').map((m): Completion => ({ label: m.name, type: 'method', detail: `(${m.parameters.replace(/^self,?\s*/, '')})` })), ...own.attributes.map((a): Completion => ({ label: a, type: 'property' }))]);
-    const leClass = LE_CLASSES.get(inferred.name); if (leClass) return done([...leClass.methods.filter((m) => m.name !== '__init__').map((m) => leMethodCompletion(leClass, m)), ...leClass.fields.map((f): Completion => ({ label: f.name, type: 'property', detail: f.type, info: infoOf(LE_NOT_RUNNABLE) }))]);
+    const leClass = LE_CLASSES.get(inferred.name); if (leClass) return done([...leClass.methods.filter((m) => m.name !== '__init__').map((m) => leMethodCompletion(leClass, m)), ...leClass.fields.map((f): Completion => ({ label: f.name, type: 'property', detail: f.type, info: infoOf(REF, LE_NOT_RUNNABLE) }))]);
     const std = importedMembers(source).get(inferred.name); const stdModule = std && STD_MODULES.get(std[0]);
     return stdModule ? done(stdModule.members.filter((m) => m.kind === 'function').map((m) => stdMemberCompletion(stdModule.name, m))) : null;
   }
@@ -212,6 +218,8 @@ export const memberSource: CompletionSource = (context) => {
 
 /** Statement templates, offered only where a statement can start. They replace the bare keyword of the same name. */
 export const SNIPPETS: Completion[] = [
+  snippetCompletion('import ${module}', { label: 'import', detail: 'import a module', type: 'keyword', boost: 4 }),
+  snippetCompletion('from ${module} import ${name}', { label: 'from', detail: 'from … import …', type: 'keyword', boost: 3 }),
   snippetCompletion('def ${name}(${params}):\n\t${pass}', { label: 'def', detail: 'function', type: 'keyword', boost: 3 }),
   snippetCompletion('class ${Name}:\n\tdef __init__(self${, params}):\n\t\t${pass}', { label: 'class', detail: 'class', type: 'keyword', boost: 3 }),
   snippetCompletion('if ${condition}:\n\t${pass}', { label: 'if', detail: 'if block', type: 'keyword', boost: 3 }),
@@ -242,7 +250,7 @@ const languageSource: CompletionSource = async (context) => {
   const global = await globalCompletion(context);
   if (!local && !global) return null;
   const options = [...(local?.options ?? []), ...(global?.options ?? []).filter((o) => !(o.type === 'keyword' && SNIPPET_KEYWORDS.has(o.label)))];
-  const withDoc = options.map((o): Completion => { const b = BUILTINS.get(o.label); return b && !o.info && (o.type === 'function' || o.type === 'class' || o.type === 'type') ? { ...o, detail: o.detail ?? b.signature, info: infoOf(b.doc, 'Python built-in') } : o; });
+  const withDoc = options.map((o): Completion => { const b = BUILTINS.get(o.label); return b && !o.info && (o.type === 'function' || o.type === 'class' || o.type === 'type') ? { ...o, detail: o.detail ?? b.signature, info: infoOf(RT, b.doc, 'Python built-in') } : o; });
   return { from: (local ?? global)!.from, options: withDoc, validFor: /^[\w$]*$/ };
 };
 
@@ -334,11 +342,11 @@ export function hoverAt(state: EditorState, pos: number): { from: number; to: nu
     const object = member[1]!;
     if (object === 'robot') {
       const command = COMMANDS.find((c) => c.name === name);
-      if (command) return { from: word.from, to: word.to, title: command.signature, lines: lines(command.purpose, ...command.parameters.map((p) => `${p.name} (${p.type}): ${p.allowed}`), 'VISTA robot API — runs in Python Lab.') };
-      return ROBOT_API_NAMES.includes(name) ? null : { from: word.from, to: word.to, title: `robot.${name}`, lines: [`Not supported by the VISTA robot API. Supported: ${ROBOT_API_NAMES.join(', ')}.`] };
+      if (command) return { from: word.from, to: word.to, title: command.signature, lines: lines(command.purpose, ...command.parameters.map((p) => `${p.name} (${p.type}): ${p.allowed}`), `${RT} (VISTA robot API).`) };
+      return ROBOT_API_NAMES.includes(name) ? null : { from: word.from, to: word.to, title: `robot.${name}`, lines: [`Unsupported API: not supported by the VISTA robot API. Supported: ${ROBOT_API_NAMES.join(', ')}.`] };
     }
     const source = state.doc.toString(); const module = importedModules(source).get(object); const std = module ? STD_MODULES.get(module)?.members.find((m) => m.name === name) : undefined;
-    if (std) return { from: word.from, to: word.to, title: `${module}.${name}${std.signature ?? ''}`, lines: lines(std.doc, `Python ${STD.python} standard library — available in Python Lab.`) };
+    if (std) return { from: word.from, to: word.to, title: `${module}.${name}${std.signature ?? ''}`, lines: lines(std.doc, `${RT} · Python ${STD.python} standard library.`) };
     const le = LE_CLASSES.get(object)?.methods.find((m) => m.name === name);
     if (le) return { from: word.from, to: word.to, title: `${object}.${name}${le.signature}`, lines: lines(le.doc, LE_NOT_RUNNABLE) };
     return null;
@@ -346,10 +354,10 @@ export function hoverAt(state: EditorState, pos: number): { from: number; to: nu
   const leClass = LE_CLASSES.get(name);
   if (leClass) return { from: word.from, to: word.to, title: `class ${name}(${leClass.bases.join(', ')})`, lines: lines(leClass.doc, `from ${leClass.module} import ${name}`, LE_NOT_RUNNABLE) };
   const imported = importedMembers(state.doc.toString()).get(name); const importedMember = imported && STD_MODULES.get(imported[0])?.members.find((m) => m.name === imported[1]);
-  if (importedMember) return { from: word.from, to: word.to, title: `${imported![0]}.${importedMember.name}${importedMember.signature ?? ''}`, lines: lines(importedMember.doc, 'Python standard library — available in Python Lab.') };
+  if (importedMember) return { from: word.from, to: word.to, title: `${imported![0]}.${importedMember.name}${importedMember.signature ?? ''}`, lines: lines(importedMember.doc, `${RT} · standard library.`) };
   if (name === 'robot') return { from: word.from, to: word.to, title: 'robot', lines: ['The VISTA robot object: provided by Python Lab, no import needed. Commands: ' + ROBOT_API_NAMES.join(', ') + '.'] };
   const local = userFunction(state, name); if (local) return { from: word.from, to: word.to, title: `def ${name}${local}`, lines: ['Defined in your program.'] };
-  const builtin = BUILTINS.get(name); if (builtin) return { from: word.from, to: word.to, title: `${name}${builtin.signature ?? ''}`, lines: lines(builtin.doc, 'Python built-in.') };
+  const builtin = BUILTINS.get(name); if (builtin) return { from: word.from, to: word.to, title: `${name}${builtin.signature ?? ''}`, lines: lines(builtin.doc, `${RT} · Python built-in.`) };
   return null;
 }
 
@@ -359,26 +367,97 @@ const hover = hoverTooltip((view, pos) => {
 }, { hoverTime: 350 });
 
 // ------------------------------------------------------------------------------------------------------------ diagnostics
-/** Syntax errors from the Python parse tree, calls to `robot.*` that the runtime refuses, and imports that cannot work in Python Lab. Nothing is executed. */
+const KEYWORDISH = new Set(['self', 'cls', 'robot', '__name__', '__file__', '__doc__', 'print']);
+/** Every name the program binds ANYWHERE (assignment targets, parameters, def/class, for/as targets, imports, keyword arguments, walrus). Deliberately scope-blind and over-inclusive:
+ *  a name is only reported as undefined when nothing in the whole program could have defined it, so static analysis never invents an error. */
+export function boundNames(source: string): Set<string> {
+  const names = new Set<string>(); const add = (chunk: string) => { for (const m of chunk.matchAll(/[A-Za-z_]\w*/g)) names.add(m[0]); };
+  for (const m of source.matchAll(/^[ \t]*(?:async\s+)?def\s+(\w+)\s*\(([^)]*)\)/gm)) { names.add(m[1]!); add(m[2]!.replace(/=[^,]*/g, '')); }
+  for (const m of source.matchAll(/\blambda\s*([^:]*):/g)) add(m[1]!.replace(/=[^,]*/g, ''));
+  for (const m of source.matchAll(/^[ \t]*class\s+(\w+)/gm)) names.add(m[1]!);
+  for (const m of source.matchAll(/\bfor\s+([^:\n]+?)\s+in\b/g)) add(m[1]!);
+  for (const m of source.matchAll(/\bas\s+(\w+)/g)) names.add(m[1]!);
+  for (const m of source.matchAll(/^[ \t]*(?:import|from)\s+[^\n]*$/gm)) add(m[0].replace(/^[ \t]*from\s+[\w.]+\s+import/, '').replace(/^[ \t]*import/, ''));
+  for (const m of source.matchAll(/^[ \t]*([^\n=()#]*?)\s*(?::[^=\n]+)?(?:[-+*/%&|^@]|\/\/|\*\*|>>|<<)?=(?!=)/gm)) add(m[1]!);
+  for (const m of source.matchAll(/\b(\w+)\s*(?::=|=(?!=))/g)) names.add(m[1]!);
+  for (const m of source.matchAll(/^[ \t]*(?:global|nonlocal)\s+([^\n#]+)/gm)) add(m[1]!);
+  return names;
+}
+
+type ArgNode = { text: string; keyword?: string; from: number; to: number };
+function callArguments(state: EditorState, list: { from: number; to: number }): ArgNode[] {
+  const inner = state.sliceDoc(list.from + 1, state.sliceDoc(list.to - 1, list.to) === ')' ? list.to - 1 : list.to); const out: ArgNode[] = [];
+  let depth = 0; let quote = ''; let start = 0;
+  const push = (end: number) => { const raw = inner.slice(start, end); if (!raw.trim()) return; const lead = raw.length - raw.trimStart().length; const body = raw.trim(); const kw = /^([A-Za-z_]\w*)\s*=(?!=)\s*([\s\S]*)$/.exec(body);
+    out.push({ text: kw ? kw[2]! : body, keyword: kw?.[1], from: list.from + 1 + start + lead, to: list.from + 1 + start + lead + body.length }); };
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i]!;
+    if (quote) { if (c === quote && inner[i - 1] !== '\\') quote = ''; continue; }
+    if (c === '"' || c === "'") quote = c; else if ('([{'.includes(c)) depth += 1; else if (')]}'.includes(c)) depth -= 1; else if (c === ',' && depth === 0) { push(i); start = i + 1; }
+  }
+  push(inner.length); return out;
+}
+const numberLiteral = (value: string): number | null => (/^[-+]?\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : null);
+const stringLiteral = (value: string): string | null => { const m = /^(["'])([^"'\\]*)\1$/.exec(value.trim()); return m ? m[2]! : null; };
+
+/** Checks a `robot.*` call against the verified API: argument count and names, joint name, and literal values against the documented limits. Only literals are judged. */
+function robotCallDiagnostics(state: EditorState, command: string, list: { from: number; to: number }): Diagnostic[] {
+  const spec = COMMANDS.find((c) => c.name === command); if (!spec) return [];
+  const found: Diagnostic[] = []; const args = callArguments(state, list); const names = spec.parameters.map((p) => p.name);
+  const required = command === 'move_joint' ? 2 : command === 'wait' ? 1 : 0;
+  const bad = (arg: { from: number; to: number }, message: string, severity: Diagnostic['severity'] = 'error') => found.push({ from: arg.from, to: Math.max(arg.to, arg.from + 1), severity, message, source: 'VISTA robot API' });
+  if (args.length > names.length) bad(args[names.length]!, `robot.${command}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}: ${spec.signature}`);
+  else if (args.length < required) found.push({ from: list.from, to: list.to, severity: 'error', message: `robot.${command}() needs ${required} argument${required === 1 ? '' : 's'}: ${spec.signature}`, source: 'VISTA robot API' });
+  const byName = new Map<string, ArgNode>(); args.forEach((arg, index) => { const name = arg.keyword ?? names[index]; if (arg.keyword && !names.includes(arg.keyword)) bad(arg, `robot.${command}() has no parameter "${arg.keyword}". Parameters: ${names.join(', ')}.`); else if (name) byName.set(name, arg); });
+  const range = (arg: ArgNode | undefined, min: number, max: number, label: string, exclusiveMin = false) => { const n = arg ? numberLiteral(arg.text) : null; if (arg && n !== null && (exclusiveMin ? n <= min : n < min) || arg && n !== null && n > max) bad(arg!, `${label} must be ${exclusiveMin ? 'more than' : 'from'} ${min}${exclusiveMin ? '' : ` to ${max}`}${exclusiveMin ? ` up to ${max}` : ''}. A value outside the limit is rejected, never clamped.`); };
+  if (command === 'move_joint') {
+    const joint = byName.get('joint'); const name = joint ? stringLiteral(joint.text) : null;
+    if (joint && name !== null && !JOINT_NAMES.includes(name)) bad(joint, `Unknown joint "${name}". Joints: ${JOINT_NAMES.join(', ')}.`);
+    const limits = name !== null ? JOINT_LIMITS[name] : undefined; if (limits) range(byName.get('degrees'), limits[0]!, limits[1]!, `${name} degrees`);
+    range(byName.get('duration_s'), 0.5, 10, 'duration_s');
+  } else if (command === 'open_gripper' || command === 'close_gripper') range(byName.get('duration_s'), 0.5, 10, 'duration_s');
+  else if (command === 'wait') range(byName.get('seconds'), 0, 30, 'seconds', true);
+  return found;
+}
+
+/** Syntax errors (error), unsupported/mis-called `robot.*` (error/warning), names nothing defines (warning), imports the sandbox cannot satisfy (warning/information).
+ *  Parse tree + the reference files only; nothing is executed and there are no guesses: when information is missing, nothing is reported. */
 export function pythonDiagnostics(state: EditorState): Diagnostic[] {
-  const found: Diagnostic[] = []; const end = state.doc.length;
+  const found: Diagnostic[] = []; const end = state.doc.length; const source = state.doc.toString();
+  const star = /^\s*from\s+\S+\s+import\s+\*/m.test(source); const bound = boundNames(source);
   syntaxTree(state).iterate({ enter(node) {
-    if (found.length >= 30) return false;
+    if (found.length >= 40) return false;
     if (node.type.isError) {
       const from = Math.min(node.from, Math.max(0, end - 1)); const to = Math.max(Math.min(end, node.to), Math.min(end, from + 1));
       found.push({ from, to, severity: 'error', message: 'Syntax error: Python cannot read this line.', source: 'syntax' });
       return false;
     }
+    if (node.name === 'CallExpression') {
+      const callee = node.node.firstChild; const list = node.node.getChild('ArgList');
+      if (callee?.name === 'MemberExpression' && list) {
+        const object = callee.firstChild; const property = callee.lastChild;
+        if (object?.name === 'VariableName' && property?.name === 'PropertyName' && state.sliceDoc(object.from, object.to) === 'robot') found.push(...robotCallDiagnostics(state, state.sliceDoc(property.from, property.to), list));
+      }
+    }
     if (node.name === 'MemberExpression') {
       const object = node.node.firstChild; const property = node.node.lastChild;
       if (object?.name === 'VariableName' && property?.name === 'PropertyName' && state.sliceDoc(object.from, object.to) === 'robot') {
         const member = state.sliceDoc(property.from, property.to);
-        if (!ROBOT_API_NAMES.includes(member)) found.push({ from: property.from, to: property.to, severity: 'warning', message: `robot.${member} is not supported by the VISTA robot API. Supported: ${ROBOT_API_NAMES.join(', ')}.`, source: 'VISTA robot API' });
+        if (!ROBOT_API_NAMES.includes(member)) found.push({ from: property.from, to: property.to, severity: 'error', message: `Unsupported API: robot.${member} does not exist in the VISTA robot API. Supported: ${ROBOT_API_NAMES.join(', ')}.`, source: 'VISTA robot API' });
       }
     }
     if (node.name === 'ImportStatement') {
-      const line = state.sliceDoc(node.from, node.to); const match = /^\s*(?:from|import)\s+(lerobot)\b/.exec(line);
-      if (match) found.push({ from: node.from, to: node.to, severity: 'warning', message: 'LeRobot is not installed in Python Lab, so this import fails when you run. It is shown for reference only. Use the robot object instead.', source: 'Python Lab sandbox' });
+      const line = state.sliceDoc(node.from, node.to);
+      const fromMatch = /^\s*from\s+\.*([A-Za-z_]\w*)/.exec(line);
+      const tops = fromMatch ? [fromMatch[1]!] : [...line.replace(/^\s*import\s+/, '').matchAll(/(?:^|,)\s*([A-Za-z_]\w*)/g)].map((m) => m[1]!);
+      for (const top of tops) {
+        if (top === 'lerobot') { found.push({ from: node.from, to: node.to, severity: 'warning', message: 'Reference only: LeRobot is not installed in Python Lab, so this import fails when you run. Use the robot object instead.', source: 'Python Lab sandbox' }); break; }
+        if (!STDLIB_NAMES.has(top)) { found.push({ from: node.from, to: node.to, severity: 'info', message: `"${top}" is not part of the Python standard library. Python Lab only guarantees the standard library, so this import may fail when you run.`, source: 'Python Lab sandbox' }); break; }
+      }
+    }
+    if (!star && node.name === 'VariableName') {
+      const name = state.sliceDoc(node.from, node.to); const parent = node.node.parent?.name;
+      if (!bound.has(name) && !BUILTINS.has(name) && !KEYWORDISH.has(name) && !/(?:Error|Exception|Warning|Exit|Interrupt|Iteration)$/.test(name) && !STDLIB_NAMES.has(name) && parent !== 'ImportStatement' && parent !== 'FormatReplacement') found.push({ from: node.from, to: node.to, severity: 'warning', message: `"${name}" is not defined anywhere in your program. Check the spelling.`, source: 'names' });
     }
     return undefined;
   } });
@@ -396,6 +475,11 @@ const theme = EditorView.baseTheme({
   '.cm-vista-signature-active': { fontWeight: '700', textDecoration: 'underline' },
   '.cm-vista-signature-note, .cm-vista-signature-doc': { opacity: '0.75' },
   '.cm-vista-hover-title': { fontWeight: '600', whiteSpace: 'pre-wrap' },
+  '.cm-tooltip.cm-completionInfo': { maxHeight: '14rem', overflowY: 'auto', maxWidth: '24rem' },
+  '.cm-vista-badge': { display: 'inline-block', fontSize: '11px', fontWeight: '600', borderRadius: '4px', padding: '0 6px', margin: '0 0 2px' },
+  '.cm-vista-badge-runtime': { background: '#dcfce7', color: '#166534' },
+  '.cm-vista-badge-reference': { background: '#fef3c7', color: '#92400e' },
+  '.cm-vista-badge-unsupported': { background: '#fee2e2', color: '#991b1b' },
 });
 
 /** The Python Lab editing support, in one extension: completion (robot SDK, joints, imports, members, snippets, keywords, built-ins, own names), hover, signature help, diagnostics.

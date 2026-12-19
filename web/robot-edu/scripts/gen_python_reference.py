@@ -92,7 +92,7 @@ def stdlib():
         except (TypeError, ValueError): return '(...)'
     types = {t.__name__: [{'name': n, 'signature': msig(getattr(t, n)), 'doc': first_line(inspect.getdoc(getattr(t, n)))}
                           for n in sorted(dir(t)) if not n.startswith('_') and callable(getattr(t, n))] for t in (str, list, dict, set, tuple, int, float)}
-    return {'python': '.'.join(map(str, sys.version_info[:2])), 'modules': mods, 'builtins': bi, 'types': types}
+    return {'python': '.'.join(map(str, sys.version_info[:2])), 'modules': mods, 'builtins': bi, 'types': types, 'stdlibNames': sorted(n for n in sys.stdlib_module_names if not n.startswith('_'))}
 
 if __name__ == '__main__':
     data = Path(__file__).resolve().parents[1] / 'src' / 'data'

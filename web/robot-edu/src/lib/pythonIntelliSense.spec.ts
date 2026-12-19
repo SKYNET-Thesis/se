@@ -21,7 +21,7 @@ const labels = async (doc: string) => {
   for (let i = 0; i < 25 && completionStatus(view.state) !== 'active'; i += 1) await wait();
   await wait(20); const out = currentCompletions(view.state); closeCompletion(view); return out;
 };
-const names = (list: Array<{ label: string }>) => list.map((c) => c.label);
+const names = (list: readonly { label: string }[]) => list.map((c) => c.label);
 
 describe('completion', () => {
   it('robot. offers exactly the runtime commands and nothing else', async () => {
@@ -50,6 +50,7 @@ describe('completion', () => {
   });
   it('import and module completion: standard library, with lerobot flagged as reference only', async () => {
     expect(names(await labels('import ma'))).toContain('math');
+    expect(names(await labels('imp'))).toContain('import');
     const modules = await labels('import ler');
     expect(modules.find((c) => c.label === 'lerobot')!.detail).toBe('reference only');
     expect(names(await labels('from lerobot.'))).toContain('robots');
@@ -118,12 +119,12 @@ describe('hover documentation', () => {
     const at = (needle: string, inside = 0) => hoverAt(state(doc), doc.indexOf(needle) + inside)!;
     expect(at('move_joint', 2).title).toBe('robot.move_joint(joint, degrees, duration_s=2.0)');
     expect(at('elbow_flex', 2).lines[0]).toContain('−90'.replace('−', '-') + '° to 90°');
-    expect(at('print', 1).lines.join(' ')).toContain('built-in');
+    expect(at('print', 1).lines.join(' ')).toContain('Available in Lab Runtime');
     expect(at('sqrt', 1).title).toContain('math.sqrt');
     expect(at('SO101Follower', 1).lines.join(' ')).toContain('reference only');
   });
   it('an unsupported robot method is flagged, not documented', () => {
-    expect(hoverAt(state('robot.jump()'), 8)!.lines[0]).toContain('Not supported by the VISTA robot API');
+    expect(hoverAt(state('robot.jump()'), 8)!.lines[0]).toContain('Unsupported API');
   });
 });
 
@@ -131,10 +132,34 @@ describe('diagnostics', () => {
   it('syntax errors, unsupported robot methods and the lerobot import', () => {
     expect(pythonDiagnostics(state('robot.home()\nprint(1')).some((d) => d.severity === 'error')).toBe(true);
     const unsupported = pythonDiagnostics(state('robot.jump()'));
-    expect(unsupported).toHaveLength(1); expect(unsupported[0]!.message).toContain('not supported by the VISTA robot API');
+    expect(unsupported).toHaveLength(1); expect(unsupported[0]!.severity).toBe('error'); expect(unsupported[0]!.message).toContain('does not exist in the VISTA robot API');
     const le = pythonDiagnostics(state('import lerobot'));
     expect(le[0]!.message).toContain('not installed in Python Lab');
     expect(pythonDiagnostics(state('from lerobot.robots import Robot'))).toHaveLength(1);
+  });
+  it('robot calls are checked against the verified limits, literals only', () => {
+    const messages = (code: string) => pythonDiagnostics(state(code)).map((d) => d.message);
+    expect(messages('robot.move_joint("elbow", 10, 1)')[0]).toContain('Unknown joint "elbow"');
+    expect(messages('robot.move_joint("elbow_flex", 120, 5)')[0]).toContain('elbow_flex degrees must be from -90 to 90');
+    expect(messages('robot.move_joint("elbow_flex", 20, 99)')[0]).toContain('duration_s');
+    expect(messages('robot.move_joint("elbow_flex")')[0]).toContain('needs 2 argument');
+    expect(messages('robot.home(1)')[0]).toContain('takes at most 0');
+    expect(messages('robot.wait(0)')[0]).toContain('seconds');
+    expect(messages('robot.move_joint("wrist_roll", 140, 3)')).toEqual([]);
+    expect(messages('a = 20\nrobot.move_joint("elbow_flex", a, 2)\nrobot.move_joint(joint="elbow_flex", degrees=-20, duration_s=2)')).toEqual([]);
+    expect(messages('robot.move_joint("elbow_flex", 20, speed=2)')[0]).toContain('no parameter "speed"');
+  });
+  it('reports a name nothing defines, but never a name the program could have defined', () => {
+    const undef = pythonDiagnostics(state('print(speeed)'));
+    expect(undef).toHaveLength(1); expect(undef[0]!.severity).toBe('warning'); expect(undef[0]!.message).toContain('"speeed"');
+    const ok = 'import math as m\nfrom time import sleep as nap\nLIMIT = 3\ndef f(a, b=2, *rest, **kw):\n    c = a + b\n    return [x * 2 for x in rest if x]\nclass A:\n    def go(self):\n        return self\nfor i, (p, q) in enumerate([(1, 2)]):\n    print(i, p, q, f(1), A().go(), m.pi, nap, LIMIT)\ntry:\n    pass\nexcept ValueError as err:\n    print(err)\nwith open("x") as fh:\n    pass\nfn = lambda t: t\nprint(fn(1), len([1]))';
+    expect(pythonDiagnostics(state(ok))).toEqual([]);
+    expect(pythonDiagnostics(state('from math import *\nprint(unknown)'))).toEqual([]);
+  });
+  it('imports: stdlib silent, third-party is information, lerobot is a warning', () => {
+    expect(pythonDiagnostics(state('import math\nimport time\nfrom collections import deque\nprint(math, time, deque)'))).toEqual([]);
+    const np = pythonDiagnostics(state('import numpy as np\nprint(np)'));
+    expect(np).toHaveLength(1); expect(np[0]!.severity).toBe('info');
   });
   it('a valid program has no diagnostics', () => {
     expect(pythonDiagnostics(state('import math\nrobot.home()\nrobot.move_joint("elbow_flex", 20, 2)\nrobot.wait(1)\nprint(math.pi)'))).toEqual([]);
