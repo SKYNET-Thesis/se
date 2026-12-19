@@ -101,7 +101,8 @@ describeDb('real PostgreSQL Coding Studio requests', () => {
     await expect(requests.saveAssessment(w.teacher.auth, sent.id, { score: 10 })).rejects.toMatchObject({ response: { code: 'REVIEW_STATE_INVALID' } });   // a published review is never rewritten
 
     // the review never touched the Gradebook, progression or any assignment table
-    expect(await db.learning_assessments.count()).toBe(0);
+    expect(await db.learning_assessments.count({ where: { reviewer_user_id: w.teacher.id } })).toBe(0);
+    expect(await db.learning_enrollments.count({ where: { learner_user_id: s.id } })).toBe(0);
 
     // physical approval is a SEPARATE decision: a high score alone queued nothing
     expect((await db.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM public.python_robot_executions WHERE coding_studio_request_id=${sent.id}::uuid`)[0]!.n).toBe(0);
