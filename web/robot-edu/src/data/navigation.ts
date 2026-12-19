@@ -25,6 +25,8 @@ export interface NavItem {
   end?: boolean;
   /** Extra routes that belong to this item, e.g. a student's course and lesson pages belong to My Learning. */
   activePattern?: RegExp;
+  /** A live count shown beside the label (hidden at zero). */
+  badge?: 'codingReview';
   /** A parent row with no page of its own: it only opens and closes its children, each of which is a route. */
   children?: NavChild[];
 }
@@ -79,7 +81,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher/challenges', label: 'Blockly challenges', icon: PuzzleIcon },
     { to: '/teacher/quizzes', label: 'Quizzes', icon: FileQuestionIcon },
     { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
-    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon },
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' },
     { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
 
   },
@@ -102,7 +104,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher', label: 'Overview', icon: LayoutDashboardIcon, end: true },
     { to: '/teacher/classes', label: 'My Classes', icon: UsersIcon },
     { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
-    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon },
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' },
     { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
   }],
 

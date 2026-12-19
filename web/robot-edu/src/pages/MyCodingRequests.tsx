@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -20,8 +20,11 @@ export function MyCodingRequests() {
   const [page, setPage] = useState(0);
   const [data, setData] = useState<CodingRequestList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const linked = useParams().requestId ?? null;   // a notification opens /coding-requests/:requestId: that request is shown open
+  const [openId, setOpenId] = useState<string | null>(linked);
+  useEffect(() => { if (linked) setOpenId(linked); }, [linked]);
   const [detail, setDetail] = useState<CodingRequestStudentDetail | null>(null);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -35,7 +38,8 @@ export function MyCodingRequests() {
   useEffect(() => {
     if (!token || !openId) { setDetail(null); return; }
     let alive = true;
-    codingStudioApi.mineOne(token, openId).then((d) => { if (alive) setDetail(d); }).catch(() => { if (alive) setDetail(null); });
+    setMissing(false);
+    codingStudioApi.mineOne(token, openId).then((d) => { if (alive) setDetail(d); }).catch(() => { if (alive) { setDetail(null); setMissing(true); } });
     return () => { alive = false; };
   }, [token, openId]);
 
@@ -76,6 +80,7 @@ export function MyCodingRequests() {
             <span className="flex items-center gap-2"><Button size="sm" variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>Page {page + 1} of {pages}<Button size="sm" variant="secondary" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></span>
           </nav>
         </div>)}
+      {missing && openId && <Alert tone="warn">This request could not be opened. It may belong to another account, or it was removed.</Alert>}
       {detail && openId && (
         <section aria-label="Request details" className="space-y-3 rounded-lg border border-line bg-surface p-4" data-testid="request-detail">
           <h2 className="text-base font-semibold text-ink">{detail.title}</h2>

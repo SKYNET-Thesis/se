@@ -299,6 +299,7 @@ export class RobotExecutionService {
               ${JSON.stringify(empty)}::jsonb,${planSha256(empty)},now(),false,'CANCELLED','REJECTED_BY_INSTRUCTOR',now())
       RETURNING *`;
     await this.cs().recordApproval(user.vistaUserId, requestId, "ROBOT_REJECTED", { robotId: dto.robotId });
+    this.events?.codingRobotDeclined(requestId, rows[0]!.id);   // observation only
     return project(rows[0]!);
   }
 
