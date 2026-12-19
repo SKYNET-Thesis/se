@@ -57,7 +57,9 @@ export interface QuizRow {
   best_score: number | null;
   retake_in_progress: boolean;
   pass_percent: number | null;
-  status: 'not_started' | 'in_progress' | 'passed' | 'failed';
+  delivery_status: 'published' | 'closed' | null;
+  close_at: Date | null;
+  status: 'not_started' | 'in_progress' | 'passed' | 'failed' | 'closed';
 }
 
 @Injectable()
@@ -85,9 +87,15 @@ export class ProgressionService {
         result.best_score::float AS best_score,
         result.passed,
         COALESCE((result.latest_result->>'passPercent')::int, (ch.success_criteria->>'passPercent')::int, (a.constraints->>'passPercent')::int, 80) AS pass_percent,
-        COALESCE(latest.status IN ('in_progress','submitted') AND result.evaluated_attempts > 0, false) AS retake_in_progress,
+        ca.status AS delivery_status,
+        ca.close_at,
+        COALESCE(latest.status IN ('in_progress','submitted') AND result.evaluated_attempts > 0
+          AND ca.status='published' AND (ca.close_at IS NULL OR ca.close_at > now()), false) AS retake_in_progress,
         CASE
           WHEN result.passed THEN 'passed'
+          -- A closed delivery accepts no new answers (same rule as assertQuizWindowOpen): keep the result, offer no start.
+          WHEN (ca.status='closed' OR ca.close_at <= now()) AND result.evaluated_attempts > 0 THEN 'failed'
+          WHEN ca.status='closed' OR ca.close_at <= now() THEN 'closed'
           WHEN latest.status IN ('in_progress','submitted') THEN 'in_progress'
           WHEN result.evaluated_attempts > 0 THEN 'failed'
           ELSE 'not_started'
@@ -102,7 +110,7 @@ export class ProgressionService {
         AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active'
       JOIN public.learning_classroom_members cm ON cm.classroom_id=c.id AND cm.user_id=${user.vistaUserId}::uuid AND cm.classroom_role='student' AND cm.status='active'
       JOIN public.memberships m ON m.id=cm.membership_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now()) AND m.organization_id=c.organization_id
-      LEFT JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id AND ca.classroom_id=c.id AND ca.status='published'
+      LEFT JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id AND ca.classroom_id=c.id AND ca.status IN ('published','closed')
       LEFT JOIN LATERAL (
         SELECT att.id, att.status
         FROM public.learning_assignment_attempts att
@@ -293,7 +301,7 @@ export class ProgressionService {
             AND att.learner_user_id=${learnerId}::uuid AND att.status='evaluated'
             AND (sub.attempt_id=att.id OR (sub.attempt_id IS NULL AND att.program_id=sub.program_id))
           JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
-            AND ca.assignment_id=sub.assignment_id AND ca.status='published'
+            AND ca.assignment_id=sub.assignment_id AND ca.status IN ('published','closed') -- closing a delivery keeps an earned PASS
           WHERE sub.assignment_id=${activity.assignment_id}::uuid AND sub.learner_user_id=${learnerId}::uuid
             AND sub.status='submitted' LIMIT 1`;
         if (!passed.length) return false;

@@ -42,17 +42,25 @@ export function isCourseCompleted(coursePath: CoursePathResponse): boolean {
   );
 }
 
+/** Closed by the teacher or past its close time: no start or retake, whatever the result. */
+function isQuizClosed(quiz: Pick<ApiStudentQuiz, 'status' | 'delivery_status' | 'close_at'>): boolean {
+  return quiz.status === 'closed' || quiz.delivery_status === 'closed' || Boolean(quiz.close_at && new Date(quiz.close_at) <= new Date());
+}
+
 export function getQuizStatusBadge(
-  status: ApiStudentQuiz['status']
+  status: ApiStudentQuiz['status'],
+  closed = false
 ): { status: StatusKey; label: string } {
   switch (status) {
     case 'passed':
       return { status: 'passed', label: 'Passed' };
     case 'failed':
-      // The quiz list carries no attempt limit, so a failed quiz stays a warning.
-      return { status: notPassedStatus(), label: 'Failed' };
+      // The quiz list carries no attempt limit, so a failed quiz stays a warning until the quiz is closed.
+      return { status: notPassedStatus(closed), label: 'Failed' };
     case 'in_progress':
       return { status: 'inProgress', label: 'In Progress' };
+    case 'closed':
+      return { status: 'closed', label: 'Closed' };
     case 'not_started':
     default:
       return { status: 'notStarted', label: 'Not Started' };
@@ -108,9 +116,10 @@ export function MyLearning() {
   // One primary action per list: what was started comes first; the other cards stay secondary.
   const resumable = inProgressCourses.filter((cp) => cp.currentLessonId && cp.lessons.length > 0);
   const primaryCourseId = (resumable.find((cp) => cp.progressPercent > 0) ?? resumable[0])?.course.id;
-  const primaryQuiz = quizzes.find((q) => q.retake_in_progress || q.status === 'in_progress')
-    ?? quizzes.find((q) => q.status === 'failed')
-    ?? quizzes.find((q) => q.status === 'not_started');
+  const openQuizzes = quizzes.filter((q) => !isQuizClosed(q));
+  const primaryQuiz = openQuizzes.find((q) => q.retake_in_progress || q.status === 'in_progress')
+    ?? openQuizzes.find((q) => q.status === 'failed')
+    ?? openQuizzes.find((q) => q.status === 'not_started');
 
   return (
     <main className="mx-auto max-w-page px-5 py-8 sm:px-8">
@@ -371,9 +380,13 @@ export function MyLearning() {
                 ) : (
                   <div className="grid gap-4 lg:grid-cols-2">
                     {quizzes.map((quiz) => {
-                      const badge = getQuizStatusBadge(quiz.status);
+                      const closed = isQuizClosed(quiz);
+                      const badge = getQuizStatusBadge(quiz.status, closed);
                       // An open retake keeps the earlier result on screen; only the call to action changes.
-                      const cta = getQuizCta(quiz.retake_in_progress ? 'in_progress' : quiz.status);
+                      // A closed quiz only offers its result, and nothing when it was never taken.
+                      const cta = closed
+                        ? quiz.status === 'passed' || quiz.status === 'failed' ? getQuizCta('passed') : null
+                        : getQuizCta(quiz.retake_in_progress ? 'in_progress' : quiz.status);
 
                       return (
                         <article
@@ -393,7 +406,10 @@ export function MyLearning() {
                                 {quiz.quiz_title}
                               </h2>
                             </div>
-                            <StatusBadge status={badge.status}>{badge.label}</StatusBadge>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <StatusBadge status={badge.status}>{badge.label}</StatusBadge>
+                              {closed && quiz.status !== 'closed' && <StatusBadge status="closed">Closed</StatusBadge>}
+                            </div>
                           </div>
 
                           {quiz.score !== null && quiz.score !== undefined && (
@@ -420,7 +436,7 @@ export function MyLearning() {
 
                           {quiz.retake_in_progress && <p className="mt-2 text-sm text-ink-muted">Retake in progress. Your earlier result is kept until the retake is graded.</p>}
 
-                          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+                          {cta && <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                             <Button
                               variant={quiz === primaryQuiz ? cta.variant : 'secondary'}
                               onClick={() =>
@@ -434,7 +450,7 @@ export function MyLearning() {
                             >
                               {cta.label}
                             </Button>
-                          </div>
+                          </div>}
                         </article>
                       );
                     })}
