@@ -108,7 +108,7 @@ export function EdgeDevices() {
         {devices === null ? <div className="h-24 animate-pulse rounded-md bg-sunken" aria-busy="true" /> : devices.length === 0 ? <EmptyState title="No Edge devices yet" description="Add a device above, then enter its code on the Ubuntu computer." /> : (
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full text-left text-sm">
-              <thead className="bg-sunken text-xs uppercase text-ink-muted"><tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Connection</th><th className="px-3 py-2">Last heartbeat</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Can run</th><th className="px-3 py-2">Actions</th></tr></thead>
+              <thead className="bg-sunken text-sm text-ink-muted [&_th]:font-medium"><tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Connection</th><th className="px-3 py-2">Last heartbeat</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Can run</th><th className="px-3 py-2">Actions</th></tr></thead>
               <tbody className="divide-y divide-line">{devices.map((d) => {
                 const c = connectivity(d, now);
                 return (

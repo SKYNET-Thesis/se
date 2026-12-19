@@ -120,7 +120,6 @@ export function AdminCourses() {
       <CourseManagementList
         courses={allCourses}
         loading={coursesQuery.isLoading}
-        totalDescription="Canonical courses"
         emptyDescription="Create your first canonical global course to begin authoring curriculum."
         selectedCourseId={selected?.id}
         onSelect={choose}

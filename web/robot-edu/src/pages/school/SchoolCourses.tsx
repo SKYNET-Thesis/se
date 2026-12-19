@@ -47,7 +47,6 @@ export function SchoolCourses() {
       <CourseManagementList
         courses={courses.data ?? []}
         loading={courses.isLoading}
-        totalDescription="Organization courses"
         emptyDescription="Create your first school course to begin authoring curriculum."
         renderActions={(course) => (
           <>
