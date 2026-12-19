@@ -284,6 +284,27 @@ describe("ProgressionService", () => {
     expect(quizzes[0].score).toBe(100);
   });
 
+  describe("my quizzes after a delivery is closed", () => {
+    const row = { lesson_id: "l-1", lesson_title: "Meet Your Robot", lesson_ordinal: 1, course_id: "c-1", course_title: "Robotics Fundamentals",
+      assignment_id: "a-1", quiz_title: "Safety Knowledge Check", classroom_assignment_id: "ca-1", pass_percent: 80, retake_in_progress: false,
+      delivery_status: "closed", close_at: null };
+    const sql = () => (queryRaw.mock.calls[0][0] as TemplateStringsArray).join("?").replace(/\s+/g, " ");
+
+    it.each([
+      ["a passed quiz stays passed with its score", { attempt_id: "att-1", score: 90, best_score: 90, passed: true, status: "passed" }],
+      ["a failed quiz stays failed with its score", { attempt_id: "att-1", score: 40, best_score: 40, passed: false, status: "failed" }],
+      ["an untaken quiz is closed, not not_started", { attempt_id: null, score: null, best_score: null, passed: null, status: "closed" }],
+    ])("%s", async (_name, result) => {
+      queryRaw.mockResolvedValueOnce([{ ...row, ...result }]);
+      await expect(service.myQuizzes(student)).resolves.toEqual([{ ...row, ...result }]);
+      // The database is mocked, so the rules that produce those rows are pinned on the SQL itself.
+      expect(sql()).toContain("ca.status IN ('published','closed')");
+      expect(sql()).toContain("WHEN result.passed THEN 'passed'");
+      expect(sql()).toContain("AND result.evaluated_attempts > 0 THEN 'failed'");
+      expect(sql()).toContain("WHEN ca.status='closed' OR ca.close_at <= now() THEN 'closed'");
+    });
+  });
+
   describe("course-level prerequisites", () => {
     const unmet = [{ id: "course-0", title: "SO-101 Beginner" }];
 

@@ -523,7 +523,9 @@ export interface ApiStudentQuiz {
   passed: boolean | null;
   pass_percent: number | null;
   retake_in_progress?: boolean;
-  status: 'not_started' | 'in_progress' | 'passed' | 'failed';
+  delivery_status?: 'published' | 'closed' | null;
+  close_at?: string | null;
+  status: 'not_started' | 'in_progress' | 'passed' | 'failed' | 'closed';
 }
 
 

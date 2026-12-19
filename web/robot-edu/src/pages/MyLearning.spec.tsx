@@ -272,6 +272,26 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
   });
 
   // 1. default In Progress tab
+  it('keeps results on closed quizzes and offers no start or retake', async () => {
+    mocks.quizzes.mockResolvedValue([
+      { ...mockQuizzes[0], assignment_id: 'z1', lesson_id: 'z1', quiz_title: 'Closed pass', score: 90, best_score: 90, passed: true, status: 'passed', delivery_status: 'closed' },
+      { ...mockQuizzes[1], assignment_id: 'z2', lesson_id: 'z2', quiz_title: 'Closed fail', score: 40, best_score: 40, passed: false, status: 'failed', delivery_status: 'closed' },
+      { ...mockQuizzes[1], assignment_id: 'z3', lesson_id: 'z3', quiz_title: 'Never taken', score: null, best_score: null, passed: null, status: 'closed', delivery_status: 'closed' },
+    ]);
+    mocks.sessionState = { session: { access_token: 'ready-token', expires_at: 10, user: { id: 'student-1' } }, loading: false, sessionRevision: 1 };
+    await renderRoute();
+    await act(async () => { container.querySelector<HTMLButtonElement>('#tab-quizzes')?.click(); });
+    const card = (title: string) => Array.from(container.querySelectorAll('article')).find((a) => a.textContent?.includes(title)) as HTMLElement;
+    expect(card('Closed pass').textContent).toContain('Passed');
+    expect(card('Closed pass').textContent).toContain('Closed');
+    expect(card('Closed pass').textContent).toContain('90%');
+    expect(card('Closed fail').textContent).toContain('40%');
+    expect(card('Closed fail').querySelector('button')?.textContent).toBe('View Result');
+    expect(card('Never taken').querySelector('button')).toBeNull();
+    expect(container.textContent).not.toContain('Retry Quiz');
+    expect(container.textContent).not.toContain('Start Quiz');
+  });
+
   it('1. default In Progress tab is active and tabs are exactly In Progress, Completed, Quizzes', async () => {
     mocks.sessionState = {
       session: { access_token: 'ready-token', expires_at: 10, user: { id: 'student-1' } },
