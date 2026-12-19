@@ -4,7 +4,8 @@ import { python } from '@codemirror/lang-python';
 import { indentUnit } from '@codemirror/language';
 import { redo, undo } from '@codemirror/commands';
 import { EditorState, Prec } from '@codemirror/state';
-import { EDITOR_COLOURS, pythonHighlighting, robotAutocomplete } from '../../lib/pythonEditorSupport';
+import { EDITOR_COLOURS, pythonHighlighting } from '../../lib/pythonEditorSupport';
+import { pythonIntelliSense } from '../../lib/pythonIntelliSense';
 import { formatPython, type FormatResult } from '../../lib/pythonFormat';
 
 const surface = EditorView.theme({
@@ -73,7 +74,7 @@ export const PythonEditor = forwardRef<PythonEditorHandle, PythonEditorProps>(fu
       const head = update.state.selection.main.head; const line = update.state.doc.lineAt(head);
       cursor.current?.(line.number, head - line.from + 1);
     }),
-    ...(readOnly ? [] : [robotAutocomplete, Prec.high(keymap.of([{ key: 'Shift-Alt-f', preventDefault: true, run: () => { void format(); return true; } }]))]),
+    ...(readOnly ? [] : [pythonIntelliSense, Prec.high(keymap.of([{ key: 'Shift-Alt-f', preventDefault: true, run: () => { void format(); return true; } }]))]),
   ], [readOnly, format]);
 
   return (

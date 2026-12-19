@@ -25,6 +25,7 @@ const argumentsOf = (command: ReferenceCommand) => command.signature.slice(`robo
 function infoNode(command: ReferenceCommand): HTMLElement {
   const root = document.createElement('div');
   root.className = 'cm-vista-info';
+  const badge = document.createElement('p'); badge.className = 'cm-vista-badge cm-vista-badge-runtime'; badge.textContent = 'Available in Lab Runtime'; root.append(badge);
   const purpose = document.createElement('p'); purpose.textContent = command.purpose; root.append(purpose);
   if (command.parameters.length) {
     const list = document.createElement('ul');

@@ -168,6 +168,17 @@ class TokenStore:
 COOLDOWN_S = 30     # the server's per-device window is one minute and it sends no Retry-After: wait this long before asking again after a 429
 
 
+HEARTBEAT_S = 15
+
+
+class IntervalTimer:
+    """'Is it time again?' on the MONOTONIC clock. A wall clock (time.time) can be stepped backwards by NTP or an operator, and `now - last > 15` then stays false
+    until the wall clock catches up (hours), so the heartbeat silently stops and the server marks the Edge offline. Wall time is kept for log/business timestamps only."""
+    def __init__(self, every_s, clock=time.monotonic): self.every_s, self.clock, self.last = every_s, clock, None
+    def due(self): return self.last is None or self.clock() - self.last >= self.every_s
+    def mark(self): self.last = self.clock()
+
+
 class Session:
     """Device access token, renewed 60 s before expiry. Any auth failure drops the token so the next call re-authenticates.
     With a TokenStore the token is shared between processes of the same identity; a 401 on a SHARED token (revoked, rotated, or simply expired early) clears it and
@@ -266,11 +277,11 @@ class Worker:
         return job is not None
 
     def run(self):
-        backoff, last_hb = 1.0, 0.0
+        backoff, hb = 1.0, IntervalTimer(HEARTBEAT_S)
         while not self.stop.is_set():
             try:
-                if time.time() - last_hb > 15:
-                    self.s.call('POST', '/devices/me/heartbeat'); last_hb = time.time()
+                if hb.due():  # marked only after the call succeeded, so a failed heartbeat is retried on the next pass
+                    self.s.call('POST', '/devices/me/heartbeat'); hb.mark()
                 if not self.run_once(): self.stop.wait(self.poll)
                 backoff = 1.0
             except (ApiError, OSError) as e:  # offline / API down / auth hiccup: back off, then reconnect on its own
