@@ -56,11 +56,20 @@ Trước khi rollback API/Web khi đang có lệnh Coding Studio ở trạng th�
 
 ## 5. Desktop 1.2.0 artifact
 
-- Đường dẫn: `/home/quangduc/Code/vistadesktop/backups/coding-studio-1.2.0-71d7c3f/VISTA Lab Station-1.2.0-amd64.deb`
-- SHA-256: `4091264ae007313b8cacfab69d6268cd1ec6219dc86d7d6e05ccd104ab85c862`
-- Commit nguồn: `71d7c3f` (branch Desktop `feat/desktop-coding-studio-queue`, chưa push). Nền: cây làm việc của bản 1.1.0 đang chạy (ACT/Vision/camera), được snapshot nguyên trạng.
+- Đường dẫn: `/home/quangduc/Code/vistadesktop/backups/coding-studio-1.2.0-b20f206/VISTA Lab Station-1.2.0-amd64.deb`
+- SHA-256: `506c4e6c7b1eb7b5db05e98fd9e727ba5afb23103883e444ddf087442e17af7a`
+- Commit nguồn: `b20f206` (branch Desktop `feat/desktop-coding-studio-queue`, PR leduc121/vista_lab#29, draft). Nền: cây làm việc của bản 1.1.0 đang chạy (ACT/Vision/camera), được snapshot nguyên trạng.
 - Bản rollback: `/home/quangduc/Code/vistadesktop/backups/final-demo-f4bf6b6c/VISTA Lab Station-1.1.0-amd64.deb` (SHA-256 `f4bf6b6cfdc64001fcee336c91a6fad2a425df9e0df4bc16a7a121d4804609b4`).
 
 ## 6. Kiểm thử và giới hạn
 
-Xem báo cáo cuối phiên làm việc (PASS / FAIL / NOT_TESTED / BLOCKED). Chạy robot thật **chỉ** do Operator giám sát; mọi kết quả "robot" trong các bài kiểm thử tự động là follower giả/simulation, không phải robot thật.
+| Kiểm thử | Kết quả | Ghi chú |
+|---|---|---|
+| API jest đầy đủ + Postgres 17 (DB spec 6 kịch bản Coding Studio) | PASS | 3 test `learning` chỉ fail khi thiếu staged migration; có staged như CI thì 10/10 pass |
+| Web vitest đầy đủ, `tsc`, `vite build` | PASS | |
+| Playwright `coding-studio-review.spec.ts` (Blockly + Python không Assignment, MuJoCo thật, Instructor chấm/duyệt, Edge cũ không thấy, Edge mới chạy trên follower giả, kết quả quay về đúng request) | PASS | local và CI `e2e-robot-sim` |
+| Playwright `web-closure` + `fake-follower-chain` (luồng Assignment cũ) | PASS | không đổi |
+| Desktop 1.2.0 đóng gói (giải nén từ .deb, không cài): hàng đợi hai loại, bộ lọc nguồn, chi tiết, Start trên follower giả, Đã chạy, Execution History | PASS | `desktop-coding-studio.spec.ts`, ảnh chụp trong báo cáo |
+| Robot SO-101 vật lý, Desktop 1.2.0 trên trạm có robot thật | NOT_TESTED | chỉ Operator giám sát; không có bằng chứng vật lý thì không ghi PASS |
+
+Mọi kết quả "robot" trong kiểm thử tự động là follower giả/simulation, không phải robot thật.

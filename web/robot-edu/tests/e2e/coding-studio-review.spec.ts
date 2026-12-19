@@ -144,7 +144,9 @@ test('C. Instructor sees both kinds apart from Assignment submissions, scores, g
   await shot(page, 'cs-instructor-approved');
 });
 
+// VISTA_E2E_KEEP_APPROVED=1 stops after the approval so the approved program stays in the queue for the Desktop spec
 test('E. Old Edge does not see the Coding Studio execution; the new Edge does, runs it on the FAKE follower, and the result links back to the request', async ({ page }) => {
+  test.skip(process.env.VISTA_E2E_KEEP_APPROVED === '1', 'the approved program is left in the Operator queue');
   test.setTimeout(240_000);
   const f = await loadFixture();
   const old = (await edge({}, '--list')).find((m) => m.type === 'list')!.executions as Array<{ id: string }>;
