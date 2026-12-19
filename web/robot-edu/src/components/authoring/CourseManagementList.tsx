@@ -3,12 +3,8 @@ import { ArchiveIcon, BookOpenIcon, CheckCircle2Icon, FileEditIcon, SearchIcon, 
 import type { ApiCourse } from '../../lib/api';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
-
-const STATUS_TONE: Record<string, BadgeTone> = {
-  published: 'ok',
-  draft: 'warn',
-  archived: 'neutral',
-};
+import { StatusBadge } from '../ui/StatusBadge';
+import { assignmentStatusKey } from '../ui/statusTones';
 
 interface CourseManagementListProps {
   courses: ApiCourse[];
@@ -162,7 +158,6 @@ export function CourseManagementList({
               <tbody className="divide-y divide-line">
                 {filteredCourses.map((course) => {
                   const isSelected = selectedCourseId === course.id;
-                  const tone = STATUS_TONE[course.status] ?? 'neutral';
                   return (
                     <tr
                       key={course.id}
@@ -185,9 +180,9 @@ export function CourseManagementList({
                         </p>
                       </td>
                       <td className="px-4 py-4 whitespace-nowrap">
-                        <Badge tone={tone} dot>
-                          {course.status}
-                        </Badge>
+                        <StatusBadge status={assignmentStatusKey(course.status)}>
+                          {course.status.charAt(0).toUpperCase() + course.status.slice(1)}
+                        </StatusBadge>
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap text-right">
                         <div className="flex items-center justify-end gap-1.5">

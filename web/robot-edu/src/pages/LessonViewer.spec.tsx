@@ -120,8 +120,8 @@ describe('LessonViewer activity-map boundary', () => {
     await render();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     const section = container.querySelector('section[aria-labelledby="practicals-heading"]')!;
-    expect(section.textContent).toContain('Submitted');
-    expect(section.textContent).toContain('Reviewed');
+    expect(section.textContent).toContain('Awaiting Evaluation');
+    expect(section.textContent).toContain('Evaluated');
     expect(section.textContent).not.toContain('A quiz');
     expect(section.textContent).not.toContain('Other module');
     expect(section.querySelectorAll('section[aria-label="VISTA Lab Station"]')).toHaveLength(0);

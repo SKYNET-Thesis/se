@@ -119,11 +119,11 @@ describe('AdminCourses', () => {
     const table = container.querySelector('table');
     expect(table).not.toBeNull();
     expect(container.textContent).toContain('Robotics Fundamentals');
-    expect(container.textContent).toContain('draft');
+    expect(table?.textContent).toContain('Draft');
     expect(container.textContent).toContain('Advanced Kinematics');
-    expect(container.textContent).toContain('published');
+    expect(table?.textContent).toContain('Published');
     expect(container.textContent).toContain('Legacy Controls');
-    expect(container.textContent).toContain('archived');
+    expect(table?.textContent).toContain('Archived');
   });
 
   it('filters courses by title via the search input', async () => {
