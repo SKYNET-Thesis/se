@@ -96,6 +96,8 @@ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS ix_python_robot_executions_coding_studio ON public.python_robot_executions (coding_studio_request_id) WHERE coding_studio_request_id IS NOT NULL;
+-- One open approval per Coding Studio revision, enforced by the database: a double click or an API retry can never queue the same program twice.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_python_robot_executions_one_open_per_coding_request ON public.python_robot_executions (coding_studio_request_id) WHERE coding_studio_request_id IS NOT NULL AND state IN ('APPROVED','CLAIMED','RUNNING');
 
 ALTER TABLE public.coding_studio_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coding_studio_request_events ENABLE ROW LEVEL SECURITY;
