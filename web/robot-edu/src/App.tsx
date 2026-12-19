@@ -46,6 +46,9 @@ import { StudentPasswordChange } from './pages/StudentPasswordChange';
 import { LearningLoop } from './pages/LearningLoop';
 import { CodingStudioRedirect } from './components/learning/CodingStudioModes';
 import { MyLearning } from './pages/MyLearning';
+import { MyCodingRequests } from './pages/MyCodingRequests';
+import { TeacherCodingRequests } from './pages/teacher/TeacherCodingRequests';
+import { TeacherCodingRequestDetail } from './pages/teacher/TeacherCodingRequestDetail';
 import { TeacherClasses } from './pages/teacher/TeacherClasses';
 import { TeacherClassDetail } from './pages/teacher/TeacherClassDetail';
 import { TeacherChallenges } from './pages/teacher/TeacherChallenges';
@@ -105,6 +108,7 @@ export function App() {
                   <Route path="courses/:courseId/lessons/:lessonId" element={<LessonViewer />} />
                   <Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} />
                   <Route path="assignments" element={<RequireRole roles={['student']}><StudentAssignments /></RequireRole>} />
+                  <Route path="coding-requests" element={<RequireRole roles={['student']}><MyCodingRequests /></RequireRole>} />
                   <Route path="my-learning" element={<RequireRole roles={['student']}><MyLearning /></RequireRole>} />
                   <Route path="my-learning/:classroomAssignmentId" element={<RequireRole roles={['student']}><StudentAssignmentDetail /></RequireRole>} />
                   <Route path="learning-loop" element={<LearningLoop />} />
@@ -135,6 +139,8 @@ export function App() {
  <Route path="teacher/quizzes" element={<RequireRole roles={['teacher']}><QuizDeliveries audience="teacher" /></RequireRole>} />
                   <Route path="teacher/challenges" element={<RequireRole roles={['teacher']}><TeacherChallenges /></RequireRole>} />
                   <Route path="teacher/vla-prompt" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><TeacherVlaPrompt /></Suspense></RequireRole>} />
+                  <Route path="teacher/coding-studio" element={<RequireRole roles={['teacher', 'teaching_assistant']}><TeacherCodingRequests /></RequireRole>} />
+                  <Route path="teacher/coding-studio/:requestId" element={<RequireRole roles={['teacher', 'teaching_assistant']}><TeacherCodingRequestDetail /></RequireRole>} />
                   <Route path="teacher/submissions" element={<RequireRole roles={['teacher']}><TeacherSubmissions /></RequireRole>} />
                   <Route path="admin/organizations" element={<RequireRole roles={['admin']}><AdminOrganizations /></RequireRole>} />
                   <Route path="admin/robots" element={<RequireRole roles={['admin']}><AdminRobots /></RequireRole>} />

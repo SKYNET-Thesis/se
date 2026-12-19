@@ -1,12 +1,13 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { NotificationEvents } from "../notifications/notification-events.service";
-import { createHash } from "node:crypto";
+import { planSha256 } from "./execution-plan-hash";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import type { AuthenticatedDevice } from "../devices/device-provisioning.service";
 import { LearningScopeService } from "../learning/learning-scope.service";
 import { PlanError, validatePlan } from "./python-plan";
 import { ownerPermits } from "../learning/robot-ownership";
+import { CodingStudioService } from "./coding-studio.service";
 
 /** Approvals no longer expire after a fixed window: an approval is valid until its Lab Session ends (start_before = session end). The per-run lease is the heartbeat (DEVICE_LOST_SECONDS). */
 /** A claimed or running execution whose device has not been heard from for this long is closed, so the robot is not "busy" forever. */
@@ -15,7 +16,7 @@ const OPEN = ["APPROVED", "CLAIMED", "RUNNING"];
 const FINAL = new Set(["COMPLETED", "FAILED", "STOPPED", "TIMED_OUT"]);
 
 export interface ExecutionRow {
-  id: string; organization_id: string; classroom_id: string; submission_id: string; student_user_id: string; robot_id: string; lab_session_id: string;
+  id: string; organization_id: string; classroom_id: string; submission_id: string | null; source_type?: string; coding_studio_request_id?: string | null; student_user_id: string; robot_id: string; lab_session_id: string;
   plan: unknown; plan_sha256: string; state: string; start_before: Date; device_id: string | null; stop_requested_at: Date | null; engine: string | null; physical: boolean;
   result_code: string | null; steps_done: number | null; created_at: Date; finished_at: Date | null;
 }
@@ -40,8 +41,15 @@ export function approvalProblems(e: ApprovalEvidence): Array<{ code: IneligibleC
   return codes.map((code) => ({ code, message: INELIGIBLE_TEXT[code] }));
 }
 
+/** Which kinds of execution a station asks for. A station that does not say gets ASSIGNMENT only: an older Desktop never receives a kind it cannot show or run. */
+export const EXECUTION_SOURCES = ["ASSIGNMENT", "CODING_STUDIO"] as const;
+export function requestedSources(value?: string): string[] {
+  const asked = (value ?? "").split(",").map((v) => v.trim().toUpperCase().replace("-", "_")).filter((v) => (EXECUTION_SOURCES as readonly string[]).includes(v));
+  return asked.length ? [...new Set(asked)] : ["ASSIGNMENT"];
+}
+
 const project = (r: ExecutionRow) => ({
-  id: r.id, submissionId: r.submission_id, classroomId: r.classroom_id, robotId: r.robot_id, state: r.state, planSha256: r.plan_sha256, startBefore: r.start_before,
+  id: r.id, submissionId: r.submission_id, sourceType: r.source_type ?? "ASSIGNMENT", codingStudioRequestId: r.coding_studio_request_id ?? null, classroomId: r.classroom_id, robotId: r.robot_id, state: r.state, planSha256: r.plan_sha256, startBefore: r.start_before,
   stopRequested: r.stop_requested_at !== null, engine: r.engine, physical: r.physical, resultCode: r.result_code, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
 });
 
@@ -57,17 +65,11 @@ const STUDENT_FAILED_NOTE = "The demonstration did not complete.";
  * `physical:false` is a run on the fake follower (a rehearsal): the page must never present it as a real robot demonstration.
  */
 export const projectForStudent = (r: ExecutionRow) => ({
-  id: r.id, submissionId: r.submission_id, state: r.state, engine: r.engine, physical: r.physical, startBefore: r.start_before, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
+  id: r.id, submissionId: r.submission_id, sourceType: r.source_type ?? "ASSIGNMENT", codingStudioRequestId: r.coding_studio_request_id ?? null, state: r.state, engine: r.engine, physical: r.physical, startBefore: r.start_before, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
   note: r.result_code ? (STUDENT_NOTE[r.result_code] ?? (r.state === "FAILED" || r.state === "TIMED_OUT" || r.state === "STOPPED" ? STUDENT_FAILED_NOTE : null)) : null,
 });
 
-/** Stable form of a validated plan, hashed the same way by the Edge executor. */
-export const planSha256 = (plan: unknown) => createHash("sha256").update(canonical(plan), "utf8").digest("hex");
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(",")}}`;
-  return JSON.stringify(value);
-}
+export { planSha256 };
 
 /**
  * WF-03: submitted Python plan -> Instructor approval -> Edge device. Submitting never starts anything: only an Instructor of the classroom can approve, and only
@@ -76,7 +78,7 @@ function canonical(value: unknown): string {
  */
 @Injectable()
 export class RobotExecutionService {
-  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, @Optional() private readonly events?: NotificationEvents) {}
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, @Optional() private readonly events?: NotificationEvents, @Optional() private readonly codingStudio?: CodingStudioService) {}
 
   private async ready(): Promise<void> {
     const unavailable = () => new ServiceUnavailableException({ code: "ROBOT_EXECUTION_NOT_AVAILABLE", message: "Robot execution is not enabled on this server." });
@@ -197,6 +199,109 @@ export class RobotExecutionService {
     return project(rows[0]!);
   }
 
+  // ---------------------------------------------------------------- Coding Studio source: the SAME pipeline (approval, Operator queue, claim, result), another kind of source
+  private cs(): CodingStudioService {
+    if (!this.codingStudio) throw new ServiceUnavailableException({ code: "CODING_STUDIO_NOT_AVAILABLE", message: "Coding Studio requests are not enabled on this server." });
+    return this.codingStudio;
+  }
+
+  /** The facts an approval of a Coding Studio revision rests on: the live simulation job still belongs to the Student and matches the frozen snapshot, and the Student is still in the class. */
+  private async codingEvidence(row: { classroom_id: string; student_user_id: string; python_lab_job_id: string; source_sha256: string; plan: unknown; plan_sha256: string }): Promise<ApprovalEvidence & { snapshotIntact: boolean }> {
+    const [e] = await this.prisma.$queryRaw<Array<{ student_active: boolean; job_id: string | null; job_state: string | null; engine: string | null; verdict: string | null; job_sha: string | null }>>`
+      SELECT EXISTS (
+               SELECT 1 FROM public.learning_classroom_members cm JOIN public.memberships m ON m.id=cm.membership_id
+               WHERE cm.classroom_id=${row.classroom_id}::uuid AND cm.user_id=${row.student_user_id}::uuid AND cm.classroom_role='student' AND cm.status='active'
+                 AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())) AS student_active,
+             j.id::text AS job_id, j.state AS job_state, j.result->'simulation'->>'engine' AS engine, j.result->'evaluation'->>'verdict' AS verdict, j.source_sha256 AS job_sha
+      FROM (SELECT 1) x LEFT JOIN public.python_lab_jobs j ON j.id=${row.python_lab_job_id}::uuid AND j.learner_user_id=${row.student_user_id}::uuid`;
+    let planOk = false;
+    try { planOk = planSha256(validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: (row.plan as { steps?: unknown })?.steps })) === row.plan_sha256; } catch { planOk = false; }
+    return { planKind: "so101_plan", studentActive: e?.student_active === true, jobFound: Boolean(e?.job_id), jobState: e?.job_state ?? null, engine: e?.engine ?? null, verdict: e?.verdict ?? null,
+      snapshotIntact: planOk && e?.job_sha === row.source_sha256 };
+  }
+
+  async eligibilityCodingStudio(user: AuthenticatedUser, requestId: string) {
+    await this.ready();
+    const { row, superseded } = await this.cs().approvalContext(user, requestId);
+    await this.instructorOf(user, row.classroom_id);
+    const evidence = await this.codingEvidence(row);
+    const problems: Array<{ code: string; message: string }> = [...approvalProblems(evidence)];
+    if (!evidence.snapshotIntact) problems.push({ code: "SNAPSHOT_MISMATCH", message: "The submitted program no longer matches its simulation evidence." });
+    if (superseded) problems.push({ code: "REVISION_SUPERSEDED", message: "The student sent a newer revision. Review that one instead." });
+    if (row.review_status === "REJECTED" || row.review_status === "CHANGES_REQUESTED") problems.push({ code: "REVIEW_NOT_APPROVABLE", message: "This request was rejected or sent back for changes; it cannot be sent to a robot." });
+    return { eligible: problems.length === 0, problems, simulation: { engine: evidence.engine, state: evidence.jobState, verdict: evidence.verdict } };
+  }
+
+  async forCodingStudio(user: AuthenticatedUser, requestId: string) {
+    await this.ready();
+    const { row } = await this.cs().approvalContext(user, requestId);
+    await this.instructorOf(user, row.classroom_id);
+    await this.expire();
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE coding_studio_request_id=${requestId}::uuid ORDER BY created_at DESC LIMIT 20`;
+    return rows.map(project);
+  }
+
+  async approveCodingStudio(user: AuthenticatedUser, requestId: string, dto: { robotId: string; physical?: boolean }) {
+    await this.ready();
+    const physical = dto.physical === true;
+    if (physical && !this.physicalEnabled()) this.blockPhysical();
+    const { row, superseded } = await this.cs().approvalContext(user, requestId);
+    await this.instructorOf(user, row.classroom_id);
+    if (superseded) throw new ConflictException({ code: "REVISION_SUPERSEDED", message: "The student sent a newer revision. Review that one instead." });
+    if (row.review_status === "REJECTED" || row.review_status === "CHANGES_REQUESTED") throw new ConflictException({ code: "REVIEW_NOT_APPROVABLE", message: "This request was rejected or sent back for changes; it cannot be sent to a robot." });
+    const evidence = await this.codingEvidence(row);
+    const problems = approvalProblems(evidence);
+    if (problems.length) throw new ConflictException({ code: problems[0]!.code, message: problems[0]!.message, problems });
+    if (!evidence.snapshotIntact) throw new ConflictException({ code: "SNAPSHOT_MISMATCH", message: "The submitted program no longer matches its simulation evidence." });
+    let plan: unknown;
+    try { plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: (row.plan as { steps?: unknown })?.steps }); }
+    catch (error) { if (error instanceof PlanError) throw new ConflictException({ code: "PLAN_REJECTED", message: error.message }); throw error; }
+    const sessionId = await this.openSession(row.classroom_id, dto.robotId);
+    if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
+    await this.expire();
+    const existing = async () => (await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE coding_studio_request_id=${requestId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') LIMIT 1`)[0];
+    const sameAs = (open: ExecutionRow) => open.robot_id === dto.robotId && open.physical === physical;
+    const open = await existing();
+    // A retry or double click returns the approval already waiting (same robot and kind); a different robot or kind is refused, never silently queued twice.
+    if (open) { if (sameAs(open)) return { ...project(open), alreadyApproved: true }; throw new ConflictException({ code: "ALREADY_APPROVED", message: "This program already has an approval waiting or running." }); }
+    try {
+      const rows = await this.prisma.$queryRaw<ExecutionRow[]>`
+        INSERT INTO public.python_robot_executions(organization_id,classroom_id,source_type,coding_studio_request_id,student_user_id,robot_id,lab_session_id,approved_by_user_id,plan,plan_sha256,start_before,physical)
+        SELECT ${row.organization_id}::uuid,${row.classroom_id}::uuid,'CODING_STUDIO',${requestId}::uuid,${row.student_user_id}::uuid,${dto.robotId}::uuid,s.id,${user.vistaUserId}::uuid,
+               ${JSON.stringify(plan)}::jsonb,${row.plan_sha256},s.expires_at,${physical}::boolean
+        FROM public.classroom_lab_sessions s WHERE s.id=${sessionId}::uuid
+        RETURNING *`;
+      await this.cs().recordApproval(user.vistaUserId, requestId, "ROBOT_APPROVED", { executionId: rows[0]!.id, robotId: dto.robotId, physical });
+      this.events?.executionApproved(rows[0]!.id);
+      return { ...project(rows[0]!), alreadyApproved: false };
+    } catch (error) {
+      const message = String((error as Error).message);
+      if (/ux_python_robot_executions_one_open_per_coding_request/.test(message)) { const again = await existing(); if (again && sameAs(again)) return { ...project(again), alreadyApproved: true }; throw new ConflictException({ code: "ALREADY_APPROVED", message: "This program already has an approval waiting or running." }); }
+      if (/ux_python_robot_executions_one_(open|active)_per_robot|23505/.test(message)) throw new ConflictException({ code: "ROBOT_BUSY", message: "This robot already has an execution running." });
+      throw error;
+    }
+  }
+
+  /** The Instructor's other decision for a Coding Studio revision: recorded, never queued, never offered to an Operator. */
+  async rejectCodingStudio(user: AuthenticatedUser, requestId: string, dto: { robotId: string }) {
+    await this.ready();
+    const { row } = await this.cs().approvalContext(user, requestId);
+    await this.instructorOf(user, row.classroom_id);
+    const sessionId = await this.openSession(row.classroom_id, dto.robotId);
+    if (!sessionId) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "Start a Lab Session for an allocated, entitled robot of this classroom first." });
+    await this.expire();
+    const [open] = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.python_robot_executions WHERE coding_studio_request_id=${requestId}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') LIMIT 1`;
+    if (open) throw new ConflictException({ code: "ALREADY_APPROVED", message: "This program has an approval waiting or running. Revoke it before rejecting." });
+    const empty = {};
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`
+      INSERT INTO public.python_robot_executions(organization_id,classroom_id,source_type,coding_studio_request_id,student_user_id,robot_id,lab_session_id,approved_by_user_id,plan,plan_sha256,start_before,physical,state,result_code,finished_at)
+      VALUES (${row.organization_id}::uuid,${row.classroom_id}::uuid,'CODING_STUDIO',${requestId}::uuid,${row.student_user_id}::uuid,${dto.robotId}::uuid,${sessionId}::uuid,${user.vistaUserId}::uuid,
+              ${JSON.stringify(empty)}::jsonb,${planSha256(empty)},now(),false,'CANCELLED','REJECTED_BY_INSTRUCTOR',now())
+      RETURNING *`;
+    await this.cs().recordApproval(user.vistaUserId, requestId, "ROBOT_REJECTED", { robotId: dto.robotId });
+    return project(rows[0]!);
+  }
+
   /** Approvals nobody started in time end as TIMED_OUT (evaluated on use; no scheduler). */
   private async expire() {
     await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='TIMED_OUT', result_code='NOT_STARTED_IN_TIME', finished_at=now(), updated_at=now() WHERE state='APPROVED' AND start_before<=now()`;
@@ -217,7 +322,7 @@ export class RobotExecutionService {
   async mine(user: AuthenticatedUser) {
     await this.ready();
     await this.expire();
-    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE student_user_id=${user.vistaUserId}::uuid ORDER BY created_at DESC LIMIT 50`;
+    const rows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE student_user_id=${user.vistaUserId}::uuid AND source_type='ASSIGNMENT' ORDER BY created_at DESC LIMIT 50`;
     return rows.map(projectForStudent);
   }
 
@@ -242,7 +347,7 @@ export class RobotExecutionService {
    * The Operator's approved-programs queue for the ONE robot this device is bound to: every APPROVED execution whose Lab Session is still active, oldest first,
    * paged with a keyset cursor (no row is skipped or repeated while the queue changes). Optional filters: classroomId, labSessionId, q (student, code, assignment, course).
    */
-  async queue(device: AuthenticatedDevice, query: { limit?: number; cursor?: string; classroomId?: string; labSessionId?: string; q?: string } = {}) {
+  async queue(device: AuthenticatedDevice, query: { limit?: number; cursor?: string; classroomId?: string; labSessionId?: string; q?: string; sources?: string } = {}) {
     await this.ready();
     await this.expire();
     // SEC-1 (F-B): a device only sees executions of the ONE robot it is bound to. An unbound device sees nothing: it is never a default for every robot of the school.
@@ -252,6 +357,7 @@ export class RobotExecutionService {
     const classroomId = query.classroomId && uuid.test(query.classroomId) ? query.classroomId : null;
     const labSessionId = query.labSessionId && uuid.test(query.labSessionId) ? query.labSessionId : null;
     const text = (query.q ?? "").trim().slice(0, 80);
+    const sources = requestedSources(query.sources);
     let after: { at: string; id: string } | null = null;
     if (query.cursor) {
       try { const [at, id] = Buffer.from(query.cursor, "base64url").toString("utf8").split("|"); if (at && id && uuid.test(id) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}(:?\d{2})?$/.test(at)) after = { at, id }; }
@@ -264,14 +370,16 @@ export class RobotExecutionService {
           JOIN public.learning_submissions s1 ON s1.learner_user_id=s0.learner_user_id AND s1.assignment_id=s0.assignment_id AND s1.status<>'draft' AND s1.submitted_at > s0.submitted_at
           JOIN public.learning_assignment_attempts a1 ON a1.id=s1.attempt_id AND a1.classroom_assignment_id=a0.classroom_assignment_id
           WHERE s0.id=e.submission_id)
+      AND e.source_type = ANY($6::text[])
       AND ($3::uuid IS NULL OR e.classroom_id=$3::uuid) AND ($4::uuid IS NULL OR e.lab_session_id=$4::uuid)
       AND ($5::text = '' OR EXISTS (SELECT 1 FROM public.users u WHERE u.id=e.student_user_id AND u.full_name ILIKE '%'||$5||'%')
           OR EXISTS (SELECT 1 FROM public.education_school_user_profiles sp WHERE sp.user_id=e.student_user_id AND sp.organization_id=e.organization_id AND sp.student_code ILIKE '%'||$5||'%')
-          OR EXISTS (SELECT 1 FROM public.learning_submissions s2 JOIN public.learning_assignments a ON a.id=s2.assignment_id WHERE s2.id=e.submission_id AND a.title ILIKE '%'||$5||'%'))`;
-    const base = [device.organizationId, device.robotId, classroomId, labSessionId, text];
+          OR EXISTS (SELECT 1 FROM public.learning_submissions s2 JOIN public.learning_assignments a ON a.id=s2.assignment_id WHERE s2.id=e.submission_id AND a.title ILIKE '%'||$5||'%')
+          OR EXISTS (SELECT 1 FROM public.coding_studio_requests cs0 WHERE cs0.id=e.coding_studio_request_id AND cs0.title ILIKE '%'||$5||'%'))`;
+    const base = [device.organizationId, device.robotId, classroomId, labSessionId, text, sources];
     const [count] = await this.prisma.$queryRawUnsafe<Array<{ n: number }>>(`SELECT count(*)::int AS n FROM public.python_robot_executions e WHERE ${filter}`, ...base);
     const rows = await this.prisma.$queryRawUnsafe<Array<ExecutionRow & { cursor_at: string }>>(
-      `SELECT e.*, e.created_at::text AS cursor_at FROM public.python_robot_executions e WHERE ${filter} AND ($6::timestamptz IS NULL OR (e.created_at, e.id) > ($6::timestamptz, $7::uuid))
+      `SELECT e.*, e.created_at::text AS cursor_at FROM public.python_robot_executions e WHERE ${filter} AND ($7::timestamptz IS NULL OR (e.created_at, e.id) > ($7::timestamptz, $8::uuid))
        ORDER BY e.created_at, e.id LIMIT ${limit + 1}`, ...base, after?.at ?? null, after?.id ?? null);
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -285,7 +393,7 @@ export class RobotExecutionService {
    * open on the robot this device is bound to. Read only apart from the same expiry every read applies. It never replaces the queue: only `queue` offers
    * something to run. When the Lab Session ends this list is empty; history stays where it was.
    */
-  async labSession(device: AuthenticatedDevice, user: AuthenticatedUser) {
+  async labSession(device: AuthenticatedDevice, user: AuthenticatedUser, sourcesParam?: string) {
     await this.ready();
     const operator = user.memberships.some((m) => m.organizationId === device.organizationId && m.status === "active"
       && (m.roleCode === "instructor" || m.roleCode === "school_admin") && m.permissions.includes("robot.control"));
@@ -300,9 +408,10 @@ export class RobotExecutionService {
     const limit = 200;
     // a rejected submission was never approved, so it is not part of this list
     const rows = await this.prisma.$queryRawUnsafe<Array<ExecutionRow & { source: string | null }>>(
-      `SELECT e.*, s.submitted_workspace->>'source' AS source FROM public.python_robot_executions e JOIN public.learning_submissions s ON s.id=e.submission_id
-       WHERE e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.lab_session_id = ANY($3::uuid[]) AND e.result_code IS DISTINCT FROM 'REJECTED_BY_INSTRUCTOR'
-       ORDER BY e.created_at DESC, e.id LIMIT ${limit + 1}`, device.organizationId, device.robotId, sessions.map((s) => s.id));
+      `SELECT e.*, COALESCE(s.submitted_workspace->>'source', cs.source_code) AS source FROM public.python_robot_executions e LEFT JOIN public.learning_submissions s ON s.id=e.submission_id
+       LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id
+       WHERE e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.lab_session_id = ANY($3::uuid[]) AND e.result_code IS DISTINCT FROM 'REJECTED_BY_INSTRUCTOR' AND e.source_type = ANY($4::text[])
+       ORDER BY e.created_at DESC, e.id LIMIT ${limit + 1}`, device.organizationId, device.robotId, sessions.map((s) => s.id), requestedSources(sourcesParam));
     const page = rows.slice(0, limit);
     const context = await this.describe(page.map((r) => r.id));
     return { sessions, truncated: rows.length > limit,
@@ -313,26 +422,29 @@ export class RobotExecutionService {
   private async describe(ids: string[]) {
     if (!ids.length) return new Map<string, Record<string, unknown>>();
     const rows = await this.prisma.$queryRawUnsafe<Array<Record<string, any>>>(
-      `SELECT e.id, u.full_name AS student_name, sp.student_code, c.name AS classroom_name, co.title AS course_title, a.title AS assignment_title,
-              pv.version_number, s.submitted_at, s.submitted_workspace->>'sourceSha256' AS source_sha256, r.name AS robot_name, r.serial_no, r.model_name,
+      `SELECT e.id, e.source_type, u.full_name AS student_name, sp.student_code, c.name AS classroom_name, co.title AS course_title, a.title AS assignment_title,
+              pv.version_number, COALESCE(s.submitted_at, cs.created_at) AS submitted_at, COALESCE(s.submitted_workspace->>'sourceSha256', cs.source_sha256) AS source_sha256,
+              COALESCE(s.submitted_workspace->>'language', cs.language) AS language, cs.title AS program_title, cs.description AS program_description, cs.review_status, cs.score AS review_score, cs.revision_number,
+              r.name AS robot_name, r.serial_no, r.model_name,
               approver.full_name AS approved_by, e.created_at AS approved_at, (SELECT sum(sc.awarded_points) FROM public.learning_assessments ass JOIN public.learning_assessment_scores sc ON sc.assessment_id=ass.id WHERE ass.submission_id=s.id) AS grade_score,
               (SELECT sum(c.max_points) FROM public.learning_rubric_criteria c WHERE c.assignment_id=s.assignment_id) AS grade_max, at.grading_released_at, at.attempt_number, j.state AS simulation_state, j.result->'simulation' AS simulation
        FROM public.python_robot_executions e
-       JOIN public.learning_submissions s ON s.id=e.submission_id
        JOIN public.users u ON u.id=e.student_user_id
        LEFT JOIN public.education_school_user_profiles sp ON sp.user_id=e.student_user_id AND sp.organization_id=e.organization_id
        JOIN public.learning_classrooms c ON c.id=e.classroom_id
-       JOIN public.learning_assignments a ON a.id=s.assignment_id
-       JOIN public.learning_lessons l ON l.id=a.lesson_id
-       JOIN public.learning_courses co ON co.id=l.course_id
+       LEFT JOIN public.learning_submissions s ON s.id=e.submission_id
+       LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id
+       LEFT JOIN public.learning_assignments a ON a.id=s.assignment_id
+       LEFT JOIN public.learning_lessons l ON l.id=a.lesson_id
+       LEFT JOIN public.learning_courses co ON co.id=l.course_id
        LEFT JOIN public.learning_program_versions pv ON pv.id=s.program_version_id
        LEFT JOIN public.learning_assignment_attempts at ON at.id=s.attempt_id
        JOIN public.robots r ON r.id=e.robot_id
        JOIN public.users approver ON approver.id=e.approved_by_user_id
-       LEFT JOIN public.python_lab_jobs j ON j.id::text=s.submitted_workspace->>'jobId' AND j.learner_user_id=e.student_user_id
+       LEFT JOIN public.python_lab_jobs j ON j.id::text=COALESCE(s.submitted_workspace->>'jobId', cs.python_lab_job_id::text) AND j.learner_user_id=e.student_user_id
        WHERE e.id = ANY($1::uuid[])`, ids);
     return new Map<string, Record<string, unknown>>(rows.map((x) => [x.id as string, {
-      studentName: x.student_name, studentCode: x.student_code, courseTitle: x.course_title, classroomName: x.classroom_name, assignmentTitle: x.assignment_title,
+      sourceType: x.source_type ?? "ASSIGNMENT", programTitle: x.program_title ?? null, programDescription: x.program_description ?? null, language: x.language ?? null, instructorReview: x.source_type === "CODING_STUDIO" ? { status: x.review_status, score: x.review_score === null || x.review_score === undefined ? null : Number(x.review_score), scoreMax: 100, revisionNumber: x.revision_number } : null, studentName: x.student_name, studentCode: x.student_code, courseTitle: x.course_title, classroomName: x.classroom_name, assignmentTitle: x.assignment_title,
       versionNumber: x.version_number, attemptNumber: x.attempt_number ?? null, grade: { score: x.grade_score === null || x.grade_score === undefined ? null : Number(x.grade_score), maxScore: x.grade_max === null || x.grade_max === undefined ? null : Number(x.grade_max), released: x.grading_released_at !== null && x.grading_released_at !== undefined }, submittedAt: x.submitted_at, sourceSha256: x.source_sha256,
       robot: { name: x.robot_name, serialNo: x.serial_no, model: x.model_name },
       approvedBy: x.approved_by, approvedAt: x.approved_at,
@@ -371,12 +483,13 @@ export class RobotExecutionService {
   private async assertStillApproved(row: ExecutionRow) {
     let reason: { code: string; message: string } | null = null;
     try {
-      if (await this.superseded(row.submission_id)) reason = { code: "SUBMISSION_SUPERSEDED", message: "The student submitted a newer version of this assignment; the approved version no longer runs." };
+      if (row.source_type === "CODING_STUDIO") reason = await this.codingStudioStillApproved(row);
+      else if (await this.superseded(row.submission_id!)) reason = { code: "SUBMISSION_SUPERSEDED", message: "The student submitted a newer version of this assignment; the approved version no longer runs." };
       else {
-        const context = await this.submissionContext(row.submission_id);
+        const context = await this.submissionContext(row.submission_id!);
         const plan = validatePlan({ schema: "vista.so101-plan", schemaVersion: "1.0", steps: context.robot_program?.steps });
         if (planSha256(plan) !== row.plan_sha256) reason = { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
-        else if (!(await this.evidence(row.submission_id, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+        else if (!(await this.evidence(row.submission_id!, context)).studentActive) reason = { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
       }
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof PlanError) reason = { code: "SUBMISSION_CHANGED", message: "The approved submission is no longer available or valid." };
@@ -386,6 +499,22 @@ export class RobotExecutionService {
     await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code=${reason.code}, finished_at=now(), updated_at=now() WHERE id=${row.id}::uuid AND state='APPROVED'`;
     this.events?.executionFinished(row.id);
     throw new ConflictException({ code: reason.code, message: reason.message });
+  }
+
+  /** Claim-time re-check of a Coding Studio approval: still the approved revision (no newer one), still an approvable review, same frozen plan and simulation, Student still in class. */
+  private async codingStudioStillApproved(row: ExecutionRow): Promise<{ code: string; message: string } | null> {
+    const [r] = await this.prisma.$queryRaw<Array<{ id: string; classroom_id: string; student_user_id: string; python_lab_job_id: string; source_sha256: string; plan: unknown; plan_sha256: string; review_status: string; newer: boolean }>>`
+      SELECT r.id, r.classroom_id, r.student_user_id, r.python_lab_job_id, r.source_sha256, r.plan, r.plan_sha256, r.review_status,
+             EXISTS (SELECT 1 FROM public.coding_studio_requests n WHERE n.revision_group_id=r.revision_group_id AND n.revision_number>r.revision_number) AS newer
+      FROM public.coding_studio_requests r WHERE r.id=${row.coding_studio_request_id!}::uuid`;
+    if (!r) return { code: "SUBMISSION_CHANGED", message: "The approved request is no longer available." };
+    if (r.newer) return { code: "SUBMISSION_SUPERSEDED", message: "The student sent a newer revision; the approved revision no longer runs." };
+    if (r.review_status === "REJECTED" || r.review_status === "CHANGES_REQUESTED") return { code: "REVIEW_REVOKED", message: "The review of this program was changed after approval; it no longer runs." };
+    if (r.plan_sha256 !== row.plan_sha256) return { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches what the Instructor approved." };
+    const evidence = await this.codingEvidence(r);
+    if (!evidence.snapshotIntact) return { code: "SUBMISSION_CHANGED", message: "The submitted program no longer matches its simulation evidence." };
+    if (!evidence.studentActive) return { code: "STUDENT_NOT_ACTIVE", message: "The student is no longer an active member of this classroom." };
+    return null;
   }
 
   /** A newer submitted version (a later attempt of the same assignment delivery by the same student) replaces this one: the older approval must never run. */

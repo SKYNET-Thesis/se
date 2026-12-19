@@ -66,7 +66,7 @@ describe('ContinueInPython', () => {
 
   it('copies the generated program', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });   // other specs define it non-writable; a shared navigator must not break assign
     await click('Copy Python');
     expect(writeText).toHaveBeenCalledWith(PYTHON);
     expect(container.textContent).toContain('Copied.');

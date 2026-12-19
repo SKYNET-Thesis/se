@@ -99,14 +99,14 @@ export class NotificationEvents {
   executionStarted(executionId: string): void { this.run(() => this.execution(executionId, "started")); }
   executionFinished(executionId: string): void { this.run(() => this.execution(executionId, "finished")); }
   async execution(executionId: string, phase: "approved" | "started" | "finished"): Promise<void> {
-    const [e] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; submission_id: string; approved_by: string | null; state: string; result_code: string | null; physical: boolean; steps: number | null; robot: string | null; student: string | null; title: string | null; finished_at: Date | null }>>`
-      SELECT e.organization_id, e.classroom_id, e.submission_id, e.approved_by_user_id AS approved_by, e.state, e.result_code, e.physical, e.steps_done AS steps, r.name AS robot, u.full_name AS student, a.title, e.finished_at
+    const [e] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; submission_id: string | null; coding_studio_request_id: string | null; approved_by: string | null; state: string; result_code: string | null; physical: boolean; steps: number | null; robot: string | null; student: string | null; title: string | null; finished_at: Date | null }>>`
+      SELECT e.organization_id, e.classroom_id, e.submission_id, e.coding_studio_request_id, e.approved_by_user_id AS approved_by, e.state, e.result_code, e.physical, e.steps_done AS steps, r.name AS robot, u.full_name AS student, COALESCE(a.title, cs.title) AS title, e.finished_at
         FROM public.python_robot_executions e LEFT JOIN public.robots r ON r.id=e.robot_id LEFT JOIN public.users u ON u.id=e.student_user_id
-        LEFT JOIN public.learning_submissions s ON s.id=e.submission_id LEFT JOIN public.learning_assignments a ON a.id=s.assignment_id WHERE e.id=${executionId}::uuid`;
+        LEFT JOIN public.learning_submissions s ON s.id=e.submission_id LEFT JOIN public.learning_assignments a ON a.id=s.assignment_id LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id WHERE e.id=${executionId}::uuid`;
     if (!e) return;
     const robot = e.robot ?? "the robot"; const what = e.title ?? "A program"; const mode = e.physical ? "robot" : "fake follower";
     const meta = { robot, program: what, mode, ...(e.student ? { student: e.student } : {}) };
-    const review = `/teacher/classes/${e.classroom_id}/submissions/${e.submission_id}`;
+    const review = e.coding_studio_request_id ? `/teacher/coding-studio/${e.coding_studio_request_id}` : `/teacher/classes/${e.classroom_id}/submissions/${e.submission_id}`;
     const instructors = new Set<string>([...(e.approved_by ? [e.approved_by] : []), ...await this.notifications.teachersOfClassroom(e.classroom_id)]);
     const operators = (await this.notifications.operators(e.organization_id)).filter((id) => !instructors.has(id));
     const base = { organizationId: e.organization_id, resourceType: "execution", resourceId: executionId };

@@ -82,6 +82,28 @@ class RobotExecutionTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         with self.assertRaises(OSError): R.pending(server(fail_on='3'))
 
+    def test_a_station_asks_for_coding_studio_programs_only_when_told_to_and_the_kind_is_listed(self):
+        plan = {'schema': 'vista.so101-plan', 'schemaVersion': '1.0', 'steps': [{'op': 'home'}]}
+        sha = R.wire_sha256(plan)
+        rows = [{'id': 'e1', 'submissionId': 's1', 'robotId': 'r', 'state': 'APPROVED', 'plan': plan, 'planSha256': sha, 'physical': False},
+                {'id': 'e2', 'sourceType': 'CODING_STUDIO', 'codingStudioRequestId': 'q1', 'submissionId': None, 'robotId': 'r', 'state': 'APPROVED', 'plan': plan, 'planSha256': sha, 'physical': False}]
+        seen = []
+        def call(method, path, body=None):
+            seen.append(path); return {'executions': rows, 'nextCursor': None}
+        import os
+        before = os.environ.pop('VISTA_QUEUE_SOURCES', None)
+        try:
+            R.pending(call)
+            self.assertNotIn('sources=', seen[-1])                          # default: nothing extra asked, the server sends assignments only
+            os.environ['VISTA_QUEUE_SOURCES'] = 'assignment, coding_studio, nonsense'
+            listed = R.pending(call)
+            self.assertIn('sources=ASSIGNMENT,CODING_STUDIO', seen[-1])
+            self.assertEqual([(e['sourceType'], e['codingStudioRequestId'], e['submissionId']) for e in listed], [('ASSIGNMENT', None, 's1'), ('CODING_STUDIO', 'q1', None)])
+        finally:
+            os.environ.pop('VISTA_QUEUE_SOURCES', None)
+            if before is not None: os.environ['VISTA_QUEUE_SOURCES'] = before
+        self.assertEqual(R.queue_sources({'VISTA_QUEUE_SOURCES': 'x'}), '')
+
     def test_a_refused_claim_is_reported_by_code_not_as_a_crash(self):
         from vista_edge.agent import ApiError
         def raises(status, body):

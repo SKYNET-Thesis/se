@@ -86,8 +86,12 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
 
     cols = {r["c"]: r for r in base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('c',column_name,'t',data_type,'n',is_nullable)),'[]'::json)::text
         FROM information_schema.columns WHERE table_schema='public' AND table_name='{TABLE}'""")}
-    check(f"{TABLE} has exactly the pinned columns", set(cols) == set(COLUMNS), f"found {sorted(cols)}")
-    for name, (dtype, nullable) in COLUMNS.items():
+    # Migration AD (Coding Studio) later adds two columns and makes submission_id nullable; both states are the released schema of this table.
+    columns = dict(COLUMNS)
+    if "source_type" in cols:
+        columns.update({"submission_id": ("uuid", "YES"), "source_type": ("text", "NO"), "coding_studio_request_id": ("uuid", "YES")})
+    check(f"{TABLE} has exactly the pinned columns", set(cols) == set(columns), f"found {sorted(cols)}")
+    for name, (dtype, nullable) in columns.items():
         got = cols.get(name)
         check(f"column {TABLE}.{name}: {dtype}, nullable={nullable}", bool(got) and got["t"] == dtype and got["n"] == nullable, json.dumps(got) if got else "missing")
 
@@ -101,7 +105,7 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
 
     fks = base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('t',c.relname,'d',k.confdeltype::text) ORDER BY c.relname),'[]'::json)::text
         FROM pg_constraint k JOIN pg_class c ON c.oid=k.confrelid WHERE k.conrelid='public.{TABLE}'::regclass AND k.contype='f'""")
-    check("foreign keys reference exactly the expected tables, none with ON DELETE action", [f["t"] for f in fks] == REFERENCES and all(f["d"] == "a" for f in fks), json.dumps(fks))
+    check("foreign keys reference exactly the expected tables, none with ON DELETE action", [f["t"] for f in fks] in (REFERENCES, sorted(REFERENCES + ["coding_studio_requests"])) and all(f["d"] == "a" for f in fks), json.dumps(fks))
     checks = base.query(url, f"SELECT COALESCE(json_agg(pg_get_constraintdef(oid) ORDER BY conname),'[]'::json)::text FROM pg_constraint WHERE conrelid='public.{TABLE}'::regclass AND contype='c'")
     check("CHECKs: the reporting engine must match the approved kind, states and plan fingerprint are constrained",
           all(s in str(checks) for s in ("so101-follower", "fake-follower", "TIMED_OUT", "[0-9a-f]{64}")), str(checks)[:200])

@@ -169,6 +169,9 @@ jobs:
       - name: Fake follower run and Student result
         working-directory: web/robot-edu
         run: npx playwright test fake-follower-chain.spec.ts
+      - name: Coding Studio submission, Instructor review, Edge on the fake follower
+        working-directory: web/robot-edu
+        run: npx playwright test coding-studio-review.spec.ts
       - name: Python IDE and Blockly
         working-directory: web/robot-edu
         run: npx playwright test ide-ux-browser.spec.ts

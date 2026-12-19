@@ -152,7 +152,7 @@ describe('SidebarNav role-based navigation', () => {
       expect(childLinks()).toEqual([]);
       await act(async () => { group().click(); });
       expect(group().getAttribute('aria-expanded')).toBe('true');
-      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', null]]);
+      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', null], ['My Requests', '/coding-requests', null]]);
       await act(async () => { group().click(); });
       expect(childLinks()).toEqual([]);
     });
@@ -160,7 +160,7 @@ describe('SidebarNav role-based navigation', () => {
     it('opens by itself on a lab route and marks only that child as current', async () => {
       await renderNav('student', '/python-lab?lessonRef=A');
       expect(group().getAttribute('aria-expanded')).toBe('true');
-      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', 'page']]);
+      expect(childLinks()).toEqual([['Blockly', '/blockly-lab', null], ['Python Lab', '/python-lab', 'page'], ['My Requests', '/coding-requests', null]]);
     });
 
     it('treats /studio (saved block programs) as part of Blockly', async () => {

@@ -88,7 +88,7 @@ def runtime_sequence_allowlist(root: Path) -> set[str]:
 STAGED_EXTENSION_FILES: list[str] = []  # R and V were promoted to the release inventory (scope R-W); nothing is staged any more
 # Additive tables created by LATER released scopes (not staged): once such a scope is applied its table legitimately holds runtime grants, so the K-L/K-M
 # verifiers accept it (only when it exists, and only with the EXACT grants its own SQL declares). Scope S: classroom_lab_sessions.
-RELEASED_EXTENSION_FILES = ["database/migrations/20261127_s_classroom_lab_sessions.sql", "database/migrations/20261203_r_device_provisioning.sql", "database/migrations/20261203_v_python_lab_jobs.sql", "database/migrations/20261204_w_support_and_learning_questions.sql", "database/migrations/20261206_aa_python_robot_executions.sql", "database/migrations/20261210_ab_school_ai_models.sql"]
+RELEASED_EXTENSION_FILES = ["database/migrations/20261127_s_classroom_lab_sessions.sql", "database/migrations/20261203_r_device_provisioning.sql", "database/migrations/20261203_v_python_lab_jobs.sql", "database/migrations/20261204_w_support_and_learning_questions.sql", "database/migrations/20261206_aa_python_robot_executions.sql", "database/migrations/20261210_ab_school_ai_models.sql", "database/migrations/20261220_ad_coding_studio_requests.sql"]
 
 
 def staged_extension_privileges(root: Path, files: list[str] | None = None) -> dict[str, set[str]]:
@@ -106,6 +106,10 @@ def staged_extension_privileges(root: Path, files: list[str] | None = None) -> d
             privileges = {item.strip().upper() for item in grant.group(1).split(",") if item.strip()}
             for table in re.findall(r"'([a-z_0-9]+)'", block.group(1)):
                 expected[table] = privileges
+        if name.endswith("_ad_coding_studio_requests.sql"):
+            # AD grants per table inside one loop (requests: SELECT, INSERT, UPDATE; the append-only event log: SELECT, INSERT): the exact grants, stated once here.
+            expected["coding_studio_requests"] = {"SELECT", "INSERT", "UPDATE"}
+            expected["coding_studio_request_events"] = {"SELECT", "INSERT"}
     return expected
 
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { labSessionApi } from '../../lib/api';
-import { robotExecutionApi, type RobotExecution, type StudentRobotExecution } from '../../lib/robotExecutionApi';
+import { codingRobotExecutionApi, robotExecutionApi, type RobotExecution, type StudentRobotExecution } from '../../lib/robotExecutionApi';
 import { describeExecution } from './PhysicalDemonstration';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -25,17 +25,20 @@ const short = (v?: string | null) => (v ? `${v.slice(0, 8)}…${v.slice(-4)}` : 
  * lives in the dialog this card opens. Approving only creates the APPROVED execution: an Operator still starts it at the Desktop Station.
  * Renders nothing while the server has the feature off.
  */
-export function RobotExecutionPanel({ submissionId, classroomId, token, summary }: { submissionId: string; classroomId: string; token: string; /** Kept for older callers; the card looks the same everywhere. */ variant?: 'inline' | 'card'; summary?: ApprovalSummary }) {
+export function RobotExecutionPanel({ submissionId, classroomId, token, summary, source = 'assignment' }: { /** The submission id, or the Coding Studio request id when `source` is 'coding_studio'. */ submissionId: string; source?: 'assignment' | 'coding_studio'; classroomId: string; token: string; /** Kept for older callers; the card looks the same everywhere. */ variant?: 'inline' | 'card'; summary?: ApprovalSummary }) {
   const client = useQueryClient();
-  const key = ['robot-executions', submissionId];
+  const api = source === 'coding_studio'
+    ? { forSubmission: codingRobotExecutionApi.forRequest, eligibility: codingRobotExecutionApi.eligibility, approve: codingRobotExecutionApi.approve, reject: codingRobotExecutionApi.reject }
+    : { forSubmission: robotExecutionApi.forSubmission, eligibility: robotExecutionApi.eligibility, approve: robotExecutionApi.approve, reject: robotExecutionApi.reject };
+  const key = ['robot-executions', source, submissionId];
   const [dialog, setDialog] = useState(false);
   const [robotId, setRobotId] = useState('');
   const [mode, setMode] = useState<'simulation' | 'real'>('simulation');
   const [confirmReal, setConfirmReal] = useState(false);
-  const executions = useQuery({ queryKey: key, queryFn: () => robotExecutionApi.forSubmission(token, submissionId), retry: false, refetchInterval: 3000 });
+  const executions = useQuery({ queryKey: key, queryFn: () => api.forSubmission(token, submissionId), retry: false, refetchInterval: 3000 });
   const robots = useQuery({ queryKey: ['robot-executions', 'robots', classroomId], queryFn: () => labSessionApi.robots(classroomId, token), enabled: executions.isSuccess, refetchInterval: 10000 });
   // Read only; the server is the final authority.
-  const eligibility = useQuery({ queryKey: ['robot-executions', 'eligibility', submissionId], queryFn: () => robotExecutionApi.eligibility(token, submissionId), enabled: executions.isSuccess, retry: false });
+  const eligibility = useQuery({ queryKey: ['robot-executions', 'eligibility', source, submissionId], queryFn: () => api.eligibility(token, submissionId), enabled: executions.isSuccess, retry: false });
   const capabilities = useQuery({ queryKey: ['robot-executions', 'capabilities'], queryFn: () => robotExecutionApi.capabilities(token), enabled: executions.isSuccess, retry: false });
   const realAllowed = capabilities.data?.physicalEnabled === true;
   const inflight = useRef(false); // set synchronously: two clicks in the same tick must send one request
@@ -73,8 +76,8 @@ export function RobotExecutionPanel({ submissionId, classroomId, token, summary 
         description="Approving creates a request for the Desktop Operator. It does not start the robot."
         footer={<>
           <Button variant="secondary" disabled={act.isPending} onClick={closeDialog}>Close</Button>
-          {!open && reserved.length > 0 ? <Button variant="secondary" loading={act.isPending} disabled={!chosen || act.isPending} onClick={() => { if (inflight.current) return; inflight.current = true; act.mutate(() => robotExecutionApi.reject(token, submissionId, chosen)); }}>Reject Physical Execution</Button> : null}
-          {!open && reserved.length > 0 ? <Button variant={real ? 'danger' : 'primary'} loading={act.isPending} disabled={!canSubmit} onClick={() => { if (inflight.current) return; inflight.current = true; const useReal = real; act.mutate(() => robotExecutionApi.approve(token, submissionId, chosen, useReal), { onSuccess: () => { setMode('simulation'); setConfirmReal(false); } }); }}>{real ? 'Approve for Real Robot' : 'Approve for Simulation Run'}</Button> : null}
+          {!open && reserved.length > 0 ? <Button variant="secondary" loading={act.isPending} disabled={!chosen || act.isPending} onClick={() => { if (inflight.current) return; inflight.current = true; act.mutate(() => api.reject(token, submissionId, chosen)); }}>Reject Physical Execution</Button> : null}
+          {!open && reserved.length > 0 ? <Button variant={real ? 'danger' : 'primary'} loading={act.isPending} disabled={!canSubmit} onClick={() => { if (inflight.current) return; inflight.current = true; const useReal = real; act.mutate(() => api.approve(token, submissionId, chosen, useReal), { onSuccess: () => { setMode('simulation'); setConfirmReal(false); } }); }}>{real ? 'Approve for Real Robot' : 'Approve for Simulation Run'}</Button> : null}
         </>}>
         <div className="space-y-5 text-sm">
           <section aria-label="Submission summary">
