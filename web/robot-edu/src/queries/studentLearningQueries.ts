@@ -1,6 +1,7 @@
 import { useCallback, useContext } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { ApiAttempt } from '../lib/api';
+import { teacherLearningKeys } from './teacherLearningQueries';
 
 export const studentLearningKeys = {
   all: ['student-learning'] as const,
@@ -27,5 +28,6 @@ export const allowsPhysicalExecution = (mode:'learning'|'physical-enabled') => m
  */
 export function useRefreshStudentLearning(): () => Promise<void> {
   const client = useContext(QueryClientContext);
-  return useCallback(async () => { await client?.invalidateQueries({ queryKey: studentLearningKeys.all }); }, [client]);
+  // The Instructor's Submissions list lives under teacher-learning: when the same browser session also holds it (owner, QA, one device for both roles) it must refetch too.
+  return useCallback(async () => { await Promise.all([client?.invalidateQueries({ queryKey: studentLearningKeys.all }), client?.invalidateQueries({ queryKey: teacherLearningKeys.root })]); }, [client]);
 }

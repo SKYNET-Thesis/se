@@ -71,7 +71,12 @@ describe("PythonLabSubmissionService assignment binding", () => {
     expect(result).toMatchObject({ state: "submitted", submissionId: "submission-1", attemptId, alreadySubmitted: true });
     expect(learning.startAttempt).not.toHaveBeenCalled();
     expect(programming.submit).not.toHaveBeenCalled();
-    expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();   // nothing claimed, nothing written
+    // Only the idempotent projection of the EXISTING submission onto this job is written (guarded by `result->'submission' IS NULL`): no claim, no event, no attempt.
+    expect(prisma.$executeRawUnsafe).toHaveBeenCalledTimes(1);
+    const [sql, id, payload] = prisma.$executeRawUnsafe.mock.calls[0];
+    expect(sql).toContain("(result->'submission') IS NULL");
+    expect(id).toBe(job.id);
+    expect(JSON.parse(payload).submission).toMatchObject({ state: "submitted", submissionId: "submission-1", attemptId });
   });
 
   describe("Blockly assignments", () => {

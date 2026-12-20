@@ -129,6 +129,28 @@ export class ActivityProgressService {
         JOIN public.python_lab_jobs j ON j.result->'practiceContext'->>'activityId'=a.id::text
           AND j.learner_user_id=${user.vistaUserId}::uuid AND j.state='COMPLETED' AND j.result->'evaluation'->>'verdict'='PASS'
         WHERE a.status='published' AND a.type='guided_practice' AND a.content_ref->>'kind'='assignment'
+        GROUP BY a.id
+        UNION ALL
+        -- A GRADED hand-in: the Instructor assessed it and RELEASED the grade (a withdrawn release removes this evidence again). The activity points at the course TEMPLATE;
+        -- the classroom delivery is a copy that names it in constraints.templateId, so the link is by template, per activity (one graded assignment never completes
+        -- another activity of the module). The completion condition is the one configured in the course: no pass score -> a released grade completes it; a pass score
+        -- -> the awarded rubric points of THAT attempt must reach it (never invented when nothing was scored).
+        SELECT a.id AS activity_id,MIN(att.grading_released_at) AS completed_at
+        FROM public.learning_activities a
+        JOIN public.learning_sections sec ON sec.id=a.section_id AND sec.status='published'
+        JOIN public.learning_lessons l ON l.id=sec.lesson_id AND l.course_id=${courseId}::uuid
+        JOIN public.learning_assignments tpl ON tpl.id::text=a.content_ref->>'id' AND tpl.lesson_id=l.id
+        JOIN public.learning_assignments cp ON cp.lesson_id=l.id AND (cp.id=tpl.id OR cp.constraints->>'templateId'=tpl.id::text)
+        JOIN public.learning_classroom_assignments ca ON ca.assignment_id=cp.id
+        JOIN public.learning_assignment_attempts att ON att.classroom_assignment_id=ca.id
+          AND att.learner_user_id=${user.vistaUserId}::uuid AND att.status IN ('submitted','evaluated') AND att.grading_released_at IS NOT NULL
+        WHERE a.status='published' AND a.type IN ('guided_practice','simulation','challenge') AND a.content_ref->>'kind'='assignment'
+          AND COALESCE(tpl.constraints->>'kind','')<>'knowledge_check'
+          AND (tpl.pass_score IS NULL OR COALESCE((
+            SELECT SUM(sc.awarded_points) FROM public.learning_submissions sb
+            JOIN public.learning_assessments x ON x.submission_id=sb.id
+            JOIN public.learning_assessment_scores sc ON sc.assessment_id=x.id
+            WHERE sb.attempt_id=att.id),-1)>=tpl.pass_score)
         GROUP BY a.id`;
       for (const row of evidence) completed.set(row.activity_id, row.completed_at);
       return { activities, completed };

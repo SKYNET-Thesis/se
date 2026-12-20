@@ -38,7 +38,7 @@ export function TeacherSubmissions() {
 
   const classrooms = useQuery({ queryKey: teacherLearningKeys.teachingClassrooms, queryFn: () => instructorApi.teachingClassrooms(token), enabled: Boolean(token) });
   const assignments = useQuery({ queryKey: teacherLearningKeys.assignments(classroomId), queryFn: () => assignmentApi.list(classroomId, token), enabled: Boolean(token && classroomId) });
-  const submissions = useQuery({ queryKey: teacherLearningKeys.submissions(classroomId), queryFn: () => instructorApi.submissions(classroomId, token), enabled: Boolean(token && classroomId) });
+  const submissions = useQuery({ queryKey: teacherLearningKeys.submissions(classroomId), queryFn: () => instructorApi.submissions(classroomId, token), enabled: Boolean(token && classroomId), staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: true, refetchInterval: 60_000 });
 
   useEffect(() => { if (!classroomId && classrooms.data?.length === 1) update({ classroomId: classrooms.data[0].id }); }, [classroomId, classrooms.data]);
 
