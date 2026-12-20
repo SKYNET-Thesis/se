@@ -74,6 +74,11 @@ class Executor(unittest.TestCase):
     def test_a_joint_that_does_not_follow_ends_the_run_with_torque_off(self):
         arm = Arm(stuck=True); result = execute(arm)
         self.assertEqual((result['state'], result['code']), ('FAILED', 'TRACKING_ERROR'))
+        # Diagnostics only: the refusal names the joint with expected/measured angles and is written to the local log; it decides nothing.
+        diagnostic = result['diagnostic']
+        self.assertEqual(diagnostic['code'], 'TRACKING_ERROR')
+        self.assertIn(diagnostic['joint'], diagnostic['measuredAll'])
+        self.assertGreater(diagnostic['trackingErrorDeg'], diagnostic['thresholdDeg'])
         self.assertEqual(arm.events[-1], ('disconnect',))
 
     def test_stop_during_the_run_disconnects(self):
