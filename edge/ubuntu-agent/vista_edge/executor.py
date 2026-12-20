@@ -10,6 +10,7 @@ For the fake follower a joint that does not follow ends the run (`SafeFollower`)
 import hashlib
 import json
 import math
+import os
 import time
 
 from . import commissioning as C
@@ -22,6 +23,18 @@ APPROACH_SPEED_DEG_S = 30.0  # transit between the arm's real pose and the plan'
 GRIPPER_SPEED_PCT_S = 50.0
 MIN_TRANSIT_S = 2.0
 HOME_POSE = {**{f'{j}.pos': 0.0 for j in P.JOINT_LIMITS_DEG}, 'gripper.pos': 0.0}
+
+
+def _write_diagnostic(report):
+    """One JSON line per refused run (which joint, expected, measured, error, threshold). Best effort: a write problem never changes how the run ends."""
+    try:
+        import json
+        path = os.environ.get('VISTA_EDGE_DIAG_LOG') or os.path.expanduser('~/.local/share/vista-edge/diagnostics/refused-runs.jsonl')
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'a') as handle:
+            handle.write(json.dumps(report, sort_keys=True) + '\n')
+    except Exception:
+        pass
 
 
 def plan_sha256(plan):
@@ -194,6 +207,11 @@ def execute_plan(plan, *, request_id, approval, driver, stop, clock=time.monoton
     except C.CommissioningError:
         return finish('FAILED', 'OUTSIDE_COMMISSIONED_LIMITS')
     except ActionRefused as error:
+        if getattr(error, 'detail', None):
+            report = {**error.detail, 'code': error.code, 'requestId': request_id, 'phase': 'approach' if error.detail.get('transit') and not result['stepsDone'] else 'program',
+                      'stepsDone': result['stepsDone'], 'commands': result['commands'], 'approachSpeedDegS': (commissioning or {}).get('approachSpeedDegS'), 'at': time.time()}
+            result['diagnostic'] = report
+            _write_diagnostic(report)
         return finish('STOPPED' if stop.is_set() else 'FAILED', error.code)
     except Exception as error:  # a driver fault ends the run; it is reported, never hidden
         return finish('FAILED', getattr(error, 'code', None) or f'DRIVER_ERROR:{type(error).__name__}')

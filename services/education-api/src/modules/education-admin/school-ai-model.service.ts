@@ -2,8 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
-import { findCatalogModel, MODEL_CATALOG, type CatalogModel, type SupportedTask } from "./ai-model-catalog";
+import { findCatalogModel, MODEL_CATALOG, type CatalogModel, type ModelRegistryInfo, type SupportedTask } from "./ai-model-catalog";
 import { resolveHuggingFaceModel } from "./hf-model-resolver";
+import { referenceApproval } from "./model-approval";
 import type { DeclareModelTasksDto, DesktopModelVerificationDto, DisableSchoolAiModelDto, ImportHuggingFaceModelDto, RegisterSchoolAiModelDto, ValidateSchoolAiModelDto } from "./dto/school-ai-model.dto";
 
 /** Dedicated permissions (staged migration AB): School Administrator holds both; Instructor holds VIEW only. */
@@ -63,6 +64,7 @@ export class SchoolAiModelService {
     const v = { ...(((row as { validation?: unknown }).validation as Record<string, unknown> | null) ?? {}) } as Record<string, unknown>;
     const registry = v.registry as Record<string, unknown> | undefined;
     if (registry) { const { reference: _r, ...rest } = registry; v.registry = rest; }
+    if (v.approval) { const { referenceSha256: _p, ...rest } = v.approval as Record<string, unknown>; v.approval = rest; }
     if (v.desktopVerifications) v.desktopVerifications = Object.fromEntries(Object.entries(v.desktopVerifications as Record<string, Record<string, unknown>>).map(([k, { artifactSha256: _a, ...e }]) => [k, e]));
     return { ...row, validation: v };
   }
@@ -203,14 +205,35 @@ export class SchoolAiModelService {
     return { id, supportedTasks: tasks };
   }
 
+  /**
+   * Approve a model for distribution to the school's stations. Two ways in, and neither says "the file is verified":
+   *  - READY by file validation (the administrator's own file matched the pin; the advanced path), or
+   *  - REGISTERED with a complete reference the server pinned itself (commit + file SHA-256 read from the source): approved on the reference. No file and no
+   *    hash are needed from the administrator; `validation.approval` records the basis and `checksumMatches` stays unset, so the Web never shows "verified".
+   * The artifact is verified by the station that downloads it (revision and SHA-256 of the file on its disk, reported through `reportVerification`).
+   * A model without a trustworthy reference is NOT approved by this path: it needs the file validation.
+   * The `status='READY'` column is the registry's "approved for distribution" gate (the `active` CHECK needs it); it is not a checksum verdict.
+   */
   async activate(user: AuthenticatedUser, organizationId: string, id: string) {
     await this.authorize(user, organizationId);
     const row = await this.own(organizationId, id);
-    if (row.status !== "READY") throw new ConflictException("MODEL_NOT_READY");
-    await this.prisma.$executeRaw`UPDATE public.school_ai_models SET active=true, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
-    await this.audit(user, organizationId, "ai_model.activated", id, {});
+    if (row.status === "DISABLED") throw new ConflictException("MODEL_DISABLED");
+    if (row.status === "READY") {
+      await this.prisma.$executeRaw`UPDATE public.school_ai_models SET active=true, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid`;
+      await this.audit(user, organizationId, "ai_model.activated", id, {});
+      this.events?.aiModel(id, "activated");
+      return { id, status: row.status, active: true, approvedOn: "file-validation" as const };
+    }
+    if (row.status !== "REGISTERED") throw new ConflictException("MODEL_NOT_READY");
+    const registry = (row.validation as { registry?: ModelRegistryInfo } | null)?.registry ?? findCatalogModel(String(row.catalogKey))?.registry;
+    const decision = referenceApproval(registry, row.checksumSha256);
+    if (!decision.ok) throw new ConflictException("MODEL_REFERENCE_UNTRUSTED");
+    const approval = JSON.stringify({ approval: { method: "reference-checksum", approvedAt: new Date().toISOString(), approvedBy: user.vistaUserId, revision: decision.revision, referenceSha256: decision.referenceSha256, artifactVerifiedByServer: false } });
+    const done = await this.prisma.$executeRaw`UPDATE public.school_ai_models SET status='READY', active=true, validation=COALESCE(validation,'{}'::jsonb) || ${approval}::jsonb, updated_by=${user.vistaUserId}::uuid, updated_at=now() WHERE id=${id}::uuid AND status='REGISTERED'`;
+    if (done !== 1) throw new ConflictException("MODEL_NOT_READY");     // the row changed between the read and the write (for example it was just disabled)
+    await this.audit(user, organizationId, "ai_model.approved_on_reference", id, { revision: decision.revision, referenceSha256: decision.referenceSha256 });
     this.events?.aiModel(id, "activated");
-    return { id, status: row.status, active: true };
+    return { id, status: "READY", active: true, approvedOn: "reference-checksum" as const };
   }
 
   async disable(user: AuthenticatedUser, organizationId: string, id: string, dto: DisableSchoolAiModelDto) {

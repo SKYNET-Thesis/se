@@ -64,14 +64,19 @@ export class PythonLabSubmissionService {
     if (job.state !== "COMPLETED" || !job.plan) throw new ConflictException({ code: "JOB_NOT_COMPLETED", message: "Only a completed simulation run can be submitted." });
     // The same program handed in again while the first hand-in still waits for the instructor is the SAME work (a second run of identical code, a stale page, a retry from another tab).
     // It is answered with the existing submission, so no extra attempt and no second notification appear. After it is assessed, or when the code differs, a new attempt is a deliberate new piece of work.
-    const sameWork = await this.prisma.$queryRawUnsafe<Array<{ submission_id: string; attempt_id: string; submitted_at: Date }>>(
-      `SELECT s.id AS submission_id, at.id AS attempt_id, s.submitted_at FROM public.learning_assignment_attempts at
+    const sameWork = await this.prisma.$queryRawUnsafe<Array<{ submission_id: string; attempt_id: string; submitted_at: Date; grading_release_origin?: string | null }>>(
+      `SELECT s.id AS submission_id, at.id AS attempt_id, s.submitted_at, at.grading_release_origin FROM public.learning_assignment_attempts at
          JOIN public.learning_submissions s ON s.attempt_id=at.id AND s.status='submitted'
          JOIN public.learning_program_versions v ON v.id=s.program_version_id
         WHERE at.classroom_assignment_id=$1::uuid AND at.learner_user_id=$2::uuid AND ((at.status='submitted' AND at.grading_released_at IS NULL) OR (at.status='evaluated' AND at.grading_release_origin='system_auto')) AND v.workspace_json->>'sourceSha256'=$3
         ORDER BY s.submitted_at DESC LIMIT 1`, dto.classroomAssignmentId, user.vistaUserId, job.source_sha256);
     if (sameWork[0]) {
-      return { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString(), alreadySubmitted: true };
+      const link = { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString(),
+        ...(sameWork[0].grading_release_origin === "system_auto" ? { autoGraded: true } : {}) };
+      // The student's page reads the JOB, so this run has to show the existing hand-in too. Only while it has no link: nothing is overwritten and nothing new is created.
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE public.python_lab_jobs SET result = COALESCE(result,'{}'::jsonb) || $2::jsonb, updated_at=now() WHERE id=$1::uuid AND (result->'submission') IS NULL`, jobId, JSON.stringify({ submission: link }));
+      return { ...link, alreadySubmitted: true };
     }
     const rows =await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string; criteria?: unknown }>>(
       `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title, a.constraints->'simulationCriteria' AS criteria FROM public.learning_classroom_assignments ca

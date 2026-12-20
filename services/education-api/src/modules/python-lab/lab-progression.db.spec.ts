@@ -126,6 +126,23 @@ describeDb('real PostgreSQL Lab progression', () => {
     expect(await handIn(w, await run(w, p.delivery.id, 30), p.delivery.id)).toMatchObject({ attemptId: sent.attemptId, alreadySubmitted: true });
   });
 
+  it.each(['automatic', 'manual'] as const)('k: a second run of the same program shows the existing hand-in on its own job (%s)', async (grading) => {
+    const w = await world();
+    const p = await labPractice(w, { grading });
+    const first = await run(w, p.delivery.id, 30);
+    const sent = await handIn(w, first, p.delivery.id);
+    const second = await run(w, p.delivery.id, 30);
+    const again = await handIn(w, second, p.delivery.id);
+    expect(again).toMatchObject({ attemptId: sent.attemptId, alreadySubmitted: true });
+    // the page reads the job: it must say Submitted, not submission = null
+    const linked = (await lab.getMine(w.student, second) as { submission: { attemptId?: string; autoGraded?: boolean } | null }).submission;
+    expect(linked).toMatchObject({ attemptId: sent.attemptId, state: 'submitted' });
+    expect(Boolean(linked!.autoGraded)).toBe(grading === 'automatic');
+    expect(await db.learning_assignment_attempts.count({ where: { learner_user_id: w.studentId } })).toBe(1);
+    // replaying the same job keeps the same link
+    expect(await handIn(w, second, p.delivery.id)).toMatchObject({ attemptId: sent.attemptId, alreadySubmitted: true });
+  });
+
   it('b: a mixed Lab waits for the released grade; below the pass score it stays open, at or above it the module completes', async () => {
     const w = await world();
     await db.learning_lesson_prerequisites.updateMany({ where: { lesson_id: w.second.id }, data: { minimum_score: 50 } });

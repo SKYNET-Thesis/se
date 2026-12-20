@@ -23,6 +23,7 @@ const DeviceSupport = lazy(() => import('./pages/school/DeviceSupport').then((mo
 const SupportInbox = lazy(() => import('./pages/admin/SupportInbox').then((module) => ({ default: module.SupportInbox })));
 const SchoolAiModels = lazy(() => import('./pages/school/SchoolAiModels').then((module) => ({ default: module.SchoolAiModels })));
 const TeacherVlaPrompt = lazy(() => import('./pages/teacher/TeacherVlaPrompt').then((module) => ({ default: module.TeacherVlaPrompt })));
+const TeacherAiModels = lazy(() => import('./pages/teacher/TeacherAiModels').then((module) => ({ default: module.TeacherAiModels })));
 const SchoolRobots = lazy(() => import('./pages/school/SchoolRobots').then((module) => ({ default: module.SchoolRobots })));
 const EdgeDevices = lazy(() => import('./pages/school/EdgeDevices').then((module) => ({ default: module.EdgeDevices })));
 const Studio = lazy(() => import('./pages/Studio').then((module) => ({ default: module.Studio })));
@@ -140,6 +141,7 @@ export function App() {
  <Route path="teacher/quizzes" element={<RequireRole roles={['teacher']}><QuizDeliveries audience="teacher" /></RequireRole>} />
                   <Route path="teacher/challenges" element={<RequireRole roles={['teacher']}><TeacherChallenges /></RequireRole>} />
                   <Route path="teacher/vla-prompt" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><TeacherVlaPrompt /></Suspense></RequireRole>} />
+                  <Route path="teacher/ai-models" element={<RequireRole roles={['teacher']}><Suspense fallback={<RouteFallback />}><TeacherAiModels /></Suspense></RequireRole>} />
                   <Route path="teacher/coding-studio" element={<RequireRole roles={['teacher', 'teaching_assistant']}><TeacherCodingRequests /></RequireRole>} />
                   <Route path="teacher/coding-studio/:requestId" element={<RequireRole roles={['teacher', 'teaching_assistant']}><TeacherCodingRequestDetail /></RequireRole>} />
                   <Route path="teacher/submissions" element={<RequireRole roles={['teacher']}><TeacherSubmissions /></RequireRole>} />

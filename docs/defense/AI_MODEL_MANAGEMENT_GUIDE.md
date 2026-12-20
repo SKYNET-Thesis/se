@@ -28,3 +28,12 @@ Arbitrary URLs, uploaded files or code, a model naming its own permissions, a wr
 
 ## Database
 Staged migration `database/staged-migrations/20261210_ab_school_ai_models.sql` (additive, idempotent, not in `manifest.json`; Production needs the approval-gated release). CI applies it only to the disposable runner database.
+
+## Automatic registry validation (no file, no hash for the administrator)
+
+1. **Import** (Hugging Face): the server pins the commit and reads the file SHA-256 Hugging Face reports for that commit (`registry.reference`, `artifactSha256Source: huggingface-lfs`). Without a file checksum the import is refused (`CHECKPOINT_NOT_SAFETENSORS`): verification is never skipped.
+2. **Approve & activate**: `POST .../ai-models/:id/activate` accepts a `REGISTERED` model when the reference is complete and consistent (40-hex revision, reference commit = revision, reference SHA-256 = stored checksum; `model-approval.ts`). Otherwise `409 MODEL_REFERENCE_UNTRUSTED` and the administrator must use the file validation. The row becomes `READY`+`active` (the existing CHECK needs it; no migration) with `validation.approval = {method:'reference-checksum', artifactVerifiedByServer:false}`; `checksumMatches` stays unset, so nothing says "verified".
+3. **Station verification**: the Desktop downloads the pinned revision, hashes `model.safetensors` on disk, compares it with the pin and reports it through `POST .../verifications` (`VERIFIED | CHECKSUM_MISMATCH | REVISION_MISMATCH`). The Web shows these per station.
+4. **Validate file (advanced)** is unchanged and optional.
+
+Five separate facts on the Web: metadata registered, approved for distribution, station checksum verified, runtime, physical acceptance. Active is not verified and is not permission to run a robot.

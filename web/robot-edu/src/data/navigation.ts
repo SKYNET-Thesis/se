@@ -64,9 +64,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
       { to: '/blockly-lab', label: 'Blockly', activePattern: /^\/(blockly-lab|studio)(\/|$)/ },
       { to: '/python-lab', label: 'Python Lab', activePattern: /^\/python-lab(\/|$)/ },
       { to: '/coding-requests', label: 'My Requests', activePattern: /^\/coding-requests(\/|$)/ }] },
-    { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon },
-    { to: '/lab', label: 'Robotics Practice', icon: Cpu },
-    { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon }]
+    { to: '/ask-instructor', label: 'Ask instructor', icon: InboxIcon }]
 
   }],
 
@@ -81,8 +79,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher/challenges', label: 'Blockly challenges', icon: PuzzleIcon },
     { to: '/teacher/quizzes', label: 'Quizzes', icon: FileQuestionIcon },
     { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
-    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' },
-    { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' }]
 
   },
   {
@@ -91,8 +88,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
     { to: '/teacher/python-jobs', label: 'Python Lab runs', icon: InboxIcon },
     { to: '/teacher/questions', label: 'Student questions', icon: InboxIcon },
-    { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
-    { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon },
+    { to: '/teacher/ai-models', label: 'AI Models', icon: DatabaseIcon },
     { to: '/courses', label: 'Student catalogue', icon: BookOpenIcon }]
 
   }],
@@ -104,8 +100,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/teacher', label: 'Overview', icon: LayoutDashboardIcon, end: true },
     { to: '/teacher/classes', label: 'My Classes', icon: UsersIcon },
     { to: '/teacher/submissions', label: 'Assignment submissions', icon: InboxIcon },
-    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' },
-    { to: '/teacher/vla-prompt', label: 'VLA prompt', icon: BotIcon }]
+    { to: '/teacher/coding-studio', label: 'Coding Studio requests', icon: InboxIcon, badge: 'codingReview' }]
   }],
 
   admin: [

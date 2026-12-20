@@ -14,6 +14,7 @@ import { CodingStudioService } from "./coding-studio.service";
 export const DEVICE_LOST_SECONDS = 180;
 const OPEN = ["APPROVED", "CLAIMED", "RUNNING"];
 const FINAL = new Set(["COMPLETED", "FAILED", "STOPPED", "TIMED_OUT"]);
+const ENDED = [...FINAL, "CANCELLED"];
 
 export interface ExecutionRow {
   id: string; organization_id: string; classroom_id: string; submission_id: string | null; source_type?: string; coding_studio_request_id?: string | null; student_user_id: string; robot_id: string; lab_session_id: string;
@@ -396,9 +397,7 @@ export class RobotExecutionService {
    */
   async labSession(device: AuthenticatedDevice, user: AuthenticatedUser, sourcesParam?: string) {
     await this.ready();
-    const operator = user.memberships.some((m) => m.organizationId === device.organizationId && m.status === "active"
-      && (m.roleCode === "instructor" || m.roleCode === "school_admin") && m.permissions.includes("robot.control"));
-    if (!operator) throw new ForbiddenException({ code: "OPERATOR_NOT_AUTHORIZED", message: "Operator access to this school's robot is required." });
+    this.assertOperator(device, user);
     const none = { sessions: [] as Array<{ id: string; classroomName: string; expiresAt: Date }>, executions: [] as unknown[], truncated: false };
     if (!device.robotId) return none;
     await this.expire();
@@ -417,6 +416,40 @@ export class RobotExecutionService {
     const context = await this.describe(page.map((r) => r.id));
     return { sessions, truncated: rows.length > limit,
       executions: page.map((r) => ({ ...project(r), plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null })) };
+  }
+
+  /**
+   * Read only: ended executions of this device's robot, so the Operator can still look back after the Lab Session closed. Narrower than the open-session view:
+   * only classrooms the Operator manages (their own as Instructor, the school's as School Admin). Nothing here can be claimed: every row is in a terminal state.
+   * `started` separates a run that a station took from an approval that ended (expired, cancelled, stopped) before anything ran.
+   */
+  async history(device: AuthenticatedDevice, user: AuthenticatedUser, sourcesParam?: string) {
+    await this.ready();
+    this.assertOperator(device, user);
+    const none = { executions: [] as unknown[], truncated: false };
+    if (!device.robotId) return none;
+    await this.expire();
+    const classrooms = await this.prisma.$queryRaw<Array<{ classroomId: string }>>`
+      SELECT DISTINCT e.classroom_id AS "classroomId" FROM public.python_robot_executions e WHERE e.organization_id=${device.organizationId}::uuid AND e.robot_id=${device.robotId}::uuid`;
+    const allowed: string[] = [];
+    for (const { classroomId } of classrooms) if (await this.scope.canManageClassroom(user, classroomId)) allowed.push(classroomId);
+    if (!allowed.length) return none;
+    const limit = 200;
+    const rows = await this.prisma.$queryRawUnsafe<Array<ExecutionRow & { source: string | null }>>(
+      `SELECT e.*, COALESCE(s.submitted_workspace->>'source', cs.source_code) AS source FROM public.python_robot_executions e LEFT JOIN public.learning_submissions s ON s.id=e.submission_id
+       LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id
+       WHERE e.organization_id=$1::uuid AND e.robot_id=$2::uuid AND e.classroom_id = ANY($3::uuid[]) AND e.state = ANY($4::text[]) AND e.result_code IS DISTINCT FROM 'REJECTED_BY_INSTRUCTOR' AND e.source_type = ANY($5::text[])
+       ORDER BY COALESCE(e.finished_at, e.created_at) DESC, e.id LIMIT ${limit + 1}`, device.organizationId, device.robotId, allowed, ENDED, requestedSources(sourcesParam));
+    const page = rows.slice(0, limit);
+    const context = await this.describe(page.map((r) => r.id));
+    return { truncated: rows.length > limit,
+      executions: page.map((r) => ({ ...project(r), started: r.device_id !== null, plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null })) };
+  }
+
+  private assertOperator(device: AuthenticatedDevice, user: AuthenticatedUser) {
+    const operator = user.memberships.some((m) => m.organizationId === device.organizationId && m.status === "active"
+      && (m.roleCode === "instructor" || m.roleCode === "school_admin") && m.permissions.includes("robot.control"));
+    if (!operator) throw new ForbiddenException({ code: "OPERATOR_NOT_AUTHORIZED", message: "Operator access to this school's robot is required." });
   }
 
   /** What the Operator must see before confirming: whose program, which assignment and version, which robot, and the evidence it was simulated. */

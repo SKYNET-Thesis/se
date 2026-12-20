@@ -30,7 +30,7 @@ describeDb('real PostgreSQL school AI model registry', () => {
     const w = await school(); const a = await admin(w.org.id);
     const m = await reg(a, w.org.id);
     expect(m).toMatchObject({ status: 'REGISTERED', active: false });
-    await expect(svc.activate(a, w.org.id, m.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_NOT_READY' }) });
+    await expect(svc.activate(a, w.org.id, m.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_REFERENCE_UNTRUSTED' }) });
     await expect(svc.assertUsable(a, w.org.id, m.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_NOT_ACTIVE' }) });
     expect(await svc.validate(a, w.org.id, m.id, { artifactSha256: PIN })).toMatchObject({ status: 'READY' });
     expect(await svc.activate(a, w.org.id, m.id)).toMatchObject({ active: true });
@@ -139,5 +139,67 @@ describeDb('real PostgreSQL school AI model registry', () => {
     expect((await svc.sync(await member(other.org.id, 'instructor', ['education.ai_model.view']), other.org.id)).models).toEqual([]);
     await svc.disable(a, w.org.id, hf.id, {});
     expect((await svc.sync(instructor, w.org.id)).models.map((x) => x.catalogKey)).toEqual(['act-so101-lichtphyz']);
+  });
+  /** A fake Hugging Face for any repository: every fact (commit, checksum, family, cameras) comes from the parameters, nothing is fixed in the test or the service. */
+  const fakeHf = (r: { sha: string; ckpt?: string; type: string; lfs?: boolean }) => (async (url: string) => {
+    const info = url.includes('/api/models/');
+    const body = info ? { sha: r.sha, cardData: { license: 'apache-2.0' }, siblings: [{ rfilename: 'config.json' }, { rfilename: 'model.safetensors', ...(r.lfs === false ? {} : { lfs: { sha256: r.ckpt, size: 2000 } }) }] }
+      : { type: r.type, input_features: { 'observation.state': { shape: [6] }, 'observation.images.cam_a': { shape: [3, 4, 4] } }, output_features: { action: { shape: [6] } } };
+    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+  }) as never;
+
+  it.each([
+    ['act', 'org-one/policy-alpha', '1', '2'], ['smolvla', 'another-team/policy-beta', '3', '4'],
+  ])('activates a Hugging Face %s model from the server-pinned reference alone (no file, no hash), never as "checksum verified", and the station verifies the bytes', async (type, repoId, r, c) => {
+    const w = await school(); const a = await admin(w.org.id);
+    const sha = r.repeat(40), ckpt = c.repeat(64);
+    svc.fetchHf = fakeHf({ sha, ckpt, type });
+    const hf = await svc.registerFromHuggingFace(a, w.org.id, { name: `Model ${type}`, type, huggingFaceId: repoId });
+    const instructor = await member(w.org.id, 'instructor', ['education.ai_model.view']);
+    expect((await svc.sync(instructor, w.org.id)).models).toEqual([]);                    // registered, not yet approved: nothing is distributed
+    expect(await svc.activate(a, w.org.id, hf.id)).toMatchObject({ status: 'READY', active: true, approvedOn: 'reference-checksum' });
+    const [row] = (await svc.list(a, w.org.id)) as unknown as Array<{ validation: Record<string, unknown> }>;
+    expect(row!.validation.checksumMatches).toBeUndefined();                             // not a checksum verdict
+    expect(row!.validation.desktopVerifications).toBeUndefined();                        // nothing verified until a station reports
+    expect(row!.validation.approval).toMatchObject({ method: 'reference-checksum', revision: sha, referenceSha256: ckpt, artifactVerifiedByServer: false });
+    const seen = JSON.stringify(await svc.list(instructor, w.org.id));
+    expect(seen).not.toContain(ckpt);                                                    // viewers never see an artifact hash, including the approval's reference
+    const synced = (await svc.sync(instructor, w.org.id)).models;
+    expect(synced).toHaveLength(1);
+    expect(synced[0]).toMatchObject({ checksumSha256: ckpt, physicalAcceptance: 'NOT_ACCEPTED' });
+    expect(synced[0]!.registry).toMatchObject({ revision: sha, type });
+    // Station evidence: right bytes -> VERIFIED; wrong bytes or wrong commit -> refused, and each is recorded per robot.
+    const robots = await Promise.all([1, 2, 3].map((n) => db.robots.create({ data: { serial_no: `ST-${n}-${w.org.id.slice(0, 6)}`, name: `Station ${n}`, owner_organization_id: w.org.id } })));
+    const rep = (robotId: string, over: object) => svc.reportVerification(instructor, w.org.id, hf.id, { revision: sha, artifactSha256: ckpt, robotId, runtime: 'NOT_TESTED', ...over } as never);
+    expect(await rep(robots[0]!.id, {})).toMatchObject({ checksum: 'VERIFIED', physical: 'NOT_VERIFIED' });
+    expect(await rep(robots[1]!.id, { artifactSha256: 'f'.repeat(64) })).toMatchObject({ checksum: 'CHECKSUM_MISMATCH' });
+    expect(await rep(robots[2]!.id, { revision: 'e'.repeat(40) })).toMatchObject({ checksum: 'REVISION_MISMATCH' });
+    const after = (await svc.list(a, w.org.id)) as unknown as Array<{ validation: { desktopVerifications: Record<string, { checksum: string }> } }>;
+    expect(Object.values(after[0]!.validation.desktopVerifications).map((v) => v.checksum).sort()).toEqual(['CHECKSUM_MISMATCH', 'REVISION_MISMATCH', 'VERIFIED']);
+    expect(JSON.stringify(await svc.list(instructor, w.org.id))).not.toContain(ckpt);
+    await svc.disable(a, w.org.id, hf.id, {});                                           // Disable: leaves the distribution list at once
+    expect((await svc.sync(instructor, w.org.id)).models).toEqual([]);
+    await expect(svc.activate(a, w.org.id, hf.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_DISABLED' }) });
+    await expect(rep(robots[0]!.id, {})).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_DISABLED' }) });
+  });
+
+  it('does not approve on a reference that is incomplete or inconsistent, keeps file validation as the advanced path, and keeps schools apart', async () => {
+    const w = await school(); const a = await admin(w.org.id);
+    const legacy = await reg(a, w.org.id);                                              // catalogue entry without a Hugging Face file reference
+    await expect(svc.activate(a, w.org.id, legacy.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_REFERENCE_UNTRUSTED' }) });
+    svc.fetchHf = fakeHf({ sha: '5'.repeat(40), ckpt: '6'.repeat(64), type: 'act' });
+    const hf = await svc.registerFromHuggingFace(a, w.org.id, { name: 'Tampered row', type: 'act', huggingFaceId: 'team/tampered' });
+    await db.$executeRaw`UPDATE public.school_ai_models SET checksum_sha256=${'9'.repeat(64)} WHERE id=${hf.id}::uuid`;      // the stored pin no longer equals the reference
+    await expect(svc.activate(a, w.org.id, hf.id)).rejects.toMatchObject({ response: expect.objectContaining({ message: 'MODEL_REFERENCE_UNTRUSTED' }) });
+    expect((await svc.validate(a, w.org.id, hf.id, { artifactSha256: '9'.repeat(64) }))).toMatchObject({ status: 'READY' });   // advanced path still works
+    svc.fetchHf = fakeHf({ sha: '7'.repeat(40), type: 'act', lfs: false });
+    await expect(svc.registerFromHuggingFace(a, w.org.id, { name: 'No checksum', type: 'act', huggingFaceId: 'team/no-checksum' })).rejects.toMatchObject({ response: expect.objectContaining({ message: 'CHECKPOINT_NOT_SAFETENSORS' }) });
+    svc.fetchHf = fakeHf({ sha: 'a'.repeat(40), ckpt: 'b'.repeat(64), type: 'act' });
+    const mine = await svc.registerFromHuggingFace(a, w.org.id, { name: 'Mine', type: 'act', huggingFaceId: 'team/mine' });
+    const other = await school(); const outsider = await admin(other.org.id);
+    await expect(svc.activate(outsider, w.org.id, mine.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.activate(outsider, other.org.id, mine.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.activate(await member(w.org.id, 'instructor', ['education.ai_model.view']), w.org.id, mine.id)).rejects.toBeInstanceOf(NotFoundException);
+    expect((await svc.list(a, w.org.id)).find((x: { id: string }) => x.id === mine.id)).toMatchObject({ status: 'REGISTERED', active: false });
   });
 });

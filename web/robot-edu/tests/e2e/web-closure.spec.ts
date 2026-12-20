@@ -212,7 +212,8 @@ test('Instructor Approval in the UI: eligible submission -> Approve (fake follow
     await expect(page.getByRole('button', { name: /Approve|Arm|Start robot|Connect robot|Run on (the )?real robot|Execute on robot/i })).toHaveCount(0);
     await expect(page.getByText(/VISTA Desktop|vista-lab:\/\//)).toHaveCount(0);
   }
-  await page.goto('/my-learning'); await expect(page.getByRole('link', { name: 'Robotics Practice' })).toBeVisible();       // P2-2 on the real sidebar
+  await page.goto('/my-learning'); await expect(page.getByRole('link', { name: 'My Learning' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Robotics Practice' })).toHaveCount(0);       // the Student menu carries no robot page
   await expect(page.getByRole('link', { name: 'Robot Control & Practice' })).toHaveCount(0);
   const mine = await call(page, s.token, 'GET', '/me/robot-executions');
   expect(mine.status).toBe(200); expect(JSON.stringify(mine.body).toLowerCase()).not.toMatch(/serial|robotid|deviceid|plan_sha/);
