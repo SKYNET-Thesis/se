@@ -2,14 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { learnerApi, type ApiMyLearning } from '../../lib/api';
 import { assignmentKind } from '../submission/submissionState';
-import { Badge } from '../ui/Badge';
-
-const STATUS = {
-  assigned: { label: 'Not started', tone: 'neutral' },
-  in_progress: { label: 'Draft', tone: 'warn' },
-  submitted: { label: 'Submitted', tone: 'accent' },
-  evaluated: { label: 'Reviewed', tone: 'ok' },
-} as const;
+import { StatusBadge } from '../ui/StatusBadge';
+import { getAssignmentStatusBadge } from '../../pages/StudentAssignments';
 
 /** The practical assignments of this module that the signed-in student was actually given (`/me/learning` applies enrollment). */
 export function practicalAssignments(rows: ApiMyLearning[], lessonId: string, activityAssignmentId?: string | null): ApiMyLearning[] {
@@ -28,7 +22,7 @@ export function LessonPracticalAssignments({ lessonId, activityAssignmentId, tok
       <h2 id="practicals-heading" className="border-b border-line pb-4 text-2xl font-bold text-ink">Practical assignments</h2>
       <ul className="divide-y divide-line">
         {items.map((item) => {
-          const status = STATUS[item.status ?? 'assigned'];
+          const badge = getAssignmentStatusBadge(item.status);
           return (
             <li key={item.classroom_assignment_id} className="py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -36,7 +30,7 @@ export function LessonPracticalAssignments({ lessonId, activityAssignmentId, tok
                   <Link className="break-words font-semibold text-ink underline-offset-4 hover:underline" to={`/my-learning/${item.classroom_assignment_id}`}>{item.title}</Link>
                   <p className="text-xs text-ink-muted">{item.classroom_name}</p>
                 </div>
-                <Badge tone={status.tone}>{status.label}</Badge>
+                <StatusBadge status={badge.status}>{badge.label}</StatusBadge>
               </div>
             </li>
           );

@@ -216,7 +216,7 @@ describe('CourseDetail / Course Path', () => {
     const lesson1Item = container.querySelectorAll('[data-testid="lesson-row"]')[0];
     expect(lesson1Item.textContent).toContain('Meet Your Robot');
     expect(lesson1Item.textContent).not.toContain('C1-L1');
-    expect(lesson1Item.textContent).toContain('✓ Completed');
+    expect(lesson1Item.querySelector('h3')?.textContent).toContain('Completed');
     expect(lesson1Item.textContent).toContain('Review module');
 
     const reviewLink = lesson1Item.querySelector('a');
@@ -228,7 +228,7 @@ describe('CourseDetail / Course Path', () => {
 
     const lesson3Item = container.querySelectorAll('[data-testid="lesson-row"]')[2];
     expect(lesson3Item.textContent).toContain('Grab & Release');
-    expect(lesson3Item.textContent).toContain('▶ Current');
+    expect(lesson3Item.querySelector('h3')?.textContent).toContain('Current');
     expect(lesson3Item.textContent).toContain('Start module');
 
     const startLink = lesson3Item.querySelector('a');
@@ -247,7 +247,7 @@ describe('CourseDetail / Course Path', () => {
 
     const lesson3Item = container.querySelectorAll('[data-testid="lesson-row"]')[2];
     expect(lesson3Item.textContent).toContain('Grab & Release');
-    expect(lesson3Item.textContent).toContain('• In Progress');
+    expect(lesson3Item.querySelector('h3')?.textContent).toContain('In Progress');
     expect(lesson3Item.textContent).toContain('Continue module');
   });
 
@@ -256,7 +256,7 @@ describe('CourseDetail / Course Path', () => {
 
     const lesson4Item = container.querySelectorAll('[data-testid="lesson-row"]')[3];
     expect(lesson4Item.textContent).toContain('Pick & Place');
-    expect(lesson4Item.textContent).toContain('🔒 Locked');
+    expect(lesson4Item.querySelector('h3')?.textContent).toContain('Locked');
     expect(lesson4Item.textContent).toContain('Complete Grab & Release to unlock this module.');
 
     const lockedButton = lesson4Item.querySelector<HTMLButtonElement>('button[disabled]');

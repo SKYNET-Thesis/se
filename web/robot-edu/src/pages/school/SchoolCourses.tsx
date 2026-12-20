@@ -56,7 +56,7 @@ export function SchoolCourses() {
             </Link>
             {course.status !== 'archived' && <>
               <Link className={buttonClasses('secondary', 'sm')} to={builderUrl(course.id, 'details')}>Edit details</Link>
-              <Button size="sm" variant="danger" onClick={() => { setNotice(null); setCourseToArchive(course); }}>Archive</Button>
+              <Button size="sm" variant="ghost" onClick={() => { setNotice(null); setCourseToArchive(course); }}>Archive</Button>
             </>}
           </>
         )}
