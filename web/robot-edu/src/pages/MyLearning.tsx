@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { courseProgressLine } from '../lib/courseProgress';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
@@ -192,9 +193,6 @@ export function MyLearning() {
                 ) : (
                   <div className="grid gap-4 lg:grid-cols-2">
                     {inProgressCourses.map((coursePath) => {
-                      const completedLessons = coursePath.lessons.filter(
-                        (l) => l.status === 'completed'
-                      ).length;
                       const totalLessons = coursePath.lessons.length;
                       const currentLesson = coursePath.currentLessonId
                         ? coursePath.lessons.find((l) => l.id === coursePath.currentLessonId)
@@ -237,10 +235,10 @@ export function MyLearning() {
                           <div className="mt-5 space-y-2">
                             <div className="flex items-center justify-between text-sm text-ink-muted">
                               <span>
-                                {completedLessons} of {countLabel(totalLessons, 'module')} completed
+                                {courseProgressLine(coursePath)}
                               </span>
                               <span className="font-semibold text-ink">
-                                {coursePath.progressPercent}%
+                                {Number.isInteger(coursePath.progressPercent) ? coursePath.progressPercent : coursePath.progressPercent.toFixed(1)}%
                               </span>
                             </div>
                             <ProgressBar

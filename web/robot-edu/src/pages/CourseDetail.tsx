@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { courseProgressLine, courseProgressLabel, formatPercent } from '../lib/courseProgress';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightIcon, ChevronDownIcon, ChevronLeftIcon, CircleDotIcon, Clock3Icon, FileQuestionIcon, LockIcon } from 'lucide-react';
@@ -100,9 +101,10 @@ export function CourseDetail() {
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-label text-ink-muted">Your progress</p>
-              <p className="mt-2 text-sm text-ink-muted">{completedLessons} of {countLabel(totalLessons, 'module')} completed</p>
+              <p className="mt-2 text-sm text-ink-muted" data-testid="course-progress-line">{courseProgressLine(path)}</p>
+              <p className="mt-1 text-xs font-semibold text-ink-muted" data-testid="course-progress-status">{courseProgressLabel(path)}</p>
             </div>
-            <span className="font-mono text-3xl font-semibold tabular-nums text-ink">{path.progressPercent}%</span>
+            <span className="font-mono text-3xl font-semibold tabular-nums text-ink">{formatPercent(path.progressPercent)}</span>
           </div>
           <div className="mt-4"><ProgressBar value={path.progressPercent} label="Course completion progress" /></div>
           <div className="mt-5">

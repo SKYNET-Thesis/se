@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { useLessonPractice } from '../hooks/useLessonPractice';
+import { LessonPracticePanel } from '../components/learning/LessonPracticePanel';
 import { BookOpenIcon, BoxIcon, Redo2Icon, TerminalIcon, Undo2Icon } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -23,7 +25,7 @@ import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib
 import { useSimulationRun } from '../hooks/useSimulationRun';
 import { useRefreshStudentLearning } from '../queries/studentLearningQueries';
 import { pythonDraftKey } from '../lib/pythonDraft';
-import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { STARTER_CODE, blocklyLabAssignmentPath, blocklyLabLessonPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const readDraft = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -51,9 +53,13 @@ export function PythonLab() {
   const params = new URLSearchParams(search);
   const linkedAssignmentId = params.get('assignment') ?? '';
   const linkedAttemptId = params.get('attempt') ?? '';
+  /** `?activity=` opens the practical of a Guided Practice from its Lesson (no classroom assignment): runs belong to the activity, nothing is submitted or graded. */
+  const activityId = linkedAssignmentId ? '' : params.get('activity') ?? '';
+  const practiceQuery = useLessonPractice(activityId);
+  const practice = practiceQuery.data ?? null;
   /** `?request=` reopens a program sent for review: its code is loaded and what is sent next is a NEW revision of it. */
   const reopenId = params.get('request') ?? '';
-  const draftKey = pythonDraftKey(linkedAssignmentId);
+  const draftKey = pythonDraftKey(linkedAssignmentId || (activityId ? `activity.${activityId}` : ''));
   const organizationId = useMemo(() => pickOrganizationId(memberships), [memberships]);
   const [source, setSource] = useState(() => readDraft(draftKey) || STARTER_CODE);
   // A program the student typed, restored or reset is theirs: an assignment starter that loads later must not overwrite it.
@@ -99,7 +105,7 @@ export function PythonLab() {
   const blocklyAssignment = linkedAssignmentId ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId && a.language === 'blockly') ?? null : null;
   const linked = linkedAssignmentId && !blocklyAssignment ? assignments?.find((a) => a.classroomAssignmentId === linkedAssignmentId) ?? null : null;
   const unavailable = Boolean(linkedAssignmentId && assignments && !linked);
-  const simRun = useSimulationRun({ token, organizationId: linked?.organizationId ?? organizationId, lessonRef, classroomAssignmentId: linked?.classroomAssignmentId });
+  const simRun = useSimulationRun({ token, organizationId: linked?.organizationId ?? practice?.organizationId ?? organizationId, lessonRef: lessonRef ?? practice?.lessonRef, classroomAssignmentId: linked?.classroomAssignmentId, activityId: practice ? activityId : undefined });
   const current = simRun.job;
   const shownJobId = useRef<string | null>(null);
   shownJobId.current = current?.id ?? null;
@@ -140,12 +146,12 @@ export function PythonLab() {
   // Only what the student typed is kept as a draft; a loaded starter or restored program must not look like one.
   const edit = (value: string) => { sourceTouched.current = true; setFormatNote(null); setSource(value); try { localStorage.setItem(draftKey, value); setSaved('saved'); } catch { setSaved('failed'); } };
   // The assignment decides the starting program (constraints.starterCode); otherwise the generic starter applies.
-  const assignmentStarter = starterCodeOf(detail?.constraints);
+  const assignmentStarter = starterCodeOf(detail?.constraints) ?? practice?.template.starterCode ?? null;
   const starter = assignmentStarter ?? STARTER_CODE;
   useEffect(() => { if (assignmentStarter && !sourceTouched.current) setSource(assignmentStarter); }, [assignmentStarter]);
   // When a run ends, the history list is reloaded once (the run itself is followed by useSimulationRun).
   const wasActive = useRef(false);
-  useEffect(() => { if (wasActive.current && !simRun.active) void refresh(); wasActive.current = simRun.active; }, [simRun.active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wasActive.current && !simRun.active) { void refresh(); if (practice) void refreshStudentLearning(); } wasActive.current = simRun.active; }, [simRun.active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ONE click, one job (useSimulationRun guards double clicks). Running never submits and never reformats.
   const run = async () => {
@@ -221,9 +227,11 @@ export function PythonLab() {
 
   const description = (
     <section aria-label="Description" className={`flex min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface ${wide ? 'min-h-0 flex-1' : 'h-64 shrink-0'}`}>
-      <p className="shrink-0 border-b border-line px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{linkedAssignmentId ? 'Assignment' : 'Practice guide'}</p>
+      <p className="shrink-0 border-b border-line px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{linkedAssignmentId || activityId ? 'Assignment' : 'Practice guide'}</p>
       <div className="min-h-0 flex-1">
-        {linked ? <AssignmentPanel summary={linked} detail={detail} attempts={attempts} />
+        {practice ? <div className="h-full overflow-auto p-3"><LessonPracticePanel practice={practice} /></div>
+          : activityId ? <p className="p-4 text-sm text-ink-muted">{practiceQuery.isError ? 'This practice could not be opened.' : 'Loading the practice…'}</p>
+          : linked ? <AssignmentPanel summary={linked} detail={detail} attempts={attempts} />
           : linkedAssignmentId ? <p className="p-4 text-sm text-ink-muted">{assignments ? 'This assignment’s description is not available.' : 'Loading the assignment…'}</p>
             : <PracticePanel assignments={assignments ?? []} />}
       </div>
@@ -313,11 +321,11 @@ export function PythonLab() {
     <div className="flex h-full min-h-0 flex-col gap-1.5 p-1.5">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         <IdeNavButton />
-        <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
-        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Coding Studio'}</h1>
-        <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge>
+        <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : practice ? `/courses/${practice.courseId}/lessons/${practice.lessonId}/activities/${practice.activityId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : practice ? '← Back to the lesson' : '← My Learning'}</Link>
+        <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : practice ? practice.assignment.title : 'Coding Studio'}</h1>
+        <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : practice ? 'Lesson practice' : 'Practice'}</Badge>
         {current?.submission?.submissionId && ownRun && <Badge tone="ok">Submitted</Badge>}
-        {lessonRef && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}
+        {(lessonRef ?? practice?.lessonRef) && <p className="text-sm text-ink-muted" data-testid="python-lab-lesson">From lesson: <span className="font-medium text-ink">{lessonRef ?? practice?.lessonRef}</span></p>}
         {saved !== 'none' && <span data-testid="save-state" className={`text-xs ${saved === 'saved' ? 'text-ink-muted' : 'text-danger'}`}>{saved === 'saved' ? 'Draft saved in this browser' : 'This browser could not save the draft'}</span>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {!wide && <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} onClick={() => setSidebarChoice(!sidebarOpen)}>{sidebarOpen ? 'Hide description' : 'Description & Robot API'}</Button>}
@@ -329,11 +337,13 @@ export function PythonLab() {
           {current && isActive(current.state) && <Button size="sm" variant="secondary" onClick={simRun.cancel}>Cancel run</Button>}
           {!linkedAssignmentId && <Button size="sm" variant="secondary" onClick={() => setReviewOpen(true)} title="Send this program and its simulation to your Instructor">Submit for Review</Button>}
           {!linkedAssignmentId && <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/coding-requests">My Requests</Link>}
-          <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
+          <Button size="sm" variant="primary" onClick={run} loading={simRun.starting} disabled={simRun.busy || unavailable || (Boolean(linkedAssignmentId) && !linked) || (Boolean(activityId) && !practice) || Boolean(detail?.lock_reason) || !source.trim()}>Run &amp; Evaluate</Button>
           <IdeFullscreenButton />
         </div>
       </header>
       {fromBlocks && <div role="status" data-testid="from-blocks-note" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This program was generated from your blocks. Edit it, then Run &amp; Evaluate. Nothing has been run or submitted.</div>}
+      {activityId && practiceQuery.isError && <div role="alert" data-testid="practice-unavailable" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{practiceQuery.error instanceof ApiError ? practiceQuery.error.message : 'This practice could not be opened.'}</div>}
+      {practice && practice.template.language === 'blockly' && <Navigate replace to={blocklyLabLessonPath(activityId)} />}
       {detail?.lock_reason && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">{detail.lock_reason}</div>}
       {blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink" data-testid="blockly-assignment-redirect">“{blocklyAssignment.title}” is a Blockly assignment. Build it with blocks in the <Link className="font-semibold text-accent-ink underline" to={blocklyLabAssignmentPath(blocklyAssignment.classroomAssignmentId)}>Blockly Lab</Link>; it cannot be answered with Python.</div>}
       {unavailable && !blocklyAssignment && <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm text-ink">This assignment is not open for new Python runs. Your earlier runs stay visible.</div>}

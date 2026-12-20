@@ -1,5 +1,6 @@
 import { STUDENT_PHYSICAL_RUN_UI } from '../lib/studentPhysical';
 import { StudentPhysicalNotice } from '../components/robot/StudentPhysicalNotice';
+import { PracticeLaunch } from '../components/learning/PracticeLaunch';
 import { isBlocklyAssignment, isPythonAssignment, practicalLabPath } from '../lib/pythonLabModel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -1165,6 +1166,9 @@ export function ActivityReader() {
                   </div>
                 ) : null}
 
+                {!builtIn ? (
+                  <PracticeLaunch activityId={activity.id} delivered={Boolean(lesson.assignment?.classroomAssignmentId)} openDelivered={() => void openPracticeWorkspace()} />
+                ) : (
                 <div className="pt-2">
                   <button
                     type="button"
@@ -1174,6 +1178,7 @@ export function ActivityReader() {
                     {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                   </button>
                 </div>
+                )}
               </section>
             </>
           )}
@@ -1211,6 +1216,9 @@ export function ActivityReader() {
                   </dl>
                   </>}
 
+                  {!builtIn ? (
+                    <PracticeLaunch activityId={activity.id} delivered={Boolean(lesson.assignment?.classroomAssignmentId)} openDelivered={() => void openPracticeWorkspace()} />
+                  ) : (
                   <div className="pt-2">
                     <button
                       type="button"
@@ -1220,6 +1228,7 @@ export function ActivityReader() {
                       {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
+                  )}
                 </div>
               </section>
             </>

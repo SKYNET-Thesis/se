@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatPercent } from '../lib/courseProgress';
 import { Link } from 'react-router-dom';
 import { LockIcon, CheckCircle2Icon, PlayCircleIcon, CircleDotIcon } from 'lucide-react';
 import { catalogApi, type ApiLearningPath } from '../lib/api';
@@ -42,7 +43,7 @@ export function LearningPath() {
         <TagChips tags={course.tags} />
         {course.totalLessons === 0
           ? <p className="mt-3 text-xs text-ink-subtle">This course has no published modules.</p>
-          : <div className="mt-3"><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /><p className="mt-1 text-xs text-ink-subtle">{course.completedLessons} of {course.totalLessons} lessons · {course.progressPercent}%</p></div>}
+          : <div className="mt-3"><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /><p className="mt-1 text-xs text-ink-subtle" data-testid="learning-path-progress-line">{course.totalActivities ? `${course.completedActivities ?? 0} of ${course.totalActivities} activities completed · ` : ''}{course.completedLessons} of {course.totalLessons} modules completed · {formatPercent(course.progressPercent)}</p></div>}
         {course.lockedReason && <p className="mt-2 text-sm text-ink-muted" role="note">{course.lockedReason}</p>}
         <Link to={`/courses/${course.id}`} className="mt-3 inline-block text-sm font-medium text-accent-ink underline">{course.state === 'completed' ? 'Review course' : 'Open course'}</Link>
       </li>)}</ul></>}

@@ -11,6 +11,7 @@ export interface PythonJob {
   submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
   assignmentContext?: { classroomAssignmentId?: string } | null;
+  practiceContext?: { activityId?: string; assignmentId?: string; lessonId?: string } | null;
 }
 const TERMINAL: ReadonlySet<PythonJobState> = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
 export const isTerminal = (s: PythonJobState) => TERMINAL.has(s);
@@ -133,6 +134,9 @@ export const isBlocklyAssignment = (constraints: unknown): boolean =>
   Boolean(constraints) && typeof constraints === 'object' && !Array.isArray(constraints) && (constraints as { language?: unknown }).language === 'blockly';
 export const blocklyLabAssignmentPath = (classroomAssignmentId: string, attemptId?: string | null) =>
   `/blockly-lab?assignment=${encodeURIComponent(classroomAssignmentId)}${attemptId ? `&attempt=${encodeURIComponent(attemptId)}` : ''}`;
+/** A Guided Practice opened from its Lesson activity (no classroom assignment): the lab is chosen by the practical template's language. */
+export const pythonLabLessonActivityPath = (activityId: string) => `/python-lab?activity=${encodeURIComponent(activityId)}`;
+export const blocklyLabLessonPath = (activityId: string) => `/blockly-lab?activity=${encodeURIComponent(activityId)}`;
 /** Where a practical opens: its own lab, chosen from the assignment's language. */
 export const practicalLabPath = (language: string | null | undefined, classroomAssignmentId: string, attemptId?: string | null) =>
   language === 'blockly' ? blocklyLabAssignmentPath(classroomAssignmentId, attemptId) : pythonLabAssignmentPath(classroomAssignmentId, attemptId);

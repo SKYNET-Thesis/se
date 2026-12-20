@@ -13,6 +13,7 @@ import { CreateAssignmentDto } from "./dto/create-assignment.dto";
 import { UpdateAssignmentDto } from "./dto/update-assignment.dto";
 import { CreateQuizDeliveryDto } from './dto/create-quiz-delivery.dto';
 import { LearningScopeService } from "./learning-scope.service";
+import { ActivityProgressService } from "./activity-progress.service";
 import { ProgressionService, QualifiedProgramVersionHandoff } from "./progression.service";
 import { normalizeLessonContent } from "./lesson-content.schema";
 import { EnrollmentDeliveryService } from "./enrollment-delivery.service";
@@ -57,6 +58,7 @@ export class LearningService {
     private readonly progression?: ProgressionService,
     private readonly enrollmentDelivery?: EnrollmentDeliveryService,
     @Optional() private readonly events?: NotificationEvents,
+    @Optional() private readonly activityProgress?: ActivityProgressService,
   ) {}
 
   /**
@@ -463,18 +465,21 @@ export class LearningService {
         JOIN public.memberships m ON m.id=cm.membership_id AND m.user_id=e.learner_user_id AND m.organization_id=cl.organization_id AND m.status='active' AND m.starts_at <= now() AND (m.ends_at IS NULL OR m.ends_at > now())
         WHERE e.course_id=c.id AND e.learner_user_id=${user.vistaUserId}::uuid AND e.status='active')
       ORDER BY COALESCE(lv.ordinal, 99), c.created_at`;
+    // The same activity-based progress formula as the course path (see course-progress.ts); a legacy fixed-outline course keeps lessons completed / lessons.
+    const counts = await Promise.all(rows.map((row) => this.activityProgress?.courseCounts(user.vistaUserId, row.id).catch(() => null) ?? null));
     const dependentIds = rows.filter((row) => row.prerequisiteCourseIds.length > 0).map((row) => row.id);
     const prerequisites = await prerequisiteCompletions(this.prisma, dependentIds, user.vistaUserId);
-    const courses = rows.map((row) => {
-      const total = Number(row.totalLessons); const completed = Number(row.completedLessons);
+    const courses = rows.map((row, index) => {
+      const total = Number(row.totalLessons); const completed = Number(row.completedLessons); const activity = counts[index] ?? null;
       const unmet = prerequisites.filter((item) => item.courseId === row.id && !item.completed)
         .map(({ id, title, versionRootId, assessmentCourseId }) => ({
           id, title, enrolled: rows.some((item) => item.id !== row.id && (item.id === assessmentCourseId || (item.version_root_id ?? item.id) === versionRootId)),
         }));
       const complete = total > 0 && completed >= total;
-      const state = complete ? 'completed' : unmet.length ? 'locked' : completed > 0 ? 'in_progress' : 'available';
+      const state = complete ? 'completed' : unmet.length ? 'locked' : completed > 0 || (activity?.completed ?? 0) > 0 ? 'in_progress' : 'available';
       return { id: row.id, title: row.title, description: row.description, level: row.level, levelLabel: row.levelLabel, tags: row.tags, totalLessons: total, completedLessons: completed,
-        progressPercent: total ? Math.round((completed / total) * 100) : 0, state, unmetPrerequisites: unmet,
+        progressPercent: activity && activity.total > 0 ? activity.percent : total ? Math.round((completed / total) * 100) : 0,
+        ...(activity && activity.total > 0 ? { completedActivities: activity.completed, totalActivities: activity.total } : {}), state, unmetPrerequisites: unmet,
         lockedReason: unmet.length ? `Complete ${unmet.map((item) => item.title).join(' and ')} first${unmet.some((item) => !item.enrolled) ? ' (ask your school to enroll you if it is not in your list)' : ''}.` : null };
     });
     const recommended = courses.find((course) => course.state === 'in_progress' && course.totalLessons > 0)
