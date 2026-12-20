@@ -80,7 +80,13 @@ export class NotificationEvents {
   simulationFinished(jobId: string): void { this.run(() => this.simulation(jobId)); }
   async simulation(jobId: string): Promise<void> {
     const [job] = await this.prisma.$queryRaw<Array<{ learner_id: string; organization_id: string; state: string; source: string | null; ca_id: string | null; diagnostic: unknown }>>`
-      SELECT learner_user_id AS learner_id, organization_id, state, result->>'language' AS source, result->'assignmentContext'->>'classroomAssignmentId' AS ca_id, diagnostic FROM public.python_lab_jobs WHERE id=${jobId}::uuid`;
+      SELECT j.learner_user_id AS learner_id, j.organization_id, j.state,
+             -- Blockly and Python share one job table: an assignment says which kind it is; a Coding Studio run is Blockly when its source is the generated Blockly program.
+             COALESCE((SELECT a.constraints->>'language' FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id
+                        WHERE j.result->'assignmentContext'->>'classroomAssignmentId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                          AND ca.id=(j.result->'assignmentContext'->>'classroomAssignmentId')::uuid),
+                      CASE WHEN j.source_code LIKE '# Generated from your blocks.%' THEN 'blockly' ELSE 'python' END) AS source,
+             j.result->'assignmentContext'->>'classroomAssignmentId' AS ca_id, j.diagnostic FROM public.python_lab_jobs j WHERE j.id=${jobId}::uuid`;
     if (!job) return;
     const map: Record<string, { type: string; severity: NotificationSeverity; title: string; message: string }> = {
       COMPLETED: { type: "simulation.completed", severity: "success", title: "Simulation completed", message: "Your program ran to the end in the simulator." },
@@ -99,10 +105,10 @@ export class NotificationEvents {
   executionStarted(executionId: string): void { this.run(() => this.execution(executionId, "started")); }
   executionFinished(executionId: string): void { this.run(() => this.execution(executionId, "finished")); }
   async execution(executionId: string, phase: "approved" | "started" | "finished"): Promise<void> {
-    const [e] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; submission_id: string | null; coding_studio_request_id: string | null; approved_by: string | null; state: string; result_code: string | null; physical: boolean; steps: number | null; robot: string | null; student: string | null; title: string | null; finished_at: Date | null }>>`
-      SELECT e.organization_id, e.classroom_id, e.submission_id, e.coding_studio_request_id, e.approved_by_user_id AS approved_by, e.state, e.result_code, e.physical, e.steps_done AS steps, r.name AS robot, u.full_name AS student, COALESCE(a.title, cs.title) AS title, e.finished_at
+    const [e] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; submission_id: string | null; coding_studio_request_id: string | null; student_id: string | null; approved_by: string | null; state: string; result_code: string | null; physical: boolean; steps: number | null; robot: string | null; student: string | null; title: string | null; finished_at: Date | null; classroom_assignment_id: string | null }>>`
+      SELECT e.organization_id, e.classroom_id, e.submission_id, e.coding_studio_request_id, e.student_user_id AS student_id, e.approved_by_user_id AS approved_by, e.state, e.result_code, e.physical, e.steps_done AS steps, r.name AS robot, u.full_name AS student, COALESCE(a.title, cs.title) AS title, e.finished_at, at.classroom_assignment_id
         FROM public.python_robot_executions e LEFT JOIN public.robots r ON r.id=e.robot_id LEFT JOIN public.users u ON u.id=e.student_user_id
-        LEFT JOIN public.learning_submissions s ON s.id=e.submission_id LEFT JOIN public.learning_assignments a ON a.id=s.assignment_id LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id WHERE e.id=${executionId}::uuid`;
+        LEFT JOIN public.learning_submissions s ON s.id=e.submission_id LEFT JOIN public.learning_assignment_attempts at ON at.id=s.attempt_id LEFT JOIN public.learning_assignments a ON a.id=s.assignment_id LEFT JOIN public.coding_studio_requests cs ON cs.id=e.coding_studio_request_id WHERE e.id=${executionId}::uuid`;
     if (!e) return;
     const robot = e.robot ?? "the robot"; const what = e.title ?? "A program"; const mode = e.physical ? "robot" : "fake follower";
     const meta = { robot, program: what, mode, ...(e.student ? { student: e.student } : {}) };
@@ -110,7 +116,14 @@ export class NotificationEvents {
     const instructors = new Set<string>([...(e.approved_by ? [e.approved_by] : []), ...await this.notifications.teachersOfClassroom(e.classroom_id)]);
     const operators = (await this.notifications.operators(e.organization_id)).filter((id) => !instructors.has(id));
     const base = { organizationId: e.organization_id, resourceType: "execution", resourceId: executionId };
+    // The program belongs to its Student, whichever way it was handed in: they hear about the robot decision and the final result, and the link opens THEIR work
+    // (their Coding Studio request, or the assignment page that shows the submission and the physical demonstration).
+    const mine = e.student_id
+      ? (e.coding_studio_request_id ? { to: e.student_id, url: `/coding-requests/${e.coding_studio_request_id}` }
+        : e.classroom_assignment_id ? { to: e.student_id, url: `/my-learning/${e.classroom_assignment_id}` } : null)
+      : null;
     if (phase === "approved") {
+      if (mine) await this.notifications.emit({ ...base, recipientUserId: mine.to, eventType: "execution.approved", severity: "success", title: "Robot demonstration approved", message: `Your instructor approved ${what} for a ${mode} run on ${robot}. An operator will start it.`, actionUrl: mine.url, metadata: { robot, program: what, mode }, dedupKey: `exec:${executionId}:approved` });
       if (e.approved_by) await this.notifications.emit({ ...base, recipientUserId: e.approved_by, eventType: "execution.approved", severity: "success", title: "Program approved", message: `${what} was approved for ${robot} (${mode}).`, actionUrl: review, metadata: meta, dedupKey: `exec:${executionId}:approved` });
       await this.notifications.emitTo(await this.notifications.operators(e.organization_id), { ...base, eventType: "execution.ready", severity: "info", title: "Approved program ready", message: `${what} is approved and ready to run on ${robot} (${mode}).`, metadata: meta, dedupKey: `exec:${executionId}:ready` });
       return;
@@ -131,6 +144,51 @@ export class NotificationEvents {
     const key = `exec:${executionId}:final:${e.state}`;
     await this.notifications.emitTo(instructors, { ...base, eventType: o.type, severity: o.severity, title: o.title, message: o.message, actionUrl: review, metadata: { ...meta, state: e.state }, dedupKey: key });
     await this.notifications.emitTo(operators, { ...base, eventType: o.type, severity: o.severity, title: o.title, message: o.message, metadata: { ...meta, state: e.state }, dedupKey: key });
+    if (mine) await this.notifications.emit({ ...base, recipientUserId: mine.to, eventType: o.type, severity: o.severity, title: o.title, message: o.message, actionUrl: mine.url, metadata: { robot, program: what, mode, state: e.state }, dedupKey: key });
+  }
+
+  // -------------------------------------------------------------------------------------------------------------- Coding Studio requests (independent submissions reviewed by an Instructor)
+  /** A Student sent a program for review: the requested Instructor, or every reviewer of the class when none was named. */
+  codingSubmitted(requestId: string): void {
+    this.run(async () => {
+      const [r] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; instructor_user_id: string | null; title: string; language: string; revision_number: number; student: string | null; classroom: string }>>`
+        SELECT r.organization_id, r.classroom_id, r.instructor_user_id, r.title, r.language, r.revision_number, su.full_name AS student, c.name AS classroom
+          FROM public.coding_studio_requests r JOIN public.learning_classrooms c ON c.id=r.classroom_id LEFT JOIN public.users su ON su.id=r.student_user_id WHERE r.id=${requestId}::uuid`;
+      if (!r) return;
+      const reviewers = r.instructor_user_id ? [r.instructor_user_id] : await this.notifications.teachersOfClassroom(r.classroom_id);
+      const who = r.student ?? "A student"; const again = r.revision_number > 1;
+      await this.notifications.emitTo(reviewers, { organizationId: r.organization_id, eventType: "coding.submitted", severity: "info", title: again ? "Coding Studio request resubmitted" : "New Coding Studio request",
+        message: `${who} ${again ? "sent a new revision of" : "sent"} ${r.title} (${r.language === "blockly" ? "Blockly" : "Python"}) for review.`, resourceType: "coding_studio_request", resourceId: requestId,
+        actionUrl: `/teacher/coding-studio/${requestId}`, metadata: { program: r.title, student: who, classroom: r.classroom, language: r.language }, dedupKey: `coding:${requestId}:submitted` });
+    });
+  }
+
+  /** The Instructor published feedback, asked for changes or rejected the request: the Student is told once per decision. */
+  codingReviewed(requestId: string): void {
+    this.run(async () => {
+      const [r] = await this.prisma.$queryRaw<Array<{ organization_id: string; student_user_id: string; title: string; review_status: string; score: number | null; published_at: Date | null; classroom: string }>>`
+        SELECT r.organization_id, r.student_user_id, r.title, r.review_status, r.score::float AS score, r.feedback_published_at AS published_at, c.name AS classroom
+          FROM public.coding_studio_requests r JOIN public.learning_classrooms c ON c.id=r.classroom_id WHERE r.id=${requestId}::uuid AND r.feedback_published_at IS NOT NULL`;
+      if (!r) return;
+      const spec: Record<string, { type: string; severity: NotificationSeverity; title: string; message: string }> = {
+        REVIEWED: { type: "coding.reviewed", severity: "success", title: "Feedback published", message: `${r.title}${r.score !== null ? `: ${r.score} / 100` : ""}. Your instructor left feedback.` },
+        CHANGES_REQUESTED: { type: "coding.changes_requested", severity: "warning", title: "Changes requested", message: `Your instructor asked for changes to ${r.title}. Edit it and send a new revision.` },
+        REJECTED: { type: "coding.rejected", severity: "error", title: "Request rejected", message: `Your instructor did not accept ${r.title}. Read the feedback for why.` },
+      };
+      const m = spec[r.review_status]; if (!m) return;
+      await this.notifications.emit({ recipientUserId: r.student_user_id, organizationId: r.organization_id, eventType: m.type, severity: m.severity, title: m.title, message: m.message, resourceType: "coding_studio_request", resourceId: requestId,
+        actionUrl: `/coding-requests/${requestId}`, metadata: { program: r.title, classroom: r.classroom, ...(r.score !== null ? { score: r.score, maxScore: 100 } : {}) }, dedupKey: `coding:${requestId}:${r.review_status}:${stamp(r.published_at)}` });
+    });
+  }
+
+  /** The Instructor declined a robot demonstration for a request: the Student is told once per declined execution record. */
+  codingRobotDeclined(requestId: string, executionId: string): void {
+    this.run(async () => {
+      const [r] = await this.prisma.$queryRaw<Array<{ organization_id: string; student_user_id: string; title: string }>>`SELECT organization_id, student_user_id, title FROM public.coding_studio_requests WHERE id=${requestId}::uuid`;
+      if (!r) return;
+      await this.notifications.emit({ recipientUserId: r.student_user_id, organizationId: r.organization_id, eventType: "execution.declined", severity: "warning", title: "Robot demonstration declined", message: `Your instructor did not approve ${r.title} for a robot run. Your review is not affected.`,
+        resourceType: "coding_studio_request", resourceId: requestId, actionUrl: `/coding-requests/${requestId}`, metadata: { program: r.title }, dedupKey: `exec:${executionId}:declined` });
+    });
   }
 
   // -------------------------------------------------------------------------------------------------------------- school administration

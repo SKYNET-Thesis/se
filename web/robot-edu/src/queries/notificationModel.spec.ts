@@ -22,4 +22,15 @@ describe('notification model', () => {
     expect(toItem(api({ actionUrl: '/teacher/classes/c/submissions/s' })).cta?.label).toBe('Open submission');
   });
   it('ignores empty or non-scalar metadata', () => { expect(detailsOf({ assignment: '', robot: { a: 1 }, student: 'Ada' })).toEqual([{ label: 'Student', value: 'Ada' }]); });
+
+  it('Coding Studio events are submissions, and each link opens the right request page', () => {
+    expect(['coding.submitted', 'coding.reviewed', 'coding.changes_requested', 'coding.rejected'].map(categoryOf)).toEqual(['submissions', 'submissions', 'submissions', 'submissions']);
+    expect(categoryOf('execution.declined')).toBe('robot');
+    const instructor = toItem(api({ eventType: 'coding.submitted', actionUrl: '/teacher/coding-studio/abc', metadata: { program: 'Wave', student: 'Mai' } }));
+    expect(instructor.cta).toEqual({ label: 'Open request', to: '/teacher/coding-studio/abc' });
+    expect(instructor.details).toEqual(expect.arrayContaining([{ label: 'Program', value: 'Wave' }, { label: 'Student', value: 'Mai' }]));
+    const student = toItem(api({ eventType: 'coding.reviewed', actionUrl: '/coding-requests/abc', metadata: { program: 'Wave', score: 90, maxScore: 100 } }));
+    expect(student.cta).toEqual({ label: 'Open my request', to: '/coding-requests/abc' });
+    expect(toItem(api({ eventType: 'coding.reviewed', actionUrl: 'https://evil.example/x' })).cta).toBeNull();
+  });
 });

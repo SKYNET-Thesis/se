@@ -42,6 +42,7 @@ export class CodingStudioController {
   @Get("me/coding-studio/requests") mine(@CurrentUser() user: AuthenticatedUser, @Query() q: ListQuery) { return this.requests.listMine(user, { limit: q.limit ? Number(q.limit) : undefined, offset: q.offset ? Number(q.offset) : undefined }); }
   @Get("me/coding-studio/requests/:id") one(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) { return this.requests.getMine(user, id); }
 
+  @Get("coding-studio/pending-review-count") pending(@CurrentUser() user: AuthenticatedUser) { return this.requests.pendingReviewCount(user); }
   @Get("coding-studio/requests") list(@CurrentUser() user: AuthenticatedUser, @Query() q: ListQuery) { return this.requests.listForInstructor(user, { ...q, limit: q.limit ? Number(q.limit) : undefined, offset: q.offset ? Number(q.offset) : undefined }); }
   @Get("coding-studio/requests/:id") detail(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) { return this.requests.detailForInstructor(user, id); }
   @Put("coding-studio/requests/:id/assessment") save(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: AssessmentDto) { return this.requests.saveAssessment(user, id, dto); }

@@ -21,6 +21,7 @@ import { SubmitForReviewDialog } from '../components/learning/SubmitForReviewDia
 import { codingStudioApi } from '../lib/codingStudioApi';
 import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib/simulationTrajectory';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { useRefreshStudentLearning } from '../queries/studentLearningQueries';
 import { pythonDraftKey } from '../lib/pythonDraft';
 import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 
@@ -82,6 +83,8 @@ export function PythonLab() {
   const announced = useRef({ replay: '', done: '' });
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const refreshStudentLearning = useRefreshStudentLearning();
+  const submitLock = useRef(false);
   const restored = useRef(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reopened, setReopened] = useState<{ id: string; title: string } | null>(null);
@@ -151,11 +154,12 @@ export function PythonLab() {
     if (job) { startedHere.current.add(job.id); await refresh(); }
   };
   const submitToAssignment = async () => {
-    if (!current || !linked) return;
+    if (!current || !linked || submitLock.current) return;
+    submitLock.current = true; // a second click in the same tick is dropped before React re-renders the disabled button
     setSubmitting(true); setError(null);
-    try { await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined }); await simRun.reload(); await refresh(); loadAttempts(); }
+    try { await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined }); await simRun.reload(); await refresh(); loadAttempts(); await refreshStudentLearning(); }
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
-    finally { setSubmitting(false); }
+    finally { submitLock.current = false; setSubmitting(false); }
   };
 
   const status: SimulationStatus = simRun.starting ? 'RUNNING' : simulationStatus(current);

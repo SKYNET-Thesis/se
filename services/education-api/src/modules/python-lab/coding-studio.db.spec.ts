@@ -201,10 +201,11 @@ describeDb('real PostgreSQL Coding Studio requests', () => {
     expect(((await requests.listForInstructor(w.teacher.auth)) as unknown as { total: number }).total).toBe(1);
 
     // an assigned Instructor: a colleague of the same classroom cannot act on it
+    await db.$executeRawUnsafe('UPDATE public.coding_studio_requests SET instructor_user_id = NULL WHERE id = $1::uuid', first.id);   // an old request with no named Instructor
     const colleague = await w.teacherRow(w.x.room.id, w.x.org.id, 'Colleague');
     const assigned = await requests.submit(s.auth, dto(w, await job(w, s.id), { instructorUserId: w.teacher.id })) as unknown as { id: string };
     expect(await reason(requests.detailForInstructor(colleague.auth, assigned.id))).toBe('REQUEST_NOT_FOUND');
-    expect(((await requests.listForInstructor(colleague.auth)) as unknown as { total: number }).total).toBe(1);          // only the unassigned one
+    expect(((await requests.listForInstructor(colleague.auth)) as unknown as { total: number }).total).toBe(1);          // only the old request that names nobody
 
     // a robot not allocated to this classroom is refused
     await w.startSession();
@@ -215,7 +216,7 @@ describeDb('real PostgreSQL Coding Studio requests', () => {
     expect((await executions.queue(await (async () => ({ ...(device as object), robotId: stranger.id }))() as never, { sources: 'CODING_STUDIO' })).total).toBe(0);   // never in another robot's queue
 
     // a NEW revision supersedes the old one: the old approval never runs, and the new revision has no approval of its own
-    const revision = await requests.submit(s.auth, dto(w, await job(w, s.id), { previousRequestId: first.id })) as unknown as { id: string; revisionNumber: number; previousRequestId: string };
+    const revision = await requests.submit(s.auth, dto(w, await job(w, s.id), { previousRequestId: first.id, instructorUserId: w.teacher.id })) as unknown as { id: string; revisionNumber: number; previousRequestId: string };
     expect(revision).toMatchObject({ revisionNumber: 2, previousRequestId: first.id });
     expect(await executions.eligibilityCodingStudio(w.teacher.auth, first.id)).toMatchObject({ eligible: false });
     expect(await reason(executions.claim(device, approval.id))).toBe('SUBMISSION_SUPERSEDED');
@@ -228,7 +229,7 @@ describeDb('real PostgreSQL Coding Studio requests', () => {
     await expect(db.$executeRaw`UPDATE public.coding_studio_requests SET title='x' WHERE id=${revision.id}::uuid`).rejects.toThrow(/immutable/);
 
     // an approval whose Lab Session ended expires and is never queued
-    const second = await requests.submit(s.auth, dto(w, await job(w, s.id))) as unknown as { id: string };
+    const second = await requests.submit(s.auth, dto(w, await job(w, s.id), { instructorUserId: w.teacher.id })) as unknown as { id: string };
     const ok = await executions.approveCodingStudio(w.teacher.auth, second.id, { robotId: w.robot.id }) as unknown as { id: string };
     await db.$executeRaw`UPDATE public.classroom_lab_sessions SET started_at=now()-interval '3 hours', expires_at=now()-interval '1 minute' WHERE classroom_id=${w.x.room.id}::uuid`;
     await db.$executeRaw`UPDATE public.python_robot_executions SET start_before=now()-interval '1 minute' WHERE id=${ok.id}::uuid`;
@@ -266,5 +267,28 @@ describeDb('real PostgreSQL Coding Studio requests', () => {
     expect((await executions.queue(await w.device(), { sources: 'CODING_STUDIO' })).total).toBe(0);
     expect(await requests.getMine(s.auth, a.id)).toMatchObject({ execution: { status: 'NOT_REQUESTED' } });
     await expect(executions.approveCodingStudio(w.teacher.auth, a.id, { robotId: w.robot.id })).resolves.toMatchObject({ state: 'APPROVED' });   // a later decision is still possible
+  });
+
+  it('the Student sees the whole hand-in: who it went to, who reviewed it, the program, the simulation, the review history and every revision', async () => {
+    if (!present) return;
+    const w = await world(); const s = await w.student();
+    const a = await requests.submit(s.auth, dto(w, await job(w, s.id))) as unknown as { id: string; instructorUserId?: string };
+    const sentOnly = await requests.getMine(s.auth, a.id) as unknown as Record<string, any>;
+    expect(sentOnly.instructorName).toBe('Instructor');           // the one Instructor of the class was chosen for the Student: never "any instructor"
+    expect(sentOnly.reviewerName ?? null).toBeNull();                          // nobody has reviewed it yet
+    await requests.requestChanges(w.teacher.auth, a.id, { feedback: 'Slower, please.' });
+    const b = await requests.submit(s.auth, dto(w, await job(w, s.id), { previousRequestId: a.id })) as unknown as { id: string };
+    await requests.publish(w.teacher.auth, b.id, { score: 85, feedback: 'Good.' });
+    const detail = await requests.getMine(s.auth, b.id) as unknown as Record<string, any>;
+    expect(detail).toMatchObject({ revisionNumber: 2, score: 85, feedback: 'Good.', reviewerName: 'Instructor', source: PY });
+    expect(typeof detail.simulationEvidence?.simulation).toBe('object');
+    expect(detail.history.map((h: { action: string }) => h.action)).toEqual(expect.arrayContaining(['SUBMITTED', 'FEEDBACK_PUBLISHED']));
+    expect(detail.history.some((h: { actorName: string | null; actorRole: string }) => h.actorRole === 'student' && h.actorName)).toBe(false);   // the Student's own name is not repeated back
+    expect(detail.revisions.map((r: { revisionNumber: number; current: boolean }) => [r.revisionNumber, r.current])).toEqual([[1, false], [2, true]]);
+    expect(detail.revisions[0].score).toBeNull();                              // revision 1 was sent back for changes: it never had a published score
+    const old = await requests.getMine(s.auth, a.id) as unknown as Record<string, any>;
+    expect(old).toMatchObject({ revisionNumber: 1, feedback: 'Slower, please.', superseded: true });   // the old snapshot is untouched
+    const stranger = await w.student();
+    expect(await requests.getMine(stranger.auth, b.id).then(() => 'OPENED', (e: { response?: { code?: string } }) => e.response?.code)).toBe('REQUEST_NOT_FOUND');
   });
 });

@@ -22,7 +22,7 @@ export interface NotificationInput {
 }
 
 /** Internal destinations a notification may point at. Each is a real web route; the database CHECK is the second line of defence. */
-const ACTION_PREFIXES = ["/my-learning/", "/teacher/", "/school/", "/python-lab", "/blockly-lab", "/coding-studio"] as const;
+const ACTION_PREFIXES = ["/my-learning/", "/teacher/", "/school/", "/python-lab", "/blockly-lab", "/coding-studio", "/coding-requests"] as const;
 const SAFE_PATH = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]*$/;
 export function safeActionUrl(value: string | null | undefined): string | null {
   if (!value || value.length > 500 || value.startsWith("//") || !SAFE_PATH.test(value)) return null;
