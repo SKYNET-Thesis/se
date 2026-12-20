@@ -39,6 +39,7 @@ export interface LessonActivitySection {
 }
 
 export interface LessonSummaryOrDetail {
+  assignments?: Array<{ id: string; templateId?: string | null }>;
   id: string;
   ordinal: number;
   title: string;
@@ -196,7 +197,8 @@ export function buildLessonActivitySections(lesson: LessonSummaryOrDetail): Less
         const description = instruction || readingText || '';
         const estimated = content?.estimatedMinutes;
         const supportedType = (Object.hasOwn(activityTypeLabels, type));
-        const assignmentLinked = item.content_ref?.kind === 'assignment' && item.content_ref.id === lesson.assignment?.id;
+        const assignmentLinked = item.content_ref?.kind === 'assignment' && (item.content_ref.id === lesson.assignment?.id
+          || Boolean(lesson.assignments?.some((d) => d.id === item.content_ref?.id || d.templateId === item.content_ref?.id)));
         const unavailable = !supportedType || type === 'physical_lab' || (type === 'knowledge_check' && !assignmentLinked);
         const action = type === 'reading' || type === 'video' || type === 'demonstration' || type === 'result' || type === 'reflection'
           ? 'reading'

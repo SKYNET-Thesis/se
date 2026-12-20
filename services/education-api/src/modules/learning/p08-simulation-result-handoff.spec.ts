@@ -214,6 +214,7 @@ describe("P0.8 — Simulation Result, Evidence & Physical-Lab Handoff", () => {
 
     mockPrisma = {
       $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: any[]) => {
+        if (!Array.isArray(strings)) return []; // Prisma.sql module-completion check: no module is newly finished in this mock
         const query = strings.join("?");
 
         // 1. symbolicEvaluationService.own

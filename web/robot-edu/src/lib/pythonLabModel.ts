@@ -8,7 +8,7 @@ export interface PythonJob {
   id: string; organizationId: string; mode: string; state: PythonJobState; source: string; sourceSha256: string;
   plan: { steps: Array<Record<string, unknown>> } | null; stdout: string; diagnostic: { kind?: string; type?: string; code?: string; message?: string; line?: number | null; step?: number | null; sandboxStatus?: string; jointOrder?: unknown; trajectory?: unknown } | null;
   result: { simulation?: { engine?: string; duration_s?: number; simTime?: number; mjSteps?: number; maxSpeedDegPerS?: number; maxTrackingErrorDeg?: number; collisions?: unknown[]; finalPose?: Record<string, number>; jointOrder?: unknown; trajectory?: unknown; stepReports?: unknown } | null; evaluation?: PythonEvaluation | null } | null;
-  submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string } | null;
+  submission?: { state?: string; submissionId?: string; attemptId?: string; submittedAt?: string; autoGraded?: boolean } | null;
   attempts: number; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
   assignmentContext?: { classroomAssignmentId?: string } | null;
 }
@@ -105,6 +105,16 @@ export function describeFailure(job: Pick<PythonJob, 'state' | 'diagnostic'>): s
 
 export interface PythonAssignment { classroomAssignmentId: string; title: string; instructions: string; dueAt: string | null; classroomName: string; organizationId: string; maxAttempts: number | null; /** 'python' | 'blockly' (the assignment's own constraints.language). Absent on older servers = python. */ language?: string }
 export const canSubmit = (job: Pick<PythonJob, 'state' | 'submission'> | null) => Boolean(job && job.state === 'COMPLETED' && !job.submission?.submissionId);
+/**
+ * Why this run cannot be handed in to an assignment that checks runs, or null. The server enforces the same rule (409 SIMULATION_NOT_PASSED); this only tells the
+ * student before they click. A FAIL verdict implies criteria; otherwise the assignment's own `constraints.simulationCriteria` decides whether a verdict is required.
+ */
+export function submitBlockedReason(job: Pick<PythonJob, 'state' | 'result'> | null, constraints: unknown): string | null {
+  const verdict = evaluationOf(job)?.verdict;
+  if (!verdict || verdict === 'PASS') return null;
+  const criteria = constraints && typeof constraints === 'object' ? (constraints as { simulationCriteria?: unknown }).simulationCriteria : null;
+  return verdict === 'FAIL' || criteria ? 'Your last run did not meet the assignment criteria. Fix the program and run it again before submitting.' : null;
+}
 export const newIdempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/-/g, '').slice(0, 40).padEnd(8, '0');
 export function pickOrganizationId(memberships: Array<{ organizationId: string; status: string; roleCode: string }>): string | null {
   return memberships.find((m) => m.status === 'active' && m.roleCode === 'student')?.organizationId ?? null;

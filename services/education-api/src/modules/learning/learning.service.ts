@@ -1,5 +1,6 @@
 import { evaluationReadinessIssue } from './assignment-evaluation';
 import { visibleConstraints } from "./assignment-hints";
+import { lessonAssignments, type DeliveryRow } from "./lesson-assignments";
 import { applyPatch, practicalConstraintPatch } from "./practical-content";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { NotificationEvents } from "../notifications/notification-events.service";
@@ -539,17 +540,8 @@ export class LearningService {
       WHERE o.lesson_id=${lesson.id}::uuid
       ORDER BY o.ordinal`;
 
-    const assignments = await this.prisma.$queryRaw<Array<{
-      assignment_id: string;
-      classroom_assignment_id: string;
-      title: string;
-      instructions: string;
-      allowed_blocks: string[];
-      constraints: unknown;
-      challenge_title: string | null;
-      challenge_description: string | null;
-    }>>`
-      SELECT a.id AS assignment_id, ca.id AS classroom_assignment_id, a.title, a.instructions, a.allowed_blocks, ${visibleConstraints(false)},
+    const assignments = await this.prisma.$queryRaw<DeliveryRow[]>`
+      SELECT ca.max_attempts, a.id AS assignment_id, ca.id AS classroom_assignment_id, a.title, a.instructions, a.allowed_blocks, ${visibleConstraints(false)},
              ch.title AS challenge_title, ch.description AS challenge_description
       FROM public.learning_assignments a
       JOIN public.learning_classroom_assignments ca ON ca.assignment_id=a.id
@@ -568,8 +560,9 @@ export class LearningService {
         WHERE quiz_section.lesson_id=a.lesson_id AND quiz_section.status='published'
           AND quiz_activity.status='published' AND quiz_activity.type='knowledge_check'
           AND quiz_activity.content_ref->>'kind'='assignment' AND quiz_activity.content_ref->>'id'=a.id::text
-      ) THEN 0 ELSE 1 END,ca.created_at DESC LIMIT 1`;
+      ) THEN 0 ELSE 1 END,ca.created_at DESC`;
 
+    // `assignment` stays the module's single headline delivery; `assignments` lets each activity find its own.
     const assignment = assignments[0] ?? null;
 
     let activeAttempt: { id: string; status: string; score: number | null } | null = null;
@@ -586,6 +579,8 @@ export class LearningService {
       const evaluated = attempts.find((att) => att.status === "evaluated" || att.status === "submitted");
       priorAttempt = evaluated ? { id: evaluated.id, status: evaluated.status, score: evaluated.score, submitted_at: evaluated.submitted_at } : null;
     }
+
+    const deliveries = await lessonAssignments(this.prisma, user.vistaUserId, lesson.id, assignments);
 
     const validatedContent = normalizeLessonContent(lesson.content, lesson.title, lesson.ordinal);
 
@@ -624,6 +619,7 @@ export class LearningService {
       } : null,
       activeAttempt,
       priorAttempt,
+      assignments: deliveries,
       created_at: lesson.created_at,
     };
   }
@@ -1130,7 +1126,12 @@ export class LearningService {
       if (assignment[0].max_attempts !== null && next.existing >= assignment[0].max_attempts) {
         throw new ConflictException({ code: 'ATTEMPT_LIMIT_REACHED', message: 'You have used all attempts allowed for this assignment.' });
       }
-      const config = assignment[0].constraints as { kind?: string; passPercent?: number } | undefined;
+      const config = assignment[0].constraints as { kind?: string; passPercent?: number; language?: string } | undefined;
+      // A Lab hand-in that still waits for the instructor must be assessed before another one can be made (practice runs need no attempt).
+      if (config?.language === 'python' || config?.language === 'blockly') {
+        const waiting = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM public.learning_assignment_attempts WHERE classroom_assignment_id=${classroomAssignmentId}::uuid AND learner_user_id=${user.vistaUserId}::uuid AND status='submitted' AND grading_released_at IS NULL LIMIT 1`;
+        if (waiting[0]) throw new ConflictException({ code: 'SUBMISSION_PENDING_REVIEW', message: 'Your last submission is being evaluated. You can practice, but not submit again yet.' });
+      }
       if (config?.kind === 'knowledge_check' && !assignment[0].challenge_id) {
         if (!this.progression || !assignment[0].assignment_id || !assignment[0].lesson_id || assignment[0].course_organization_id === undefined) throw new ConflictException('Quiz assignment configuration is incomplete.');
         const snapshot = await this.progression.prepareQuestionBankQuiz(tx, assignment[0].assignment_id, assignment[0].lesson_id, assignment[0].course_organization_id, config.passPercent);

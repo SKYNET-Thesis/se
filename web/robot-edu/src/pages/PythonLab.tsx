@@ -23,7 +23,8 @@ import { parseTrajectory, simulationStatus, type SimulationStatus } from '../lib
 import { useSimulationRun } from '../hooks/useSimulationRun';
 import { useRefreshStudentLearning } from '../queries/studentLearningQueries';
 import { pythonDraftKey } from '../lib/pythonDraft';
-import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { STARTER_CODE, blocklyLabAssignmentPath, lessonRefFromSearch, STATE_LABEL, canSubmit, submitBlockedReason, describeFailure, isActive, isTerminal, pickOrganizationId, stateTone, starterCodeOf, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { submissionsClosedReason } from '../lib/practiceState';
 
 const PythonEditor = lazy(() => import('../components/learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const readDraft = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -171,6 +172,9 @@ export function PythonLab() {
   const history = linkedAssignmentId ? jobs.filter((j) => j.assignmentContext?.classroomAssignmentId === linkedAssignmentId) : jobs;
   // A run belongs to this practical only if it was started for it (or is the attempt's own submission).
   const ownRun = Boolean(current && linked && (current.assignmentContext?.classroomAssignmentId === linked.classroomAssignmentId || (linkedAttemptId && current.submission?.attemptId === linkedAttemptId)));
+  // No attempt left, or one still with the instructor: the Lab stays open for practice and says why Submit is off.
+  const closedReason = linkedAssignmentId ? submissionsClosedReason(attempts, detail?.max_attempts) : null;
+  const blockedReason = closedReason ?? (ownRun ? submitBlockedReason(current, detail?.constraints) : null);
 
   // The replay on screen is the latest one that actually has samples; when that is not the run being shown, the panel says so.
   const hasReplay = useMemo(() => Boolean(parseTrajectory(current)), [current]);
@@ -370,13 +374,17 @@ export function PythonLab() {
       {linkedAssignmentId && (
         <div className="rounded-lg border border-line bg-surface px-2 py-1.5" aria-label="Submit to an assignment" role="region" data-testid="submit-panel">
           {current?.submission?.submissionId && ownRun ? (
-            <p className="text-sm text-ok" data-testid="submitted-note">Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.</p>
+            <>
+            <p role="status" className="text-sm text-ok" data-testid="submitted-note">{current.submission.autoGraded ? 'Submitted. Your run passed the assignment check, so this practice is complete.' : 'Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.'}</p>
+            {closedReason && <p className="text-xs text-ink-muted">{closedReason}</p>}
+          </>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
                 <input className="block w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink" placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
-              <Button size="sm" variant="secondary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
-              {(!ownRun || !canSubmit(current) || edited) && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : 'Submitting hands in the code of the run shown, not the unrun edits in the editor.'}</p>}
+              <Button size="sm" variant="secondary" onClick={submitToAssignment} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current) || Boolean(blockedReason)} aria-describedby={blockedReason ? 'submit-blocked-reason' : undefined}>Submit to assignment</Button>
+              {blockedReason && <p id="submit-blocked-reason" role="status" className={`min-w-0 basis-64 text-xs ${closedReason ? 'text-ink-muted' : 'text-danger'}`}>{blockedReason}</p>}
+              {!blockedReason && (!ownRun || !canSubmit(current) || edited) && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : 'Submitting hands in the code of the run shown, not the unrun edits in the editor.'}</p>}
             </div>
           )}
         </div>

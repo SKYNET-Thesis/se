@@ -17,7 +17,7 @@ afterAll(() => { if (hadActFlag) actGlobal.IS_REACT_ACT_ENVIRONMENT = priorActFl
 // Blockly Lab: blocks -> generated Python -> ONE Run & Evaluate -> Digital Twin replays the MuJoCo trajectory by itself -> explicit Submit.
 // The trajectory is RECORDED from the Edge MuJoCo engine (lib/__fixtures__); only the WebGL viewer and the Blockly canvas chrome are replaced. The block edits go
 // through a real (headless) Blockly workspace, so serialization and the generator are the real ones.
-const mocks = vi.hoisted(() => ({ create: vi.fn(), get: vi.fn(), list: vi.fn(), assignments: vi.fn(), submit: vi.fn(), cancel: vi.fn(), simulationStatus: vi.fn(), detail: vi.fn(), onChange: null as null | ((e: unknown) => void), workspace: null as null | { ws: unknown } }));
+const mocks = vi.hoisted(() => ({ history: vi.fn(), create: vi.fn(), get: vi.fn(), list: vi.fn(), assignments: vi.fn(), submit: vi.fn(), cancel: vi.fn(), simulationStatus: vi.fn(), detail: vi.fn(), onChange: null as null | ((e: unknown) => void), workspace: null as null | { ws: unknown } }));
 vi.mock('../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 't', user: { id: 's' } } }) }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ memberships: [{ organizationId: 'org-1', status: 'active', roleCode: 'student' }] }) }));
 vi.mock('../components/learning/PythonEditor', () => ({ PythonEditor: ({ value, testId }: { value: string; testId?: string }) => <pre data-testid={testId}>{value}</pre> }));
@@ -30,7 +30,7 @@ vi.mock('../components/studio/BlocklyCanvas', () => ({
     return <div data-testid="canvas" />;
   },
 }));
-vi.mock('../lib/api', async (original) => ({ ...(await original<typeof import('../lib/api')>()), assignmentApi: { detail: mocks.detail } }));
+vi.mock('../lib/api', async (original) => ({ ...(await original<typeof import('../lib/api')>()), assignmentApi: { detail: mocks.detail }, learnerApi: { attemptHistory: mocks.history } }));
 vi.mock('../lib/pythonLabApi', () => ({ pythonLabApi: { list: mocks.list, assignments: mocks.assignments, create: mocks.create, get: mocks.get, submit: mocks.submit, cancel: mocks.cancel, simulationStatus: mocks.simulationStatus } }));
 
 const assignment = { classroomAssignmentId: 'ca-1', title: 'Wave with blocks', instructions: 'Wave twice', dueAt: null, classroomName: 'Class A', organizationId: 'org-9', maxAttempts: 3, language: 'blockly' };
@@ -63,6 +63,7 @@ describe('BlocklyLab', () => {
     mocks.create.mockResolvedValue(job('CREATED')); mocks.get.mockResolvedValue(job('CREATED')); mocks.submit.mockResolvedValue({ submissionId: 's1', attemptId: 'a1', alreadySubmitted: false });
     mocks.simulationStatus.mockResolvedValue({ edgeOnline: true, lastSeenAt: null, windowSeconds: 60 });
     mocks.detail.mockResolvedValue({ constraints: { language: 'blockly' }, learning_objectives: [] });
+    mocks.history.mockResolvedValue([]);
   });
   afterEach(async () => {
     act(() => root.unmount()); container.remove();
@@ -115,6 +116,27 @@ describe('BlocklyLab', () => {
     await act(async () => { button('Run & Evaluate')!.click(); }); await flush(1500);
     expect(el('evaluation-card')?.getAttribute('data-verdict')).toBe('NOT_EVALUATED');
     expect(container.textContent).not.toMatch(/\bPASS\b/);
+  });
+
+  it.each([
+    ['no attempt left', 3, [1, 2, 3].map(() => ({ status: 'evaluated', grading_released: true })), 'No submissions left – practice runs are not submitted.'],
+    ['one still being evaluated', 3, [{ status: 'submitted', grading_released: false }], 'Your last submission is being evaluated. You can practice, but not submit again yet.'],
+  ])('%s: the program still runs, Submit is disabled and says why', async (_name, max, attempts, reason) => {
+    mocks.history.mockResolvedValue(attempts); mocks.detail.mockResolvedValue({ constraints: { language: 'blockly' }, max_attempts: max, learning_objectives: [] });
+    mocks.get.mockResolvedValue(done());
+    await open(); await build(blocks(home, joint(30)));
+    await act(async () => { button('Run & Evaluate')!.click(); }); await flush(1500);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(button('Submit to assignment')!.disabled).toBe(true);
+    expect(el('submit-panel')!.textContent).toContain(reason);
+  });
+
+  it('a FAIL run cannot be handed in: Submit is disabled with the reason beside it', async () => {
+    mocks.get.mockResolvedValue(done('FAIL'));
+    await open(); await build(blocks(home, joint(30)));
+    await act(async () => { button('Run & Evaluate')!.click(); }); await flush(1500);
+    expect(button('Submit to assignment')!.disabled).toBe(true);
+    expect(el('submit-panel')!.textContent).toContain('Your last run did not meet the assignment criteria.');
   });
 
   it('Submit is a separate step: unavailable before a completed run, then hands in the run AND the blocks', async () => {
