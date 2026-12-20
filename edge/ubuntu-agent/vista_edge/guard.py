@@ -10,9 +10,10 @@ from .plan import GRIPPER_RANGE, JOINT_LIMITS_DEG, MAX_SPEED_DEG_S
 
 
 class ActionRefused(ValueError):
-    def __init__(self, code, message):
+    def __init__(self, code, message, detail=None):
         super().__init__(message)
         self.code = code
+        self.detail = detail   # diagnostics only (e.g. which joint, expected/measured); never used to decide anything
 
 
 def check_action(action, current=None, dt=None, limits=None):
@@ -75,7 +76,10 @@ class TrackedFollower:
         for joint, (low, high) in bounds.items():
             key = f'{joint}.pos'
             if not abs(measured[key] - self._target[key]) <= self._max_error:   # negated <= so a NaN reading stops the run
-                raise ActionRefused('TRACKING_ERROR', f'{joint} is not following its target')
+                raise ActionRefused('TRACKING_ERROR', f'{joint} is not following its target', {
+                    'joint': joint, 'expectedDeg': round(float(self._target[key]), 2), 'measuredDeg': round(float(measured[key]), 2),
+                    'trackingErrorDeg': round(abs(float(measured[key]) - float(self._target[key])), 2), 'thresholdDeg': self._max_error, 'transit': bool(transit),
+                    'measuredAll': {j: round(float(measured[f'{j}.pos']), 2) for j in bounds}, 'expectedAll': {j: round(float(self._target[f'{j}.pos']), 2) for j in bounds}})
             check_value = action.get(key)
             if not (isinstance(check_value, (int, float)) and low <= check_value <= high):
                 raise ActionRefused('OUT_OF_RANGE', f'{joint} target outside the allowed range')
