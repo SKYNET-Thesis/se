@@ -1,3 +1,4 @@
+import type { CodingRequestRow } from './codingStudioApi';
 import { isTerminal, type PythonJob } from './pythonLabModel';
 
 /** Why a run cannot be sent for review yet, in the Student's words. `null` means it can. The server checks all of it again; this only avoids a pointless request. */
@@ -11,3 +12,11 @@ export function reviewBlocker(job: PythonJob | null, currentSource: string): str
   if (job.source !== currentSource) return 'The program changed after this simulation. Run & Evaluate again, then send it for review.';
   return null;
 }
+
+/** Who the program was sent to and who actually reviewed it. Requests made before an Instructor was named say so plainly, never "any instructor". */
+export function instructorCell(r: Pick<CodingRequestRow, 'instructorName' | 'reviewerName'>): { sentTo: string; reviewedBy: string | null } {
+  const sentTo = r.instructorName ?? (r.reviewerName ? r.reviewerName : 'Class Instructors');
+  const reviewedBy = r.reviewerName && r.reviewerName !== r.instructorName ? r.reviewerName : null;
+  return { sentTo, reviewedBy };
+}
+

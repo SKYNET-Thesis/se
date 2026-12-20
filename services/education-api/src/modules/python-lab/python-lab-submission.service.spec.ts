@@ -19,6 +19,7 @@ describe("PythonLabSubmissionService assignment binding", () => {
     const prisma = {
       $queryRawUnsafe: jest.fn()
         .mockResolvedValueOnce([job])
+        .mockResolvedValueOnce([]) // no earlier hand-in of the same program is waiting
         .mockResolvedValueOnce([{ organization_id: orgId, classroom_id: classId, language: "python", title: "Python" }]),
       $executeRawUnsafe: jest.fn(),
     } as any;
@@ -33,6 +34,7 @@ describe("PythonLabSubmissionService assignment binding", () => {
     const prisma = {
       $queryRawUnsafe: jest.fn()
         .mockResolvedValueOnce([job])
+        .mockResolvedValueOnce([]) // no earlier hand-in of the same program is waiting
         .mockResolvedValueOnce([{ organization_id: orgId, classroom_id: classId, language: "python", title: "Python" }])
         .mockResolvedValueOnce([{ program_id: "9253b72f-3605-497c-9ad2-f118121db66a" }]),
       $executeRawUnsafe: jest.fn().mockResolvedValue(1),
@@ -55,6 +57,23 @@ describe("PythonLabSubmissionService assignment binding", () => {
     expect(result).toMatchObject({ state: "submitted", submissionId: "submission-1", classroomAssignmentId: assignmentId });
   });
 
+  it("answers a second run of the SAME program with the hand-in that still waits, so no extra attempt or notification appears", async () => {
+    const prisma = {
+      $queryRawUnsafe: jest.fn()
+        .mockResolvedValueOnce([job])
+        .mockResolvedValueOnce([{ submission_id: "submission-1", attempt_id: attemptId, submitted_at: new Date("2026-12-20T03:15:29Z") }]),
+      $executeRawUnsafe: jest.fn(),
+    } as any;
+    const learning = { startAttempt: jest.fn() } as any;
+    const programming = { createProgram: jest.fn(), createVersion: jest.fn(), submit: jest.fn(), updateProgram: jest.fn() } as any;
+    const service = new PythonLabSubmissionService(prisma, learning, programming);
+    const result = await service.submit(user, job.id, { classroomAssignmentId: assignmentId });
+    expect(result).toMatchObject({ state: "submitted", submissionId: "submission-1", attemptId, alreadySubmitted: true });
+    expect(learning.startAttempt).not.toHaveBeenCalled();
+    expect(programming.submit).not.toHaveBeenCalled();
+    expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();   // nothing claimed, nothing written
+  });
+
   describe("Blockly assignments", () => {
     const workspace = { blocks: { languageVersion: 0, blocks: [{ type: "so101_start", next: { block: { type: "so101_home" } } }] } };
     const generated = generatePythonFromBlockly(workspace);
@@ -64,6 +83,7 @@ describe("PythonLabSubmissionService assignment binding", () => {
       const prisma = {
         $queryRawUnsafe: jest.fn()
           .mockResolvedValueOnce([jobRow])
+        .mockResolvedValueOnce([]) // no earlier hand-in of the same program is waiting
           .mockResolvedValueOnce([{ organization_id: orgId, classroom_id: classId, language, title: "Blocks" }])
           .mockResolvedValueOnce([{ program_id: null }]),
         $executeRawUnsafe: jest.fn().mockResolvedValue(1),

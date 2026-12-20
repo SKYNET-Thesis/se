@@ -81,6 +81,8 @@ describeDb('real PostgreSQL Coding Studio notifications and review badge', () =>
   type Row = { event_type: string; severity: string; title: string; message: string; action_url: string | null; read_at: Date | null; metadata: Record<string, unknown> };
   const inbox = (id: string) => db.$queryRaw<Row[]>`SELECT event_type, severity, title, message, action_url, read_at, metadata FROM public.notifications WHERE recipient_user_id=${id}::uuid ORDER BY created_at, event_type`;
   const settle = async (id: string, count: number) => { for (let i = 0; i < 80; i++) { const rows = await inbox(id); if (rows.length >= count) return rows; await new Promise((r) => setTimeout(r, 50)); } return inbox(id); };
+  /** Requests made before an Instructor had to be named carry none: they stay reviewable by the class's reviewers, and nothing about them is widened. */
+  const asLegacyRequest = (id: string) => db.$executeRawUnsafe('UPDATE public.coding_studio_requests SET instructor_user_id = NULL WHERE id = $1::uuid', id);
   const quiet = () => new Promise((r) => setTimeout(r, 400));
   const types = (rows: Row[]) => rows.map((r) => r.event_type);
 
@@ -88,10 +90,12 @@ describeDb('real PostgreSQL Coding Studio notifications and review badge', () =>
     if (!present || !(await new NotificationsService(db as never).schemaReady())) return;
     const w = await world(); const s = await w.student(); const other = await w.teacherRow(w.x.room.id, w.x.org.id, 'Second instructor');
 
-    // 1) Student submits -> every reviewer of the class is told (they were offline: it is simply stored), the Student is not
-    const sent = await requests.submit(s.auth, dto(w, await job(w, s.id))) as unknown as { id: string };
-    const first = await settle(w.teacher.id, 1); const second = await settle(other.id, 1);
-    expect(types(first)).toEqual(['coding.submitted']); expect(types(second)).toEqual(['coding.submitted']);
+    // 1) With two Instructors in the class the Student must choose one (nothing is sent to "whoever"); only the CHOSEN Instructor is told, the Student is not
+    expect(await requests.submit(s.auth, dto(w, await job(w, s.id))).catch((e: { response?: { code?: string } }) => e.response?.code)).toBe('INSTRUCTOR_REQUIRED');
+    const sent = await requests.submit(s.auth, dto(w, await job(w, s.id), { instructorUserId: w.teacher.id })) as unknown as { id: string };
+    const first = await settle(w.teacher.id, 1);
+    expect(types(first)).toEqual(['coding.submitted']);
+    await quiet(); expect(await inbox(other.id)).toEqual([]);
     expect(first[0]).toMatchObject({ severity: 'info', action_url: `/teacher/coding-studio/${sent.id}`, read_at: null, title: 'New Coding Studio request' });
     expect(first[0]!.message).toContain('Wave the arm'); expect(first[0]!.metadata).toMatchObject({ program: 'Wave the arm', student: 'Learner' });
     await quiet(); expect(await inbox(s.id)).toEqual([]);
@@ -129,7 +133,8 @@ describeDb('real PostgreSQL Coding Studio notifications and review badge', () =>
     const teacherRows = await settle(w.teacher.id, 3);
     expect(types(teacherRows)).toEqual(expect.arrayContaining(['coding.submitted', 'execution.approved', 'execution.completed']));
     expect(teacherRows.find((r) => r.event_type === 'execution.completed')!.action_url).toBe(`/teacher/coding-studio/${sent.id}`);
-    expect(types(await settle(other.id, 2))).toEqual(expect.arrayContaining(['coding.submitted', 'execution.completed']));
+    const colleagueRows = types(await settle(other.id, 1));   // a colleague of the class hears the result, never the submission that was not theirs
+    expect(colleagueRows).toContain('execution.completed'); expect(colleagueRows).not.toContain('coding.submitted');
     await executions.result(device, approved.id, { state: 'COMPLETED', stepsDone: 4, engine: 'fake-follower', physical: false }).catch(() => undefined); await quiet();
     expect((await inbox(s.id)).filter((r) => r.event_type === 'execution.completed').length).toBe(1);
 
@@ -186,10 +191,11 @@ describeDb('real PostgreSQL Coding Studio notifications and review badge', () =>
     await requests.requestChanges(w.teacher.auth, b.id, { feedback: 'again' });
     expect(await count(w.teacher.auth)).toBe(0);                                                              // so does asking for changes
     const b2 = await requests.submit(s.auth, dto(w, await job(w, s.id), { title: 'B', previousRequestId: b.id })) as unknown as { id: string };
+    await asLegacyRequest(b2.id);    // an old request with no named Instructor
     expect(await count(w.teacher.auth)).toBe(1);                                                              // the revision is one waiting request, not two
     const c = await requests.submit(s.auth, dto(w, await job(w, s.id), { title: 'C', instructorUserId: w.teacher.id })) as unknown as { id: string };
     const second = await w.teacherRow(w.x.room.id, w.x.org.id, 'Other');
-    expect(await count(second.auth)).toBe(1);                                                                 // C is addressed to someone else: only b2 is theirs to see
+    expect(await count(second.auth)).toBe(1);                                                                 // C is addressed to someone else: only the old, unnamed b2 is theirs to see
     expect(await count(outsiderWorld.teacher.auth)).toBe(0);                                                  // another school sees nothing
     await requests.reject(w.teacher.auth, c.id, { feedback: 'no' }); await requests.reject(w.teacher.auth, b2.id, { feedback: 'no' });
     expect(await count(w.teacher.auth)).toBe(0);

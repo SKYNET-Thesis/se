@@ -5,7 +5,7 @@ export type ReviewStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 
 export type ExecutionStatus = 'NOT_REQUESTED' | 'APPROVED' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
 export interface CodingExecutionSummary { status: ExecutionStatus; state?: string | null; physical?: boolean | null }
 export interface CodingRequestRow {
-  id: string; title: string; language: 'python' | 'blockly'; classroomId: string; classroomName: string; studentName?: string; instructorName: string | null;
+  id: string; title: string; language: 'python' | 'blockly'; classroomId: string; classroomName: string; studentName?: string; instructorName: string | null; reviewerName?: string | null;
   revisionGroupId: string; revisionNumber: number; superseded: boolean; submittedAt: string;
   simulation: { ok: boolean; engine: string | null }; reviewStatus: ReviewStatus; score: number | null; scoreMax: number; execution: CodingExecutionSummary;
 }
@@ -13,6 +13,12 @@ export interface CodingRequestList { total: number; requests: CodingRequestRow[]
 export interface CodingExecutionHistory { id: string; state: string; status: ExecutionStatus; physical: boolean; stepsDone: number | null; createdAt: string; finishedAt: string | null; engine?: string | null }
 export interface CodingRequestStudentDetail extends CodingRequestRow {
   description: string; sourceSha256: string; source: string; blocklyWorkspace: Record<string, unknown> | null; feedback: string | null; reviewedAt: string | null; previousRequestId: string | null;
+  generatedPython?: string | null;
+  simulationJobId?: string; simulationSummary?: unknown;
+  /** The Edge's MuJoCo report of the run behind this request, for the Digital Twin replay. */
+  simulationEvidence?: { jobId: string; state: string; completedAt: string; simulation: Record<string, unknown> } | null;
+  history?: Array<{ at: string; actorRole: string; actorName: string | null; action: string }>;
+  revisions?: Array<{ id: string; revisionNumber: number; submittedAt: string; reviewStatus: ReviewStatus; sourceSha256: string; score: number | null; current: boolean }>;
   execution: { status: ExecutionStatus; history: CodingExecutionHistory[] };
 }
 export interface CodingRequestInstructorDetail {

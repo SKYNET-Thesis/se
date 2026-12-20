@@ -61,7 +61,18 @@ export class PythonLabSubmissionService {
     const existing = (job.result as { submission?: { submissionId?: string; attemptId?: string } } | null)?.submission;
     if (existing?.submissionId) return { ...existing, alreadySubmitted: true };
     if (job.state !== "COMPLETED" || !job.plan) throw new ConflictException({ code: "JOB_NOT_COMPLETED", message: "Only a completed simulation run can be submitted." });
-    const rows = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string }>>(
+    // The same program handed in again while the first hand-in still waits for the instructor is the SAME work (a second run of identical code, a stale page, a retry from another tab).
+    // It is answered with the existing submission, so no extra attempt and no second notification appear. After it is assessed, or when the code differs, a new attempt is a deliberate new piece of work.
+    const sameWork = await this.prisma.$queryRawUnsafe<Array<{ submission_id: string; attempt_id: string; submitted_at: Date }>>(
+      `SELECT s.id AS submission_id, at.id AS attempt_id, s.submitted_at FROM public.learning_assignment_attempts at
+         JOIN public.learning_submissions s ON s.attempt_id=at.id AND s.status='submitted'
+         JOIN public.learning_program_versions v ON v.id=s.program_version_id
+        WHERE at.classroom_assignment_id=$1::uuid AND at.learner_user_id=$2::uuid AND at.status='submitted' AND v.workspace_json->>'sourceSha256'=$3
+        ORDER BY s.submitted_at DESC LIMIT 1`, dto.classroomAssignmentId, user.vistaUserId, job.source_sha256);
+    if (sameWork[0]) {
+      return { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString(), alreadySubmitted: true };
+    }
+    const rows =await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string }>>(
       `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
        JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_classrooms c ON c.id=ca.classroom_id WHERE ca.id=$1::uuid`, dto.classroomAssignmentId);
     const target = rows[0];
