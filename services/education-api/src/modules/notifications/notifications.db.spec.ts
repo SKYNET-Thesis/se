@@ -155,6 +155,25 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       expect((await unconfigured.forSubmission(w.teacherUser, w.submission.id))[0]).toMatchObject({ state: 'APPROVED' });
     });
 
+    it('a finished simulation opens the SAME lab it came from: Blockly in Blockly, Python in Python, with the assignment kept', async () => {
+      if (!present) return;
+      const w = await world();
+      const blocklyAssignment = await db.learning_assignments.create({ data: { lesson_id: w.x.lesson.id, title: 'Blockly gripper', constraints: { language: 'blockly' } } });
+      const blocklyDelivery = await db.learning_classroom_assignments.create({ data: { classroom_id: w.x.room.id, assignment_id: blocklyAssignment.id, status: 'published' } });
+      const job = (source: string, context: Record<string, unknown> | null) => db.$queryRaw<Array<{ id: string }>>`UPDATE public.python_lab_jobs SET source_code=${source}, result=${JSON.stringify(context ? { assignmentContext: context } : {})}::jsonb WHERE id=${w.jobId}::uuid RETURNING id`;
+      const urlOf = async (jobId: string) => (await mine(w.student.user.id)).filter((n) => n.resource_id === jobId).map((n) => n.action_url);
+      await job('robot.home()\n', { classroomAssignmentId: blocklyDelivery.id });
+      await events.simulation(w.jobId);
+      expect(await urlOf(w.jobId)).toEqual([`/blockly-lab?assignment=${blocklyDelivery.id}`]);   // the assignment says Blockly, whatever the job's own result says
+      await db.$executeRaw`DELETE FROM public.notifications WHERE resource_id=${w.jobId}::uuid`;
+      await job('# Generated from your blocks. This is the same Python you can write in the Python Lab.\nrobot.home()\n', null);
+      await events.simulation(w.jobId);
+      expect(await urlOf(w.jobId)).toEqual(['/blockly-lab']);                                      // a Coding Studio Blockly run opens Blockly
+      await db.$executeRaw`DELETE FROM public.notifications WHERE resource_id=${w.jobId}::uuid`;
+      await job('robot.home()\n', null);
+      await events.simulation(w.jobId);
+      expect(await urlOf(w.jobId)).toEqual(['/python-lab']);                                       // a Python run opens Python
+    });
     it('submission: student SUCCESS, instructors INFO and a WARNING for a robot program; a second attempt is a resubmission', async () => {
       if (!present) return;
       const w = await world();
@@ -201,7 +220,7 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       expect(rows[0]!.action_url).toBe('/python-lab');
     });
 
-    it('a student is never told about stations or waiting robot runs, although the student role holds robot.control', async () => {
+    it('a student is never told about stations or the operator queue, although the student role holds robot.control; they only hear about their OWN approved work', async () => {
       if (!present) return;
       const w = await world(); const student = w.student.user.id;
       const studentRole = (await db.roles.findFirst({ where: { code: 'student', scope: 'organization' } })) ?? await db.roles.create({ data: { code: 'student', name: 'Student', scope: 'organization' } });
@@ -216,7 +235,11 @@ describeDb('real PostgreSQL notifications (migration AC)', () => {
       await db.$executeRaw`UPDATE public.robot_devices SET status='active', public_key=${`pk-${randomUUID()}`}, key_fingerprint=${`fp-${randomUUID()}`}, last_seen_at=now()-interval '20 minutes' WHERE id=${(dev as unknown as { id: string }).id}::uuid`;
       await sweeper.devices();
       expect((await mine(w.operator.user.id)).some((n) => n.event_type === 'device.disconnected')).toBe(true);
-      expect((await mine(student)).filter((n) => /^(device|execution)\./.test(n.event_type))).toEqual([]);
+      expect((await mine(student)).filter((n) => /^device\./.test(n.event_type))).toEqual([]);                  // stations are never the Student's business
+      expect((await mine(student)).filter((n) => n.event_type === 'execution.ready')).toEqual([]);                // nor is the operator's queue
+      const own = (await mine(student)).filter((n) => /^execution\./.test(n.event_type));                         // their own approved assignment is theirs to hear about, once
+      expect(own.map((n) => n.event_type)).toEqual(['execution.approved']);
+      expect(own[0]!.action_url).toBe(`/my-learning/${w.delivery.id}`);
     });
     it('school admin: new device, AI model registered / activated / failed; operator + admin: device lost and back; members; deadlines; pending grading', async () => {
       if (!present) return;

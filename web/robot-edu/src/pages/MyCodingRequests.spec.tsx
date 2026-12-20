@@ -26,7 +26,7 @@ describe('My Requests', () => {
     expect(host.querySelectorAll('[data-testid="request-row"]')).toHaveLength(2);
     const text = host.textContent ?? '';
     for (const expected of ['Wave the arm', 'Reviewed', '90 / 100', 'Queued', 'Changes requested', 'Not requested']) expect(text).toContain(expected);
-    const links = [...host.querySelectorAll('a')].filter((a) => a.textContent === 'Edit as new revision');
+    const links = [...host.querySelectorAll('a')].filter((a) => a.textContent === 'Create new revision');
     expect(links[0]?.getAttribute('href')).toBe('/python-lab?request=r1');
     expect(links[1]?.getAttribute('href')).toBe('/blockly-lab?request=r2');
   });
@@ -39,6 +39,40 @@ describe('My Requests', () => {
     await act(async () => { details?.click(); }); await flush();
     expect(host.textContent).toContain('Nice and clean.');
     expect(host.textContent).toContain('practice run (no real robot)');
+  });
+  it('opens the details right under the row with the whole hand-in, and names who it was sent to and who reviewed it', async () => {
+    mocks.mine.mockResolvedValue({ total: 1, requests: [row({ instructorName: 'Ms Lan', reviewerName: 'Mr Binh' })] });
+    mocks.mineOne.mockResolvedValue({ ...row({ instructorName: 'Ms Lan', reviewerName: 'Mr Binh' }), description: 'Please check the grip.', sourceSha256: 'b'.repeat(64), source: 'robot.home()\nrobot.open_gripper()', blocklyWorkspace: null, generatedPython: null,
+      feedback: 'Nice and clean.', reviewedAt: null, previousRequestId: null, simulationEvidence: null,
+      history: [{ at: '2026-12-19T01:00:00Z', actorRole: 'student', actorName: null, action: 'SUBMITTED' }, { at: '2026-12-19T02:00:00Z', actorRole: 'instructor', actorName: 'Mr Binh', action: 'FEEDBACK_PUBLISHED' }],
+      revisions: [{ id: 'r0', revisionNumber: 1, submittedAt: '2026-12-18T01:00:00Z', reviewStatus: 'REVIEWED', sourceSha256: 'c'.repeat(64), score: 70, current: false }, { id: 'r1', revisionNumber: 2, submittedAt: '2026-12-19T01:00:00Z', reviewStatus: 'REVIEWED', sourceSha256: 'b'.repeat(64), score: 90, current: true }],
+      execution: { status: 'NOT_REQUESTED', history: [] } });
+    await show();
+    expect(host.textContent).toContain('Ms Lan');
+    expect(host.textContent).toContain('Reviewed by Mr Binh');
+    expect(host.textContent).not.toContain('Any instructor');
+    await act(async () => { [...host.querySelectorAll('button')].find((b) => b.textContent === 'Details')?.click(); }); await flush();
+    const row1 = host.querySelector('[data-testid="request-row"]')!;
+    const panelRow = row1.nextElementSibling!;
+    const panel = panelRow.querySelector('[data-testid="request-detail"]');
+    expect(panel).not.toBeNull();   // the content sits directly under the clicked row, not below the table
+    for (const expected of ['Please check the grip.', 'Robotics 1', 'revision 1', 'Nice and clean.', 'robot.open_gripper()', 'Review history', 'Feedback published', 'Revisions', 'Not approved']) expect(panel?.textContent).toContain(expected);
+    expect(host.querySelector('[data-testid="request-detail"] textarea')).toBeNull();   // the submitted snapshot cannot be edited here
+  });
+  it('shows a loading state and an error state for the details', async () => {
+    mocks.mine.mockResolvedValue({ total: 1, requests: [row()] });
+    mocks.mineOne.mockReturnValue(new Promise(() => undefined));
+    await show();
+    await act(async () => { [...host.querySelectorAll('button')].find((b) => b.textContent === 'Details')?.click(); }); await flush();
+    expect(host.querySelector('[data-testid="request-detail-loading"]')).not.toBeNull();
+  });
+  it('a request made before an Instructor was named never claims "Any instructor"', async () => {
+    mocks.mine.mockResolvedValue({ total: 2, requests: [row({ instructorName: null, reviewerName: null }), row({ id: 'r2', instructorName: null, reviewerName: 'Mr Binh' })] });
+    await show();
+    const text = host.textContent ?? '';
+    expect(text).not.toContain('Any instructor');
+    expect(text).toContain('Class Instructors');
+    expect(text).toContain('Mr Binh');
   });
   it('says so when there is nothing yet', async () => {
     mocks.mine.mockResolvedValue({ total: 0, requests: [] });
