@@ -36,6 +36,8 @@ export class RobotExecutionDeviceController {
   @Get() @UseGuards(DeviceAuthGuard) pending(@Req() req: DeviceRequest, @Query() q: { limit?: string; cursor?: string; classroomId?: string; labSessionId?: string; q?: string; sources?: string }) { return this.executions.queue(req.device, { ...q, limit: q.limit ? Number(q.limit) : undefined }); }
   /** Read only: everything approved in the open Lab Session(s) of this device's robot, in any state. Needs the device AND a signed-in Operator of its school. */
   @Get("lab-session") @UseGuards(DeviceAuthGuard, OperatorTokenGuard) labSession(@Req() req: DeviceRequest, @CurrentUser() user: AuthenticatedUser, @Query("sources") sources?: string) { return this.executions.labSession(req.device, user, sources); }
+  /** Read only: ended executions of this device's robot, limited to the classrooms the Operator manages. Outlives the Lab Session. */
+  @Get("history") @UseGuards(DeviceAuthGuard, OperatorTokenGuard) history(@Req() req: DeviceRequest, @CurrentUser() user: AuthenticatedUser, @Query("sources") sources?: string) { return this.executions.history(req.device, user, sources); }
   @Post(":id/claim") @HttpCode(200) @UseGuards(DeviceAuthGuard) claim(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.claim(req.device, id); }
   @Post(":id/heartbeat") @HttpCode(200) @UseGuards(DeviceAuthGuard) heartbeat(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string) { return this.executions.heartbeat(req.device, id); }
   @Post(":id/result") @HttpCode(200) @UseGuards(DeviceAuthGuard) result(@Req() req: DeviceRequest, @Param("id", ParseUUIDPipe) id: string, @Body() body: ExecutionResultDto) { return this.executions.result(req.device, id, body); }
