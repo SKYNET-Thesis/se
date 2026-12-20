@@ -19,13 +19,16 @@ describe('role-based course navigation', () => {
     expect(items.find(entry => entry.label === 'Quizzes')?.to).toBe('/teacher/quizzes');
   });
 
-  it('labels the Student robot page for a Student Web Only product (no "Control"), keeps its route and telemetry page, and leaves staff wording alone (P2-2)', () => {
-    const labels = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items);
-    const student = labels('student');
-    expect(student.map(entry => entry.label)).not.toContain('Robot Control & Practice');
-    expect(student.some(entry => /control/i.test(entry.label))).toBe(false);
-    expect(student.find(entry => entry.label === 'Robotics Practice')?.to).toBe('/lab');
-    for (const role of ['teacher', 'admin', 'school_admin'] as const) expect(labels(role).find(entry => entry.to === '/lab')?.label).toBe('Robot Control & Practice');
+  it('keeps the robot and registry pages out of the Student and Instructor menus, while their routes stay for existing links', () => {
+    const targets = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items).map(entry => entry.to);
+    for (const role of ['student', 'teacher', 'teaching_assistant'] as const) for (const to of ['/lab', '/ai-registry', '/teacher/vla-prompt']) expect(targets(role)).not.toContain(to);
+    for (const route of ['/lab', '/ai-registry', '/teacher/vla-prompt']) expect(matchesRoute(route)).toBe(true);
+    for (const role of ['admin', 'school_admin'] as const) expect(targets(role)).toContain('/lab');
+  });
+
+  it('gives the Instructor a read-only Model Catalogue named AI Models', () => {
+    expect(navigationByRole.teacher.flatMap(section => section.items).find(entry => entry.label === 'AI Models')?.to).toBe('/teacher/ai-models');
+    expect(matchesRoute('/teacher/ai-models')).toBe(true);
   });
 
   it('gives School Admins a Quizzes entry under Learning, so classroom quiz delivery is reachable without typing a URL', () => {
@@ -53,10 +56,10 @@ describe('navigation integrity', () => {
     expect(matchesRoute(route)).toBe(true);
   });
 
-  it('offers the read-only AI models & data registry to exactly the roles the SRS names (Student, Teacher, System Admin)', () => {
+  it('offers the read-only AI models & data registry menu to the System Admin only', () => {
     const has = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items).some(item => item.to === '/ai-registry');
-    expect([has('student'), has('teacher'), has('admin')]).toEqual([true, true, true]);
-    expect([has('school_admin'), has('teaching_assistant')]).toEqual([false, false]);
+    expect(has('admin')).toBe(true);
+    expect(['student', 'teacher', 'school_admin', 'teaching_assistant'].map(role => has(role as keyof typeof navigationByRole))).toEqual([false, false, false, false]);
     expect(matchesRoute('/ai-registry')).toBe(true);
   });
 });

@@ -47,7 +47,7 @@ function ReviewCount({ collapsed }: { collapsed: boolean }) {
   const pending = useCodingReviewBadge();
   if (pending <= 0) return null;
   const text = pending > 99 ? '99+' : String(pending);
-  return <span data-testid="coding-review-badge" aria-label={`${pending} waiting for review`} className={cn('rounded-full bg-danger px-1.5 text-[11px] font-semibold leading-5 text-on-accent', collapsed ? 'absolute right-1 top-0.5 min-w-[18px] text-center' : 'ml-auto min-w-[20px] text-center')}>{text}</span>;
+  return <span data-testid="coding-review-badge" aria-label={`${pending} waiting for review`} title={`${pending} waiting for your review. Opening a request does not clear it: publish feedback, request changes or reject.`} className={cn('rounded-full bg-danger px-1.5 text-[11px] font-semibold leading-5 text-on-accent', collapsed ? 'absolute right-1 top-0.5 min-w-[18px] text-center' : 'ml-auto min-w-[20px] text-center')}>{text}</span>;
 }
 
 const childActive = (pathname: string, child: { to: string; activePattern?: RegExp }) =>

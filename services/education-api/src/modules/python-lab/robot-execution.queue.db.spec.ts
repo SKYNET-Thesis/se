@@ -169,4 +169,23 @@ describeDb('real PostgreSQL F3.6 Operator approved-programs queue', () => {
     await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE robot_id=${w.robot.id}::uuid`;
     await expect(service.labSession(w.device, operator)).resolves.toMatchObject({ sessions: [], executions: [] });
   });
+
+  it('the history keeps ended runs after the Lab Session closed, only for a classroom this Operator manages', async () => {
+    if (!present) return;
+    const w = await classOfTen();
+    const robotControl = (vistaUserId: string) => ({ ...(w.teacher as object), vistaUserId, memberships: [{ organizationId: w.x.org.id, status: 'active', roleCode: 'instructor', permissions: ['robot.control'] }] }) as never;
+    const teacher = robotControl((w.teacher as unknown as { vistaUserId: string }).vistaUserId);
+    // managing a classroom is the delivery permission of the teacher's role, the same one the Web uses
+    const delivery = await db.permissions.upsert({ where: { code: 'learning.delivery.manage' }, create: { code: 'learning.delivery.manage' }, update: {} });
+    const [{ role_id }] = await db.$queryRaw<Array<{ role_id: string }>>`SELECT role_id FROM public.memberships WHERE user_id=${(w.teacher as unknown as { vistaUserId: string }).vistaUserId}::uuid`;
+    await db.role_permissions.create({ data: { role_id, permission_id: delivery.id } });
+    const done = await service.approve(w.teacher, w.submissions[0]!.id, { robotId: w.robot.id });
+    await service.approve(w.teacher, w.submissions[1]!.id, { robotId: w.robot.id });   // still waiting: never part of the history
+    await db.$executeRaw`UPDATE public.python_robot_executions SET state='COMPLETED', steps_done=2, finished_at=now() WHERE id=${done.id}::uuid`;
+    await db.$executeRaw`UPDATE public.classroom_lab_sessions SET state='released', ended_at=now() WHERE robot_id=${w.robot.id}::uuid`;
+
+    const view = await service.history(w.device, teacher);
+    expect((view.executions as Array<{ id: string; state: string; started: boolean }>).map((e) => [e.id, e.state, e.started])).toEqual([[done.id, 'COMPLETED', false]]);
+    await expect(service.history(w.device, robotControl(randomUUID()))).resolves.toEqual({ executions: [], truncated: false });
+  });
 });

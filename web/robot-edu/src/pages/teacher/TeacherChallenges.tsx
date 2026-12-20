@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PlusIcon, PuzzleIcon, Trash2Icon } from 'lucide-react';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Dialog } from '../../components/ui/Dialog';
@@ -44,7 +45,7 @@ export function TeacherChallenges() {
         <div className="mt-6 rounded-lg border border-dashed border-line p-10 text-center"><PuzzleIcon className="mx-auto h-8 w-8 text-ink-subtle" /><p className="mt-2 font-medium text-ink">No challenges yet</p><p className="text-sm text-ink-muted">Create one to build your own auto-graded Blockly lab.</p></div>) : null}
       <ul className="mt-6 space-y-3">{list.data?.map((c) => (
         <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4" data-testid="challenge-row">
-          <div><p className="font-medium text-ink">{c.title}</p><p className="mt-0.5 text-xs text-ink-muted"><span data-testid="challenge-status">{c.status === 'published' ? 'Published' : 'Draft'}</span> · {c.ruleCount} {c.ruleCount === 1 ? 'rule' : 'rules'} · {c.allowedBlocks.map(blockLabel).join(', ')} · used by {c.assignmentCount} {c.assignmentCount === 1 ? 'assignment' : 'assignments'}</p></div>
+          <div><p className="font-medium text-ink">{c.title}</p><p className="mt-0.5 text-xs text-ink-muted"><span data-testid="challenge-status"><Badge tone={c.status === 'published' ? 'ok' : 'warn'}>{c.status === 'published' ? 'Published' : 'Draft'}</Badge></span> · {c.ruleCount} {c.ruleCount === 1 ? 'rule' : 'rules'} · {c.allowedBlocks.map(blockLabel).join(', ')} · used by {c.assignmentCount} {c.assignmentCount === 1 ? 'assignment' : 'assignments'}</p></div>
           <div className="flex gap-2">
             {c.assignmentCount === 0 ? <Button variant="secondary" size="sm" onClick={() => setEditing(c.id)} aria-label={`Edit ${c.title}`}>Edit</Button> : null}
             {c.status === 'published' && c.assignmentCount === 0 ? <Button variant="secondary" size="sm" disabled={unpublish.isPending} onClick={() => unpublish.mutate(c.id)} aria-label={`Unpublish ${c.title}`}>Unpublish</Button> : null}
