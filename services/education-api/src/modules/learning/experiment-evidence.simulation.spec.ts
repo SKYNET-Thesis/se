@@ -70,7 +70,7 @@ describe('evidence of a real simulation', () => {
 
   it('physical classification of the same run is never stored on this simulation-only path', async () => {
     process.env.VISTA_PHYSICAL_RUNTIME_MODES = 'so101_follower';
-    const h = harness(scope({ runtime_adapter_mode: 'so101_follower', simulation_verified: true }));
+    const h = harness(scope({ runtime_adapter_mode: 'so101_follower', simulation_verified: true, physical_verified: true }));
     await expect(h.svc.persistTelemetry('e', frame())).resolves.toEqual({ availability: 'unavailable' });
     expect(h.stored.body).toBeUndefined();
   });

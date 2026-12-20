@@ -4,7 +4,7 @@ import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface
 import { ExperimentEvidenceStorage } from "./experiment-evidence.storage";
 import { classifyExecution } from "./execution-provenance";
 
-interface EvidenceScope { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; execution_mode: string; runtime_adapter_mode: string | null; simulation_verified: boolean | null; simulation: Record<string, unknown> | null; }
+interface EvidenceScope { experiment_id: string; learner_user_id: string; classroom_id: string; organization_id: string; assignment_id: string; execution_mode: string; runtime_adapter_mode: string | null; physical_verified?: boolean | null; simulation_verified: boolean | null; simulation: Record<string, unknown> | null; }
 
 /** What an independent verifier needs to replay a verified simulation run; nothing else of the persisted verdict is copied into the evidence. */
 const simulationSummary = (value: Record<string, unknown> | null) => value ? {
@@ -24,7 +24,7 @@ export class ExperimentEvidenceService {
     const rows = await this.prisma.$queryRaw<EvidenceScope[]>`
       SELECT e.id AS experiment_id,e.learner_user_id,(e.input_snapshot->>'classroomId') AS classroom_id,cs.organization_id,s.assignment_id,
         e.execution_mode,(e.input_snapshot->>'runtimeAdapterMode') AS runtime_adapter_mode,
-        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified,(e.output_snapshot->'simulation') AS simulation
+        ((e.output_snapshot->'simulation'->>'verified') = 'true') AS simulation_verified,((e.output_snapshot->'physical'->>'verified') = 'true') AS physical_verified,(e.output_snapshot->'simulation') AS simulation
       FROM public.learning_experiments e JOIN public.control_sessions cs ON cs.id=e.control_session_id
       JOIN public.learning_submissions s ON s.id=e.submission_id AND s.learner_user_id=e.learner_user_id
       WHERE e.id=${experimentId}::uuid AND e.status='succeeded' AND e.execution_mode='real_robot'
@@ -35,7 +35,7 @@ export class ExperimentEvidenceService {
     if (!scope || !scope.classroom_id) return { availability: "unavailable" as const };
     // The execution source is decided ONLY here, from what the server persisted when the run started (execution mode and the adapter mode the runtime reported). The telemetry
     // frame and the browser cannot influence it. This path stores simulation telemetry only: an execution classified as physical never produces this artifact.
-    const runtimeProvenance = classifyExecution({ executionMode: scope.execution_mode, runtimeMode: scope.runtime_adapter_mode, simulationVerified: scope.simulation_verified === true && scope.simulation !== null && typeof scope.simulation === "object" });   // a flag without the stored proof summary never counts
+    const runtimeProvenance = classifyExecution({ executionMode: scope.execution_mode, runtimeMode: scope.runtime_adapter_mode, simulationVerified: scope.simulation_verified === true && scope.simulation !== null && typeof scope.simulation === "object", physicalVerified: scope.physical_verified === true });   // a flag without the stored proof summary never counts
     if (runtimeProvenance === "PHYSICAL_ROBOT") return { availability: "unavailable" as const };
     const simulation = runtimeProvenance === "SIMULATION" ? simulationSummary(scope.simulation) : undefined;
     const old = await this.prisma.$queryRaw<Artifact[]>`

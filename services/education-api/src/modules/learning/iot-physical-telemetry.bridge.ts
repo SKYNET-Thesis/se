@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { classifyExecution } from "./execution-provenance";
+import { isDeclaredPhysicalMode } from "./execution-provenance";
 import { SO101_JOINTS } from "./iot-telemetry.bridge";
 
 /**
@@ -79,7 +79,8 @@ export class IotPhysicalTelemetryBridge {
     if (!policy.userIds.has(String(row.learner_user_id).toLowerCase())) return this.drop("user_not_authorized");
     if (row.state !== "acknowledged" && row.state !== "executing") return this.drop("command_not_active");
     // Provenance comes from what the server persisted when it accepted the start, judged by the deployment's declared physical modes.
-    if (classifyExecution({ executionMode: row.execution_mode, runtimeMode: row.runtime_mode }, { ...this.env, VISTA_PHYSICAL_RUNTIME_MODES: [...policy.runtimeModes].join(",") }) !== "PHYSICAL_ROBOT") return this.drop("not_physical_provenance");
+    // Relay is gated on the DECLARED physical adapter mode of a real_robot run inside the commissioning window; the PHYSICAL_ROBOT label itself is decided later, by the verified attestation.
+    if (row.execution_mode !== "real_robot" || !isDeclaredPhysicalMode(row.runtime_mode, { ...this.env, VISTA_PHYSICAL_RUNTIME_MODES: [...policy.runtimeModes].join(",") })) return this.drop("not_physical_provenance");
     if (!row.runtime_mode || row.runtime_mode !== event.adapterMode) return this.drop("adapter_mismatch");
 
     this.remember(commandId, sequence);
