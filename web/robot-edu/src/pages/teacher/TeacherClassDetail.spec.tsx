@@ -64,6 +64,18 @@ describe('TeacherClassDetail', () => {
     expect(summary).toBe('Active students1Published assignments1Awaiting your review1Open quizzes0');
   });
 
+  it('does not list students who were removed from the class', async () => {
+    const students = () => [...container.querySelectorAll('section div')].find((d) => d.querySelector(':scope > h2')?.textContent === 'Students')?.textContent;
+    mocks.students.mockResolvedValue([{ id: 'm1', full_name: 'Still Here', status: 'active' }, { id: 'm2', full_name: 'Was Removed', status: 'removed' }]);
+    await mount();
+    expect(students()).toContain('Still Here');
+    expect(students()).not.toContain('Was Removed');
+    await act(async () => root.unmount()); root = createRoot(container);
+    mocks.students.mockResolvedValue([{ id: 'm2', full_name: 'Was Removed', status: 'removed' }]);
+    await mount();
+    expect(students()).toContain('No students in this classroom.');
+  });
+
   it('offers Publish only for a draft, and never publishes by itself', async () => {
     await mount();
     const publish = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'Publish');
