@@ -19,7 +19,8 @@ export interface AssignmentRow {
   courseTitle: string;
   status: string;
   dueAt: string | null;
-  createdOrder: number;
+  /** When the assignment was added to the classroom; null on an older API. */
+  createdAt: string | null;
   /** Active students with an active enrollment (eligible to receive the assignment); falls back to classroom members on an older API. */
   assignedStudents: number;
   /** Submitted attempts (one final submission per attempt). */
@@ -39,7 +40,7 @@ export interface ClassroomAssignmentsInput {
 
 export function buildAssignmentRows(groups: ClassroomAssignmentsInput[]): AssignmentRow[] {
   // Question Bank quiz deliveries are managed (and auto-graded) under Quizzes, never as rubric-reviewed assignments.
-  return groups.flatMap(({ classroom, assignments, submissions, courseByLesson }) => assignments.filter((assignment) => assignmentKind(assignment.constraints) !== 'quiz').map((assignment, index) => {
+  return groups.flatMap(({ classroom, assignments, submissions, courseByLesson }) => assignments.filter((assignment) => assignmentKind(assignment.constraints) !== 'quiz').map((assignment) => {
     const own = submissions?.filter((item) => item.assignment_id === assignment.assignment_id);
     const assessed = own?.filter((item) => item.review_status === 'assessed').length;
     return {
@@ -55,7 +56,7 @@ export function buildAssignmentRows(groups: ClassroomAssignmentsInput[]): Assign
       courseTitle: courseByLesson?.[assignment.lesson_id ?? ''] ?? '',
       status: assignment.status,
       dueAt: assignment.due_at ?? null,
-      createdOrder: index,
+      createdAt: assignment.created_at ?? null,
       assignedStudents: classroom.enrolled_student_count ?? classroom.student_count ?? 0,
       submitted: own ? own.length : null,
       assessed: own ? assessed ?? 0 : null,
@@ -96,7 +97,8 @@ export function sortAssignmentRows(rows: AssignmentRow[], sort: AssignmentSortKe
     case 'status': return copy.sort((a, b) => (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || byTitle(a, b));
     case 'needs-review': return copy.sort((a, b) => (b.needsReview ?? -1) - (a.needsReview ?? -1) || byTitle(a, b));
     case 'due': return copy.sort((a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || byTitle(a, b));
-    default: return copy; // the API already returns newest first per classroom
+    // Across all classrooms: the API only orders within one classroom. Rows without a date go last and keep the API order.
+    default: return copy.sort((a, b) => (b.createdAt ? Date.parse(b.createdAt) : 0) - (a.createdAt ? Date.parse(a.createdAt) : 0));
   }
 }
 
