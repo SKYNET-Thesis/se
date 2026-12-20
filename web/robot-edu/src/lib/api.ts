@@ -108,7 +108,7 @@ export interface ApiEnrollmentSync { classrooms: number; enrolled: number }
 export interface ApiAssignmentAcademic { assignmentId: string; difficulty: string | null; assignmentType: string | null; passScore: number | null; gradingMethod: string | null; learningObjectives: string[]; maxScore: number | null }
 export interface ApiCatalogCourse { classroomId: string; classroomName: string; schoolName: string; courseId: string; title: string; description: string | null; level: string | null; levelLabel: string | null; tags: string[]; prerequisites: Array<{ id: string; title: string; completed: boolean }>; capacity: number | null; seatsLeft: number | null; enrollmentOpensAt?: string | null; enrollmentClosesAt?: string | null; offeringSeatsLeft?: number | null; eligible: boolean; reasons: string[]; reasonCodes?: string[] }
 export interface ApiLearningPath {
-  courses: Array<{ id: string; title: string; description: string | null; level: string | null; levelLabel: string | null; tags: string[]; totalLessons: number; completedLessons: number; progressPercent: number;
+  courses: Array<{ id: string; title: string; description: string | null; level: string | null; levelLabel: string | null; tags: string[]; totalLessons: number; completedLessons: number; progressPercent: number; completedActivities?: number; totalActivities?: number;
     state: 'completed' | 'in_progress' | 'available' | 'locked'; unmetPrerequisites: Array<{ id: string; title: string; enrolled: boolean }>; lockedReason: string | null }>;
   recommendedNext: { id: string; title: string; level: string | null; reason: string } | null;
   levels: Array<{ code: string; label: string; total: number; completed: number }>;
@@ -146,6 +146,7 @@ export interface CoursePathLesson {
   summary: string | null;
   learningItems: string[];
   estimatedMinutes: number | null;
+  activityProgress?: { completed: number; total: number };
 }
 
 export interface CoursePathResponse {
@@ -162,9 +163,26 @@ export interface CoursePathResponse {
     /** Course-level prerequisites not yet completed; when non-empty every unfinished module is locked. */
     unmetPrerequisites?: Array<{ id: string; title: string }>;
   };
+  /** Activity-based: required activities completed / required activities (a legacy course keeps its module-based figure, `progress.basis === 'lessons'`). */
   progressPercent: number;
+  progress?: { basis: 'activities' | 'lessons'; completedActivities: number | null; totalActivities: number | null; completedModules: number; totalModules: number };
+  status?: 'not_started' | 'in_progress' | 'completed';
   currentLessonId: string | null;
   lessons: CoursePathLesson[];
+}
+
+/** A Guided Practice opened from a Lesson: the practical TEMPLATE of the activity. Read-only; running it never creates an attempt, submission or grade. */
+export interface ApiLessonPractice {
+  activityId: string; activityType: string; activityTitle: string; required: boolean;
+  courseId: string; courseTitle: string; lessonId: string; lessonTitle: string; lessonRef: string; organizationId: string; classroomId: string;
+  assignment: { id: string; title: string; instructions: string; difficulty: string | null; passScore: number | null; gradingMethod: string | null; learningObjectives: string[] };
+  template: { language: 'python' | 'blockly'; starterCode?: string; starterWorkspace?: Record<string, unknown>; simulationCriteria?: unknown; hints: string[]; hintsEnabled: boolean };
+  objectives: Array<{ code: string; description: string }>;
+  rubric: Array<{ title: string; description: string | null; maxPoints: number }>;
+  mode: 'lesson_practice' | 'classroom_assignment';
+  completesActivity: boolean; graded: false;
+  delivery: { delivered: boolean; classroomAssignmentId: string | null };
+  notice: { code: 'LESSON_PRACTICE' | 'DELIVERED' | 'ASSIGNMENT_NOT_DELIVERED'; message: string };
 }
 
 export interface ApiActivityProgress {
@@ -551,6 +569,7 @@ export interface QuizResultAnalytics {
 export const progressionApi = {
   quizResult: (attemptId: string, token: string) => apiGet<QuizResultAnalytics>(`/me/attempts/${attemptId}/quiz-result`, token),
   coursePath: (courseId: string, token: string) => apiGet<CoursePathResponse>(`/me/courses/${courseId}/path`, token),
+  activityPractice: (activityId: string, token: string) => apiGet<ApiLessonPractice>(`/me/activities/${activityId}/practice`, token),
   activityProgress: (courseId: string, token: string) => apiGet<ApiCourseActivityProgress>(`/me/courses/${courseId}/activity-progress`, token),
   completeActivity: (activityId: string, token: string) => apiRequest<ApiActivityProgress>(`/me/activities/${activityId}/complete`, token, 'POST'),
   quizzes: (token: string) => apiGet<ApiStudentQuiz[]>("/me/quizzes", token),
@@ -970,7 +989,7 @@ export const organizationApi = {
 export interface ApiLearnerLessons { learnerUserId: string; fullName: string | null; lessons: Array<{ lessonId: string; ordinal: number; title: string; status: string; completedAt: string | null; /** Deprecated, unchanged meaning: highest evaluated score of the lesson in this class. */ bestQuizScore?: number | null; attempts: number; assignments: ApiLessonResult[] }> }
 export interface ApiLessonResult { assignmentId: string; title: string; type: 'quiz' | 'rubric'; quiz: { bestScore: number | null; latestScore: number | null; passed: boolean | null; evaluatedAttempts: number } | null; rubric: { official: ApiOfficialGrade | null; latestSubmission: 'none' | 'awaiting_grade' | 'graded' } | null }
 export interface ApiQuizResult { attemptId: string; learnerUserId: string; fullName: string | null; quizTitle: string; attemptNumber: number; score: number | null; passed: boolean | null; passPercent: number | null; earnedPoints: number | null; possiblePoints: number | null; submittedAt: string | null }
-export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; attemptsSubmitted: number; /** Deprecated, unchanged meaning: highest evaluated score of this class. */ bestScore?: number | null; quizzesPassed: number; quizzesApplicable: number; rubricsGraded: number; rubricsApplicable: number; latestOfficialGrade: (ApiOfficialGrade & { assignmentId: string; title: string }) | null; lastActivityAt: string | null }
+export interface ApiLearnerProgress { learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; progressPercent: number; activitiesCompleted?: number; activitiesTotal?: number; attemptsSubmitted: number; /** Deprecated, unchanged meaning: highest evaluated score of this class. */ bestScore?: number | null; quizzesPassed: number; quizzesApplicable: number; rubricsGraded: number; rubricsApplicable: number; latestOfficialGrade: (ApiOfficialGrade & { assignmentId: string; title: string }) | null; lastActivityAt: string | null }
 export interface ApiRubricConfig { assignmentId: string; criteria: Array<{ id: string; title: string; description: string | null; maxPoints: number; ordinal: number; descriptors?: string[] | null }>; editable: boolean; lockedReason: string | null; totalPoints: number }
 export const assignmentApi = {
   unpublish: (classroomId:string,assignmentId:string,token:string) => apiRequest<{id:string;status:string}>(`/classrooms/${classroomId}/assignments/${assignmentId}/unpublish`,token,'POST'),

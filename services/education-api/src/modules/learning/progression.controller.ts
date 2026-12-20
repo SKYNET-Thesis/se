@@ -8,13 +8,14 @@ import { SubmitKnowledgeCheckDto } from "./dto/submit-knowledge-check.dto";
 import { ProgressionService } from "./progression.service";
 import { ActivityProgressService } from './activity-progress.service';
 import { QuizResultService } from './quiz-result.service';
+import { LessonPracticeService } from './lesson-practice.service';
 
 @ApiTags("Learning progression")
 @ApiBearerAuth()
 @UseGuards(SupabaseAuthGuard)
 @Controller()
 export class ProgressionController {
-  constructor(private readonly progression: ProgressionService, private readonly activityProgress: ActivityProgressService, private readonly quizResults: QuizResultService) {}
+  constructor(private readonly progression: ProgressionService, private readonly activityProgress: ActivityProgressService, private readonly quizResults: QuizResultService, private readonly lessonPractice: LessonPracticeService) {}
 
   /** Learner's own released quiz result with analytics and deterministic review recommendations (read-only). */
   @Get('me/attempts/:attemptId/quiz-result')
@@ -27,6 +28,12 @@ export class ProgressionController {
     return this.activityProgress.courseProgress(user, courseId);
   }
 
+  /** The practical template of a Guided Practice activity, for the enrolled learner. Read-only: no attempt, submission or grade is created. */
+  @Get('me/activities/:activityId/practice')
+  activityPractice(@CurrentUser() user: AuthenticatedUser, @Param('activityId', ParseUUIDPipe) activityId: string) {
+    return this.lessonPractice.forActivity(user, activityId);
+  }
+
   @Post('me/activities/:activityId/complete')
   completeActivity(@CurrentUser() user: AuthenticatedUser, @Param('activityId') activityId: string, @Body() body: unknown) {
     if (body && (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length > 0)) {
@@ -37,7 +44,7 @@ export class ProgressionController {
 
   @Get("me/courses/:courseId/path")
   coursePath(@CurrentUser() user: AuthenticatedUser, @Param("courseId", ParseUUIDPipe) courseId: string) {
-    return this.progression.coursePath(user, courseId);
+    return this.activityProgress.coursePathWithProgress(user, courseId);
   }
 
   @Get("me/quizzes")

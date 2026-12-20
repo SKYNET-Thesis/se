@@ -1,6 +1,7 @@
 import { summarizeRubric, type RubricCriterionInput } from "./rubric-score";
 import { latestSubmissionState, newestFirst, officialRubricGrade, quizResult, type PolicyAttempt } from "./grading-policy";
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { ActivityProgressService } from "./activity-progress.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { LearningScopeService } from "./learning-scope.service";
@@ -28,7 +29,7 @@ const officialView = (attempts: PolicyAttempt[]) => {
 /** Read models composed from authoritative learning records; no derived grades. */
 @Injectable()
 export class LearningInsightsService {
-  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService) {}
+  constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService, @Optional() private readonly activityProgress?: ActivityProgressService) {}
 
   async organization(user: AuthenticatedUser, organizationId: string) {
     await this.assertOrganization(user, organizationId);
@@ -86,8 +87,8 @@ export class LearningInsightsService {
    */
   async learnerProgress(user: AuthenticatedUser, classroomId: string) {
     await this.scope.assertTeacherClassroomPermission(user, classroomId, ["learning.work.review"]);
-    const rows = await this.prisma.$queryRaw<Array<{ learnerUserId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; attemptsSubmitted: number; bestScore: number | null; lastActivityAt: Date | null }>>`
-      SELECT u.id AS "learnerUserId",u.full_name AS "fullName",u.email,
+    const rows = await this.prisma.$queryRaw<Array<{ learnerUserId: string; courseId: string; fullName: string | null; email: string | null; lessonCount: number; lessonsCompleted: number; attemptsSubmitted: number; bestScore: number | null; lastActivityAt: Date | null }>>`
+      SELECT u.id AS "learnerUserId",e.course_id AS "courseId",u.full_name AS "fullName",u.email,
         (SELECT COUNT(*)::int FROM public.learning_lessons l WHERE l.course_id=e.course_id) AS "lessonCount",
         (SELECT COUNT(*)::int FROM public.learning_lesson_progress lp JOIN public.learning_lessons l ON l.id=lp.lesson_id
           WHERE l.course_id=e.course_id AND lp.learner_user_id=e.learner_user_id AND lp.status='completed') AS "lessonsCompleted",
@@ -102,7 +103,9 @@ export class LearningInsightsService {
       WHERE e.classroom_id=${classroomId}::uuid AND e.status='active' ORDER BY u.full_name NULLS LAST,u.id`;
     const deliveries = await this.applicableDeliveries(classroomId);
     const attempts = byLearnerDelivery(await this.classroomAttempts(classroomId));
-    return rows.map((r) => {
+    const activity = await Promise.all(rows.map((r) => this.activityProgress?.courseCounts(r.learnerUserId, r.courseId).catch(() => null) ?? null));
+    return rows.map((r, index) => {
+      const counts = activity[index] ?? null;
       const mine = deliveries.filter((d) => d.learnerUserId === r.learnerUserId);
       const attemptsOf = (d: ApplicableDelivery) => attempts.get(`${r.learnerUserId}:${d.deliveryId}`) ?? [];
       const quizzes = mine.filter((d) => d.kind === "knowledge_check");
@@ -114,7 +117,9 @@ export class LearningInsightsService {
       const latestGrade = grades.sort((a, b) => new Date(b.releasedAt).getTime() - new Date(a.releasedAt).getTime())[0] ?? null;
       return {
         ...r,
-        progressPercent: r.lessonCount ? Math.round(r.lessonsCompleted / r.lessonCount * 100) : 0,
+        // Activity-based (required activities completed / required activities); a legacy course keeps lessons completed / lessons.
+        progressPercent: counts && counts.total > 0 ? counts.percent : r.lessonCount ? Math.round(r.lessonsCompleted / r.lessonCount * 100) : 0,
+        ...(counts && counts.total > 0 ? { activitiesCompleted: counts.completed, activitiesTotal: counts.total } : {}),
         quizzesPassed: quizzes.filter((d) => quizResult(attemptsOf(d)).passed === true).length,
         quizzesApplicable: quizzes.length,
         rubricsGraded: grades.length,

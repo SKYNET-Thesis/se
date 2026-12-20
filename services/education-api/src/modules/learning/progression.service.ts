@@ -271,12 +271,24 @@ export class ProgressionService {
     return result;
   }
 
-  private async questionBankLessonReady(db: QueryDb, learnerId: string, lessonId: string, assignmentId: string): Promise<boolean> {
+  private questionBankLessonReady(db: QueryDb, learnerId: string, lessonId: string, assignmentId: string): Promise<boolean> {
+    return this.lessonActivitiesReady(db, learnerId, lessonId, assignmentId);
+  }
+
+  /**
+   * Activity-based completion: a lesson is complete when EVERY required published activity has its own evidence. Reading, video and demonstration
+   * need the learner's completion record; a Guided Practice needs a passing lesson-context simulation (or the classroom chain once delivered);
+   * simulation and challenge activities need the classroom chain; a quiz needs its passing attempt.
+   * `quizAssignmentId` additionally requires that quiz to be one of the lesson's required activities (the quiz-submission trigger).
+   */
+  async lessonActivitiesReady(db: QueryDb, learnerId: string, lessonId: string, quizAssignmentId?: string): Promise<boolean> {
+    const assignmentId = quizAssignmentId ?? '';
     const activities = await db.$queryRaw<Array<{ id: string; type: string; assignment_id: string | null }>>`
       SELECT a.id,a.type,CASE WHEN a.content_ref->>'kind'='assignment' THEN a.content_ref->>'id' ELSE NULL END AS assignment_id
       FROM public.learning_activities a JOIN public.learning_sections s ON s.id=a.section_id AND s.status='published'
       WHERE s.lesson_id=${lessonId}::uuid AND a.status='published' AND a.required=true`;
-    if (!activities.some((activity) => activity.type === 'knowledge_check' && activity.assignment_id === assignmentId)) return false;
+    if (!activities.length) return false;
+    if (quizAssignmentId && !activities.some((activity) => activity.type === 'knowledge_check' && activity.assignment_id === assignmentId)) return false;
     for (const activity of activities) {
       if (activity.type === 'reading' || activity.type === 'video' || activity.type === 'demonstration') {
         const progress = await db.$queryRaw<Array<{ id: string }>>`
@@ -291,6 +303,7 @@ export class ProgressionService {
             AND att.status='evaluated' AND att.result_snapshot->>'passed'='true' LIMIT 1`;
         if (!passed.length) return false;
       } else if (['guided_practice', 'simulation', 'challenge'].includes(activity.type) && activity.assignment_id) {
+        if (activity.type === 'guided_practice' && await this.hasLessonPracticePass(db, learnerId, activity.id)) continue;
         const passed = await db.$queryRaw<Array<{ id: string }>>`
           SELECT se.id FROM public.learning_submissions sub
           JOIN public.learning_symbolic_evaluations se ON se.submission_id=sub.id
@@ -308,6 +321,25 @@ export class ProgressionService {
       } else return false;
     }
     return true;
+  }
+
+  /** A completed MuJoCo run of the activity's practical, opened from the Lesson, whose server-side verdict is PASS. */
+  async hasLessonPracticePass(db: QueryDb, learnerId: string, activityId: string): Promise<boolean> {
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT j.id FROM public.python_lab_jobs j
+      WHERE j.learner_user_id=${learnerId}::uuid AND j.state='COMPLETED'
+        AND j.result->'practiceContext'->>'activityId'=${activityId}
+        AND j.result->'evaluation'->>'verdict'='PASS' LIMIT 1`;
+    return rows.length > 0;
+  }
+
+  /** Completes the lesson when its last required activity just got evidence; otherwise only marks it in progress. Idempotent. */
+  async completeLessonWhenActivitiesDone(db: QueryDb, learnerId: string, lessonId: string): Promise<ProgressionProjection> {
+    if (!(await this.lessonActivitiesReady(db, learnerId, lessonId))) {
+      await this.markLessonInProgress(db, learnerId, lessonId);
+      return { completedLessonId: null, newlyUnlockedLessonIds: [] };
+    }
+    return this.completeLesson(db, learnerId, lessonId);
   }
 
   async projectSymbolicPass(db: QueryDb, user: AuthenticatedUser, input: SymbolicProjectionInput): Promise<ProgressionProjection> {
@@ -452,7 +484,7 @@ export class ProgressionService {
         NULLIF(l.content->>'estimatedMinutes','')::int AS estimated_minutes,
         COALESCE(jsonb_agg(jsonb_build_object(
           'lessonId',pre.id,'title',pre.title,'required',pr.required,'minimumScore',pr.minimum_score,
-          'status',pre_progress.status,'progressPercent',pre_score.score
+          'status',pre_progress.status,'progressPercent',COALESCE(pre_score.score,${completionScore(user.vistaUserId, Prisma.sql`pre.id`, Prisma.sql`pre_progress`)})
         ) ORDER BY pre.ordinal) FILTER (WHERE pr.prerequisite_lesson_id IS NOT NULL),'[]'::jsonb) AS prerequisites
       FROM public.learning_lessons l
       LEFT JOIN public.learning_lesson_progress lp ON lp.lesson_id=l.id AND lp.learner_user_id=${user.vistaUserId}::uuid
@@ -517,7 +549,7 @@ export class ProgressionService {
   async assertPrerequisites(db: QueryDb, learnerId: string, lessonId: string, options: { courseLevel?: boolean; classroomId?: string } = {}): Promise<void> {
     // One query: the lesson's own prerequisite rows (NULL row when it has none) plus the owning course's unmet course-level prerequisites.
     const rows = await db.$queryRaw<Array<{ prerequisite_lesson_id: string | null; title: string | null; minimum_score: number | string | null; status: string | null; progress_percent: number | string | null; unmet_courses?: unknown }>>`
-      SELECT pr.prerequisite_lesson_id,pre.title,pr.minimum_score,lp.status,score.score AS progress_percent,
+      SELECT pr.prerequisite_lesson_id,pre.title,pr.minimum_score,lp.status,COALESCE(score.score,${completionScore(learnerId, Prisma.sql`pre.id`, Prisma.sql`lp`)}) AS progress_percent,
         ${options.courseLevel === false ? Prisma.sql`'[]'::jsonb` : unmetCoursePrerequisitesSql(Prisma.sql`cur.course_id`, learnerId, prerequisitePolicyFromEnv(), Prisma.sql`cur.id`)} AS unmet_courses
       FROM public.learning_lessons cur
       LEFT JOIN public.learning_lesson_prerequisites pr ON pr.lesson_id=cur.id AND pr.required=true
@@ -568,7 +600,7 @@ export class ProgressionService {
               JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
               WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=required.prerequisite_lesson_id AND attempt.status='evaluated'
                 AND ${prerequisiteClassScope(learnerId, classroomId)}
-            ),-1)<required.minimum_score))
+            ),${completionScore(learnerId, Prisma.sql`required.prerequisite_lesson_id`, Prisma.sql`progress`)},-1)<required.minimum_score))
         )
         AND NOT EXISTS (
           SELECT 1 FROM public.learning_lesson_progress progress
@@ -585,6 +617,21 @@ export class ProgressionService {
         status=CASE WHEN learning_lesson_progress.status='completed' THEN 'completed' ELSE 'in_progress' END,
         started_at=COALESCE(learning_lesson_progress.started_at,now()),updated_at=now()`;
   }
+}
+
+/**
+ * Score of a COMPLETED prerequisite module that has no scored work at all (e.g. a module made of readings and Guided Practice, whose evidence is
+ * activity completion): its progress percent (100). `minimum_score` is a percent (0-100), the scale of `attempt.score`; a 10-point rubric must be
+ * converted to its percentage first. The fallback never replaces a real score: once the learner has any evaluated, scored attempt in the module (in any
+ * class), only the class-scoped attempt score counts, so a low or foreign-class score still blocks.
+ */
+function completionScore(learnerId: string, lessonId: Prisma.Sql, progress: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(CASE WHEN ${progress}.status='completed' AND NOT EXISTS (
+      SELECT 1 FROM public.learning_assignment_attempts scored
+      JOIN public.learning_classroom_assignments scored_ca ON scored_ca.id=scored.classroom_assignment_id
+      JOIN public.learning_assignments scored_a ON scored_a.id=scored_ca.assignment_id
+      WHERE scored.learner_user_id=${learnerId}::uuid AND scored_a.lesson_id=${lessonId} AND scored.status='evaluated' AND scored.score IS NOT NULL
+    ) THEN ${progress}.progress_percent END)`;
 }
 
 /**

@@ -5,6 +5,7 @@ import { SupabaseAuthGuard } from "../identity/auth/supabase-auth.guard";
 import { ProgressionController } from "./progression.controller";
 import { ProgressionService } from "./progression.service";
 import { ActivityProgressService } from './activity-progress.service';
+import { LessonPracticeService } from './lesson-practice.service';
 import { QuizResultService } from './quiz-result.service';
 
 const user = { authUserId: "auth-1", vistaUserId: "user-1", email: "learner@vista.test", status: "active", systemRoleCodes: [], systemPermissions: [], memberships: [] };
@@ -19,15 +20,16 @@ describe("ProgressionController HTTP contract", () => {
     submitKnowledgeCheck: jest.fn(),
     resolveQualifiedL4ProgramVersion: jest.fn(),
   };
-  const activityProgress = { courseProgress: jest.fn(), completeSelfReport: jest.fn() };
+  const activityProgress = { courseProgress: jest.fn(), completeSelfReport: jest.fn(), coursePathWithProgress: jest.fn() };
+  const lessonPractice = { forActivity: jest.fn() };
   const quizResults = { result: jest.fn() };
   beforeAll(async () => {
-    const module = await Test.createTestingModule({ controllers: [ProgressionController], providers: [{ provide: ProgressionService, useValue: progression }, { provide: ActivityProgressService, useValue: activityProgress }, { provide: QuizResultService, useValue: quizResults }] }).overrideGuard(SupabaseAuthGuard).useClass(Guard).compile();
+    const module = await Test.createTestingModule({ controllers: [ProgressionController], providers: [{ provide: ProgressionService, useValue: progression }, { provide: ActivityProgressService, useValue: activityProgress }, { provide: QuizResultService, useValue: quizResults }, { provide: LessonPracticeService, useValue: lessonPractice }] }).overrideGuard(SupabaseAuthGuard).useClass(Guard).compile();
     app = module.createNestApplication(); app.setGlobalPrefix("api/v1"); app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true })); await app.init();
   });
   afterAll(async () => app.close());
   beforeEach(() => {
-    progression.coursePath.mockReset();
+    progression.coursePath.mockReset(); activityProgress.coursePathWithProgress.mockReset(); lessonPractice.forActivity.mockReset();
     progression.myQuizzes.mockReset();
     progression.submitKnowledgeCheck.mockReset();
     progression.resolveQualifiedL4ProgramVersion.mockReset();
@@ -71,9 +73,17 @@ describe("ProgressionController HTTP contract", () => {
   });
 
   it("routes authenticated course path reads", async () => {
-    progression.coursePath.mockResolvedValue({ course: { id: uuid, title: "Robotics Fundamentals" }, progressPercent: 0, currentLessonId: "lesson-1", lessons: [] });
+    activityProgress.coursePathWithProgress.mockResolvedValue({ course: { id: uuid, title: "Robotics Fundamentals" }, progressPercent: 0, currentLessonId: "lesson-1", lessons: [] });
     await request(app.getHttpServer()).get(`/api/v1/me/courses/${uuid}/path`).set("Authorization", "Bearer token").expect(200);
-    expect(progression.coursePath).toHaveBeenCalledWith(user, uuid);
+    expect(activityProgress.coursePathWithProgress).toHaveBeenCalledWith(user, uuid);
+  });
+
+  it("routes the practical template of a lesson activity, authenticated and by UUID only", async () => {
+    lessonPractice.forActivity.mockResolvedValue({ activityId: uuid, graded: false });
+    await request(app.getHttpServer()).get(`/api/v1/me/activities/${uuid}/practice`).expect(401);
+    await request(app.getHttpServer()).get("/api/v1/me/activities/not-a-uuid/practice").set("Authorization", "Bearer token").expect(400);
+    await request(app.getHttpServer()).get(`/api/v1/me/activities/${uuid}/practice`).set("Authorization", "Bearer token").expect(200);
+    expect(lessonPractice.forActivity).toHaveBeenCalledWith(user, uuid);
   });
 
   it("validates knowledge-check answers and never accepts a client PASS field", async () => {

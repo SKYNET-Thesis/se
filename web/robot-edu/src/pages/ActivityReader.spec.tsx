@@ -539,7 +539,8 @@ describe('ActivityReader loading isolation', () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain('Wave twice.');
-    expect(container.textContent).toContain('Open practice workspace');
+    // no dead button: when the practice cannot be opened the page says so
+    expect(container.textContent).toContain('The practice workspace is not available');
     expect(container.textContent).not.toContain('Target A');
   });
 });

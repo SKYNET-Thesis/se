@@ -15,7 +15,8 @@ describe('ActivityProgressService', () => {
   const query = jest.fn();
   const transaction = jest.fn();
   const coursePath = jest.fn();
-  const service = new ActivityProgressService({ $queryRaw: query, $transaction: transaction } as never, { coursePath } as never);
+  const completeLessonWhenActivitiesDone = jest.fn().mockResolvedValue({ completedLessonId: null, newlyUnlockedLessonIds: [] });
+  const service = new ActivityProgressService({ $queryRaw: query, $transaction: transaction } as never, { coursePath, completeLessonWhenActivitiesDone } as never);
 
   beforeEach(() => {
     query.mockReset(); transaction.mockReset(); coursePath.mockReset();

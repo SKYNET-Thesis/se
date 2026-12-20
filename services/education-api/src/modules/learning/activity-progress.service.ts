@@ -2,13 +2,14 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PrismaService } from '../../common/database/prisma.service';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
 import { ProgressionService } from './progression.service';
+import { decorateCoursePath, summarizeActivityCounts, type CourseActivityCounts } from './course-progress';
 
 type ActivityStatus = 'completed' | 'not_started';
 export interface ActivityProgressItem { activityId: string; status: ActivityStatus; completedAt: Date | null; }
 export interface CourseActivityProgress { courseId: string; activities: ActivityProgressItem[]; }
 
 type LessonDefinition = { id: string; ordinal: number; course_id?: string; legacy_course?: boolean };
-type PublishedActivity = { id: string; lesson_id: string; course_id?: string; type: string };
+type PublishedActivity = { id: string; lesson_id: string; course_id?: string; type: string; required?: boolean };
 type EvidenceRow = { lesson_id: string; completed_at: Date };
 type ActivityEvidenceRow = { activity_id: string; completed_at: Date };
 type SelfProgressRow = { activity_id: string; completed_at: Date };
@@ -40,8 +41,40 @@ export class ActivityProgressService {
       ) AS legacy_course
       FROM public.learning_lessons l WHERE l.course_id=${courseId}::uuid ORDER BY l.ordinal`;
     if (lessons.length && lessons[0].legacy_course === false) {
+      const { activities, completed } = await this.publishedCompletion(user, courseId);
+      return { courseId, activities: activities.map((activity) => ({
+        activityId: activity.id, status: completed.has(activity.id) ? 'completed' as const : 'not_started' as const,
+        completedAt: completed.get(activity.id) ?? null,
+      })) };
+    }
+    return this.legacyCourseProgress(user, courseId, lessons);
+  }
+
+  /** The learner's course path with the unified, activity-based progress (see course-progress.ts). */
+  async coursePathWithProgress(user: AuthenticatedUser, courseId: string) {
+    const path = await this.progression.coursePath(user, courseId);
+    return decorateCoursePath(path, await this.courseCounts(user.vistaUserId, courseId));
+  }
+
+  /**
+   * ONE activity-based progress formula for every surface (Course card, My Learning, Course Detail, Learning Path, Instructor dashboard):
+   * progress = required published activities completed / required published activities. Modules completed is reported separately and never
+   * substitutes for it. A legacy fixed-outline course keeps its lesson-based figure (`basis: 'lessons'`).
+   */
+  async courseCounts(userId: string, courseId: string): Promise<CourseActivityCounts | null> {
+    const legacy = await this.prisma.$queryRaw<Array<{ legacy_course: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM public.learning_lessons first WHERE first.course_id=${courseId}::uuid AND first.ordinal=1 AND first.content->'courseOverview'->>'label'='Course 1') AS legacy_course`;
+    if (legacy[0]?.legacy_course) return null;
+    const { activities, completed } = await this.publishedCompletion({ vistaUserId: userId } as AuthenticatedUser, courseId);
+    const required = activities.filter((a) => a.required !== false);
+    const lessonIds = [...new Set(activities.map((a) => a.lesson_id))];
+    return summarizeActivityCounts(required.map((a) => ({ lessonId: a.lesson_id, done: completed.has(a.id) })), lessonIds);
+  }
+
+  private async publishedCompletion(user: Pick<AuthenticatedUser, 'vistaUserId'>, courseId: string): Promise<{ activities: PublishedActivity[]; completed: Map<string, Date> }> {
+    {
       const activities = await this.prisma.$queryRaw<PublishedActivity[]>`
-        SELECT a.id,s.lesson_id,a.type FROM public.learning_activities a
+        SELECT a.id,s.lesson_id,a.type,a.required FROM public.learning_activities a
         JOIN public.learning_sections s ON s.id=a.section_id
         JOIN public.learning_lessons l ON l.id=s.lesson_id
         WHERE l.course_id=${courseId}::uuid AND s.status='published' AND a.status='published'
@@ -87,13 +120,22 @@ export class ActivityProgressService {
           AND ca.assignment_id=la.id AND ca.status='published'
         WHERE a.status='published' AND a.type IN ('guided_practice','simulation','challenge')
           AND a.content_ref->>'kind'='assignment'
+        GROUP BY a.id
+        UNION ALL
+        SELECT a.id AS activity_id,MIN(COALESCE(j.finished_at,j.updated_at)) AS completed_at
+        FROM public.learning_activities a
+        JOIN public.learning_sections sec ON sec.id=a.section_id AND sec.status='published'
+        JOIN public.learning_lessons l ON l.id=sec.lesson_id AND l.course_id=${courseId}::uuid
+        JOIN public.python_lab_jobs j ON j.result->'practiceContext'->>'activityId'=a.id::text
+          AND j.learner_user_id=${user.vistaUserId}::uuid AND j.state='COMPLETED' AND j.result->'evaluation'->>'verdict'='PASS'
+        WHERE a.status='published' AND a.type='guided_practice' AND a.content_ref->>'kind'='assignment'
         GROUP BY a.id`;
       for (const row of evidence) completed.set(row.activity_id, row.completed_at);
-      return { courseId, activities: activities.map((activity) => ({
-        activityId: activity.id, status: completed.has(activity.id) ? 'completed' as const : 'not_started' as const,
-        completedAt: completed.get(activity.id) ?? null,
-      })) };
+      return { activities, completed };
     }
+  }
+
+  private async legacyCourseProgress(user: AuthenticatedUser, courseId: string, lessons: LessonDefinition[]): Promise<CourseActivityProgress> {
     const self = await this.prisma.$queryRaw<SelfProgressRow[]>`
       SELECT p.activity_id,p.completed_at FROM public.learning_activity_progress p
       JOIN public.learning_lessons l ON l.id=p.lesson_id
@@ -208,6 +250,8 @@ export class ActivityProgressService {
           completed_at=COALESCE(learning_activity_progress.completed_at,EXCLUDED.completed_at)
         RETURNING activity_id,completed_at`;
       if (!saved[0]) throw new ConflictException('Activity progress could not be saved.');
+      // Activity-based completion: the last required activity completes the lesson and so unlocks what depends on it.
+      await this.progression.completeLessonWhenActivitiesDone(tx, user.vistaUserId, activity.lesson_id);
       return saved[0];
     });
     return { activityId: row.activity_id, status: 'completed', completedAt: row.completed_at };

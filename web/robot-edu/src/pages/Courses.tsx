@@ -1,4 +1,5 @@
 import { describeLearningLoadFailure } from '../queries/learningLoadError';
+import { courseProgressLine, courseProgressLabel, formatPercent } from '../lib/courseProgress';
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ArrowRightIcon, BookOpenIcon, Clock3Icon, SearchIcon, SearchXIcon } from "lucide-react";
@@ -15,7 +16,7 @@ import { buttonClasses } from "../components/ui/Button";
 import { inputClasses } from "../components/ui/Field";
 import { ProgressBar } from "../components/ui/ProgressBar";
 
-interface CourseCard extends ApiCourse { lessonCount: number; enrolled: boolean; progressPercent: number; }
+interface CourseCard extends ApiCourse { lessonCount: number; enrolled: boolean; progressPercent: number; progressStatus?: CoursePathResponse['status']; progressLine?: string; }
 
 /** The authenticated learner's course home; access is determined by Nest. */
 export function Courses() {
@@ -40,7 +41,7 @@ export function Courses() {
       const lessonCounts = await Promise.all(result.items.map((course) => catalogApi.lessons(course.id, session.access_token).then((lessons) => lessons.length)));
       if (!active) return;
       const pathByCourse = new Map((paths as CoursePathResponse[]).map((path) => [path.course.id, path]));
-      setCourses(result.items.map((course, index) => ({ ...course, lessonCount: lessonCounts[index], enrolled: enrolled.has(course.id), progressPercent: pathByCourse.get(course.id)?.progressPercent ?? 0 })));
+      setCourses(result.items.map((course, index) => ({ ...course, lessonCount: lessonCounts[index], enrolled: enrolled.has(course.id), progressPercent: pathByCourse.get(course.id)?.progressPercent ?? 0, progressStatus: pathByCourse.get(course.id)?.status, progressLine: pathByCourse.has(course.id) ? courseProgressLine(pathByCourse.get(course.id)!) : undefined })));
       setAttempts(ownAttempts);
     })().catch((requestError: unknown) => { if (active) setError(describeLearningLoadFailure(requestError).message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -91,8 +92,8 @@ function CourseTile({ course }: { course: CourseCard }) {
     </div>
     <p className="mt-2 line-clamp-2 text-sm text-ink-muted">{course.description ?? "A guided VISTA robotics course."}</p>
     <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-muted"><BookOpenIcon className="h-3.5 w-3.5" aria-hidden />{course.lessonCount} lesson{course.lessonCount === 1 ? "" : "s"}<span aria-hidden>·</span><Clock3Icon className="h-3.5 w-3.5" aria-hidden />Self-paced</p>
-    <div className="mt-auto pt-4"><div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted"><StatusBadge status={course.progressPercent >= 100 ? "completed" : course.progressPercent > 0 ? "inProgress" : "notStarted"}>{course.progressPercent >= 100 ? "Completed" : course.progressPercent > 0 ? "In progress" : "Ready to start"}</StatusBadge><span className="tabular">{course.progressPercent}%</span></div><ProgressBar value={course.progressPercent} label={`${course.title} progress`} /></div>
-    <Link to={`/courses/${course.id}`} className={buttonClasses(course.progressPercent > 0 && course.progressPercent < 100 ? "primary" : "secondary", "md", "mt-4 w-full")}>{course.progressPercent >= 100 ? "Review course" : course.progressPercent > 0 ? "Continue course" : "Open course"}<ArrowRightIcon className="h-4 w-4" aria-hidden /></Link>
+    <div className="mt-auto pt-4"><div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted"><StatusBadge status={courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "Completed" ? "completed" : courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "In progress" ? "inProgress" : "notStarted"}>{courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "Not started" ? "Ready to start" : courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent })}</StatusBadge><span className="tabular">{formatPercent(course.progressPercent)}</span></div><ProgressBar value={course.progressPercent} label={`${course.title} progress`} />{course.progressLine && <p className="mt-1 text-xs text-ink-subtle" data-testid="course-card-progress-line">{course.progressLine}</p>}</div>
+    <Link to={`/courses/${course.id}`} className={buttonClasses(courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "In progress" ? "primary" : "secondary", "md", "mt-4 w-full")}>{courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "Completed" ? "Review course" : courseProgressLabel({ status: course.progressStatus, progressPercent: course.progressPercent }) === "In progress" ? "Continue course" : "Open course"}<ArrowRightIcon className="h-4 w-4" aria-hidden /></Link>
   </article>;
 }
 

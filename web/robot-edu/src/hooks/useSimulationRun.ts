@@ -19,6 +19,8 @@ export interface SimulationRunOptions {
   organizationId: string | null;
   lessonRef?: string;
   classroomAssignmentId?: string;
+  /** A Guided Practice opened from a Lesson: the run belongs to the activity, not to a classroom assignment (nothing is submitted or graded). */
+  activityId?: string;
   pollMs?: number;
   /** A job still queued after this long makes the hook ask whether a Simulation Edge is reachable. */
   queuedWarnMs?: number;
@@ -52,7 +54,7 @@ export const NOTICE_TEXT: Record<RunNoticeKind, string> = {
 const notice = (kind: RunNoticeKind): RunNotice => ({ kind, message: NOTICE_TEXT[kind] });
 const RECHECK_EDGE_MS = 15_000;
 
-export function useSimulationRun({ token, organizationId, lessonRef, classroomAssignmentId, pollMs = 1500, queuedWarnMs = 20_000, runWarnMs = 60_000 }: SimulationRunOptions): SimulationRun {
+export function useSimulationRun({ token, organizationId, lessonRef, classroomAssignmentId, activityId, pollMs = 1500, queuedWarnMs = 20_000, runWarnMs = 60_000 }: SimulationRunOptions): SimulationRun {
   const [job, setJob] = useState<PythonJob | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,12 +76,12 @@ export function useSimulationRun({ token, organizationId, lessonRef, classroomAs
     if (!organizationId) { setError('Your account has no active student membership, so programs cannot be run.'); return null; }
     inFlight.current = true; setStarting(true); setError(null);
     try {
-      const signature = `${classroomAssignmentId ?? ''}\u0000${lessonRef ?? ''}\u0000${source}`;
+      const signature = `${classroomAssignmentId ?? ''}\u0000${activityId ?? ''}\u0000${lessonRef ?? ''}\u0000${source}`;
       const previous = keyRef.current;
       const previousFinished = Boolean(previous?.jobId && jobRef.current?.id === previous.jobId && !isActive(jobRef.current.state));
       const attempt = previous && previous.signature === signature && !previousFinished ? previous : { signature, key: newIdempotencyKey(), jobId: null };
       keyRef.current = attempt;
-      const created = await pythonLabApi.create(token, { organizationId, source, idempotencyKey: attempt.key, lessonRef, ...(classroomAssignmentId ? { classroomAssignmentId } : {}) });
+      const created = await pythonLabApi.create(token, { organizationId, source, idempotencyKey: attempt.key, lessonRef, ...(classroomAssignmentId ? { classroomAssignmentId } : activityId ? { activityId } : {}) });
       attempt.jobId = created.id;
       commit(created);
       return created;
@@ -87,7 +89,7 @@ export function useSimulationRun({ token, organizationId, lessonRef, classroomAs
       setError(e instanceof ApiError ? e.message : 'Could not start the run. Check your connection and try again.');
       return null;
     } finally { inFlight.current = false; setStarting(false); }
-  }, [token, organizationId, lessonRef, classroomAssignmentId, commit]);
+  }, [token, organizationId, lessonRef, classroomAssignmentId, activityId, commit]);
 
   const cancel = useCallback(async () => {
     const current = jobRef.current;

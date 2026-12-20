@@ -8,6 +8,7 @@ import type { AuthenticatedDevice } from "../devices/device-provisioning.service
 import { PlanError, validatePlan } from "./python-plan";
 import { evaluatePythonRun } from "./python-evaluation";
 import { ProgressionService } from "../learning/progression.service";
+import { LessonPracticeService } from "../learning/lesson-practice.service";
 
 export const LEASE_SECONDS = 30;
 export const MAX_SOURCE_BYTES = 32 * 1024;
@@ -31,16 +32,17 @@ export interface DeviceResultBody { status: "completed" | "failed" | "cancelled"
 /** Public projection: never exposes the claiming device id, lease internals or other learners' data. */
 export function project(row: JobRow) {
   const assignmentContext = (row.result as { assignmentContext?: unknown } | null)?.assignmentContext ?? null;
+  const practiceContext = (row.result as { practiceContext?: unknown } | null)?.practiceContext ?? null;
   return {
     id: row.id, organizationId: row.organization_id, classroomId: row.classroom_id, lessonRef: row.lesson_ref, mode: row.mode, state: row.state,
     sourceSha256: row.source_sha256, source: row.source_code, plan: row.plan ?? null, stdout: row.stdout ?? "", diagnostic: row.diagnostic ?? null, result: row.result ?? null,
-    assignmentContext, submission: (row.result as { submission?: unknown } | null)?.submission ?? null, attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
+    assignmentContext, practiceContext, submission: (row.result as { submission?: unknown } | null)?.submission ?? null, attempts: row.attempts, cancelRequested: row.cancel_requested_at !== null, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, expiresAt: row.expires_at,
   };
 }
 
 @Injectable()
 export class PythonLabService {
-  constructor(private readonly prisma: PrismaService, private readonly progression: ProgressionService, @Optional() private readonly events?: NotificationEvents) {}
+  constructor(private readonly prisma: PrismaService, private readonly progression: ProgressionService, @Optional() private readonly events?: NotificationEvents, @Optional() private readonly practice?: LessonPracticeService) {}
 
   private async event(tx: Tx, jobId: string, from: string | null, to: string, actorType: "student" | "device" | "system" | "instructor", actorId: string | null, detail: Record<string, unknown> = {}) {
     await tx.$executeRaw`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES (${jobId}::uuid, ${from}, ${to}, ${actorType}, ${actorId}::uuid, ${JSON.stringify(detail)}::jsonb)`;
@@ -53,12 +55,24 @@ export class PythonLabService {
     if (!m) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run Python programs in this organization." });
   }
 
-  async create(user: AuthenticatedUser, dto: { organizationId: string; source: string; idempotencyKey: string; classroomId?: string; classroomAssignmentId?: string; lessonRef?: string; mode?: string }) {
+  async create(user: AuthenticatedUser, dto: { organizationId: string; source: string; idempotencyKey: string; classroomId?: string; classroomAssignmentId?: string; activityId?: string; lessonRef?: string; mode?: string }) {
     if (dto.mode !== undefined && dto.mode !== "simulation") throw new ForbiddenException({ code: "PHYSICAL_EXECUTION_BLOCKED", message: "Only simulation is available. Physical execution is not commissioned." });
     let organizationId = dto.organizationId;
     let classroomId = dto.classroomId;
     let lessonRef = dto.lessonRef;
     let assignmentContext: { classroomAssignmentId: string } | null = null;
+    // A run opened from a Lesson (Guided Practice) is tied to the activity and its practical template, never to a delivery: no attempt, submission or grade results from it.
+    let practiceContext: { activityId: string; assignmentId: string; lessonId: string } | null = null;
+    if (dto.activityId) {
+      if (dto.classroomAssignmentId) throw new BadRequestException({ code: "CONTEXT_CONFLICT", message: "Run either a classroom assignment or a lesson activity, not both." });
+      if (!this.practice) throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "Lesson practice is not available." });
+      const run = await this.practice.forRun(user, dto.activityId);
+      if (run.organizationId !== dto.organizationId || (dto.classroomId && dto.classroomId !== run.classroomId)) {
+        throw new ForbiddenException({ code: "PYTHON_LAB_FORBIDDEN", message: "You cannot run this activity in the selected classroom." });
+      }
+      organizationId = run.organizationId; classroomId = run.classroomId; lessonRef = run.lessonRef;
+      practiceContext = { activityId: run.activityId, assignmentId: run.assignmentId, lessonId: run.lessonId };
+    }
     if (dto.classroomAssignmentId) {
       const targets = await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; lesson_id: string; lesson_ref: string }>>(
         `SELECT c.organization_id, c.id AS classroom_id, lesson.id AS lesson_id, left(concat_ws(' / ', course.title, lesson.title), 120) AS lesson_ref
@@ -87,13 +101,15 @@ export class PythonLabService {
     if (Buffer.byteLength(dto.source, "utf8") > MAX_SOURCE_BYTES) throw new BadRequestException({ code: "SOURCE_TOO_LARGE", message: `Program exceeds ${MAX_SOURCE_BYTES} bytes.` });
     if (typeof dto.idempotencyKey !== "string" || dto.idempotencyKey.length < 8 || dto.idempotencyKey.length > 80) throw new BadRequestException({ code: "IDEMPOTENCY_KEY_INVALID", message: "idempotencyKey must be 8-80 characters." });
     const sha = createHash("sha256").update(dto.source, "utf8").digest("hex");
-    const storedResult = assignmentContext ? JSON.stringify({ assignmentContext }) : null;
+    const contextKey = assignmentContext?.classroomAssignmentId ?? practiceContext?.activityId;
+    const storedResult = assignmentContext ? JSON.stringify({ assignmentContext }) : practiceContext ? JSON.stringify({ practiceContext }) : null;
+    const keyOf = (result: unknown) => (result as { assignmentContext?: { classroomAssignmentId?: string }; practiceContext?: { activityId?: string } } | null)?.assignmentContext?.classroomAssignmentId ?? (result as { practiceContext?: { activityId?: string } } | null)?.practiceContext?.activityId;
     return this.prisma.$transaction(async (tx) => {
       await this.expireQueued(tx, user.vistaUserId);
       const existing = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
       if (existing[0]) {
         const priorAssignmentId = (existing[0].result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
-        if (existing[0].source_sha256 !== sha || existing[0].organization_id !== organizationId || existing[0].classroom_id !== (classroomId ?? null) || existing[0].lesson_ref !== (lessonRef ?? null) || priorAssignmentId !== assignmentContext?.classroomAssignmentId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
+        if (existing[0].source_sha256 !== sha || existing[0].organization_id !== organizationId || existing[0].classroom_id !== (classroomId ?? null) || existing[0].lesson_ref !== (lessonRef ?? null) || priorAssignmentId !== contextKey) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
         return { ...project(existing[0]), duplicate: true };
       }
       const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM public.python_lab_jobs WHERE learner_user_id=${user.vistaUserId}::uuid AND state NOT IN ('COMPLETED','FAILED','CANCELLED','TIMED_OUT')`;
@@ -105,7 +121,7 @@ export class PythonLabService {
       if (!rows[0]) { // lost a race with an identical concurrent submit: return that row (same program) instead of failing
         const winner = await tx.$queryRawUnsafe<JobRow[]>(`SELECT ${COLS} FROM public.python_lab_jobs WHERE learner_user_id=$1::uuid AND idempotency_key=$2 LIMIT 1`, user.vistaUserId, dto.idempotencyKey);
         const winnerAssignmentId = (winner[0]?.result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
-        if (!winner[0] || winner[0].source_sha256 !== sha || winner[0].organization_id !== organizationId || winner[0].classroom_id !== (classroomId ?? null) || winner[0].lesson_ref !== (lessonRef ?? null) || winnerAssignmentId !== assignmentContext?.classroomAssignmentId) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
+        if (!winner[0] || winner[0].source_sha256 !== sha || winner[0].organization_id !== organizationId || winner[0].classroom_id !== (classroomId ?? null) || winner[0].lesson_ref !== (lessonRef ?? null) || winnerAssignmentId !== contextKey) throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT", message: "This idempotency key was used for a different program or assignment." });
         return { ...project(winner[0]), duplicate: true };
       }
       await this.event(tx, rows[0].id, null, "CREATED", "student", user.vistaUserId, { sourceSha256: sha });
@@ -289,7 +305,11 @@ export class PythonLabService {
       // The verdict is decided here, from the validated plan and the MuJoCo report, never by the browser. A COMPLETED job is not a "pass".
       let criteria: unknown;
       const classroomAssignmentId = (job.result as { assignmentContext?: { classroomAssignmentId?: string } } | null)?.assignmentContext?.classroomAssignmentId;
-      if (state === "COMPLETED" && classroomAssignmentId) {
+      const practiceContext = (job.result as { practiceContext?: { assignmentId?: string; lessonId?: string; activityId?: string } } | null)?.practiceContext;
+      if (state === "COMPLETED" && practiceContext?.assignmentId) {
+        const found = await tx.$queryRawUnsafe<Array<{ criteria: unknown }>>(`SELECT a.constraints->'simulationCriteria' AS criteria FROM public.learning_assignments a WHERE a.id=$1::uuid`, practiceContext.assignmentId);
+        criteria = found[0]?.criteria ?? undefined;
+      } else if (state === "COMPLETED" && classroomAssignmentId) {
         const found = await tx.$queryRawUnsafe<Array<{ criteria: unknown }>>(
           `SELECT a.constraints->'simulationCriteria' AS criteria FROM public.learning_classroom_assignments ca JOIN public.learning_assignments a ON a.id=ca.assignment_id WHERE ca.id=$1::uuid`, classroomAssignmentId);
         criteria = found[0]?.criteria ?? undefined;
@@ -300,6 +320,10 @@ export class PythonLabService {
         `UPDATE public.python_lab_jobs SET state=$2, plan=$3::jsonb, stdout=$4, diagnostic=$5::jsonb, result=$6::jsonb, finished_at=now(), updated_at=now(), lease_expires_at=NULL WHERE id=$1::uuid RETURNING ${COLS}`,
         id, state, plan === null ? null : JSON.stringify(plan), stdout, diagnostic === null ? null : JSON.stringify(diagnostic), JSON.stringify(result));
       await this.event(tx, id, job.state, state, "device", device.id, { reportSha256: digest });
+      // A PASS in the Lesson is the evidence of a Guided Practice: the lesson completes when this was its last required activity. Nothing is graded or written to the Gradebook.
+      if (practiceContext?.lessonId && practiceContext.activityId && evaluation.verdict === "PASS") {
+        await this.progression.completeLessonWhenActivitiesDone(tx as never, job.learner_user_id, practiceContext.lessonId);
+      }
       return project(rows[0]);
     });
     this.events?.simulationFinished(id);   // observation only; the same outcome is never announced twice
