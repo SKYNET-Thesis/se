@@ -55,13 +55,14 @@ const NO_INSTRUCTOR_TEXT = "No Instructor of this classroom can review programs 
 
 /** Fields every list row carries (no source, no plan). */
 const LIST_COLUMNS = `r.id, r.classroom_id, r.student_user_id, r.instructor_user_id, r.revision_group_id, r.revision_number, r.title, r.language, r.review_status, r.score, r.created_at,
-  r.feedback_published_at, r.simulation_summary, c.name AS classroom_name, su.full_name AS student_name, iu.full_name AS instructor_name,
+  r.feedback_published_at, r.simulation_summary, c.name AS classroom_name, su.full_name AS student_name, iu.full_name AS instructor_name, ru.full_name AS reviewer_name,
   e.state AS execution_state, e.result_code AS execution_result_code, e.physical AS execution_physical,
   EXISTS (SELECT 1 FROM public.coding_studio_requests n WHERE n.revision_group_id=r.revision_group_id AND n.revision_number>r.revision_number) AS superseded`;
 const LIST_JOINS = `FROM public.coding_studio_requests r
   JOIN public.learning_classrooms c ON c.id=r.classroom_id
   JOIN public.users su ON su.id=r.student_user_id
   LEFT JOIN public.users iu ON iu.id=r.instructor_user_id
+  LEFT JOIN public.users ru ON ru.id=r.reviewed_by_user_id
   LEFT JOIN LATERAL (SELECT x.state, x.result_code, x.physical FROM public.python_robot_executions x WHERE x.coding_studio_request_id=r.id ORDER BY x.created_at DESC LIMIT 1) e ON true`;
 
 @Injectable()
@@ -148,6 +149,11 @@ export class CodingStudioService {
     const instructors = await this.reviewersOf(dto.classroomId);
     if (!instructors.length) throw new ConflictException({ code: "NO_INSTRUCTOR_AVAILABLE", message: NO_INSTRUCTOR_TEXT });
     if (dto.instructorUserId && !instructors.includes(dto.instructorUserId)) throw new ForbiddenException({ code: "INSTRUCTOR_NOT_ELIGIBLE", message: "That person cannot review programs of this classroom." });
+    // The request always goes to ONE named Instructor of this classroom: the only one is chosen for the Student, several need an explicit choice.
+    if (!dto.instructorUserId) {
+      if (instructors.length > 1) throw new ConflictException({ code: "INSTRUCTOR_REQUIRED", message: "Choose which Instructor of this classroom should review the program." });
+      dto = { ...dto, instructorUserId: instructors[0] };
+    }
 
     // A new revision continues ONE revision group of this Student; an approval of an older revision is never reused (it is a different row with its own approval).
     let group: { revision_group_id: string; revision_number: number } | null = null;
@@ -219,7 +225,7 @@ export class CodingStudioService {
     const reviewVisible = !student || r.feedback_published_at !== null || r.review_status === "CHANGES_REQUESTED" || r.review_status === "REJECTED";
     return {
       id: r.id, title: r.title, language: r.language, classroomId: r.classroom_id, classroomName: r.classroom_name, studentName: student ? undefined : r.student_name,
-      instructorName: r.instructor_name ?? null, revisionGroupId: r.revision_group_id, revisionNumber: r.revision_number, superseded: r.superseded === true, submittedAt: r.created_at,
+      instructorName: r.instructor_name ?? null, reviewerName: reviewVisible ? (r.reviewer_name ?? null) : null, revisionGroupId: r.revision_group_id, revisionNumber: r.revision_number, superseded: r.superseded === true, submittedAt: r.created_at,
       simulation: { ok: (r.simulation_summary as Record<string, unknown>)?.ok === true, engine: (r.simulation_summary as Record<string, unknown>)?.engine ?? null },
       reviewStatus: r.review_status, score: reviewVisible && r.score !== null ? Number(r.score) : null, scoreMax: 100,
       execution: { status: executionLabel(r.execution_state, r.execution_result_code), state: r.execution_state ?? null, physical: r.execution_physical ?? null },
@@ -229,14 +235,29 @@ export class CodingStudioService {
   /** A Student reads ONLY own requests. Feedback and score are shown once published (or when the Instructor asked for changes / rejected). */
   private async projectStudent(id: string, user: AuthenticatedUser) {
     const [row] = await this.prisma.$queryRaw<Array<RequestRow & Record<string, any>>>`
-      SELECT r.*, c.name AS classroom_name, iu.full_name AS instructor_name,
+      SELECT r.*, c.name AS classroom_name, iu.full_name AS instructor_name, ru.full_name AS reviewer_name,
         EXISTS (SELECT 1 FROM public.coding_studio_requests n WHERE n.revision_group_id=r.revision_group_id AND n.revision_number>r.revision_number) AS superseded
-      FROM public.coding_studio_requests r JOIN public.learning_classrooms c ON c.id=r.classroom_id LEFT JOIN public.users iu ON iu.id=COALESCE(r.reviewed_by_user_id, r.instructor_user_id)
+      FROM public.coding_studio_requests r JOIN public.learning_classrooms c ON c.id=r.classroom_id LEFT JOIN public.users iu ON iu.id=r.instructor_user_id LEFT JOIN public.users ru ON ru.id=r.reviewed_by_user_id
       WHERE r.id=${id}::uuid AND r.student_user_id=${user.vistaUserId}::uuid`;
     if (!row) throw new NotFoundException({ code: "REQUEST_NOT_FOUND", message: "Request was not found." });
     const visible = row.feedback_published_at !== null || row.review_status === "CHANGES_REQUESTED" || row.review_status === "REJECTED";
     const executions = await this.executionsOf(id, true);
+    // What the Student may follow: their own hand-ins and what the Instructor decided. A draft assessment that was only saved is private to the Instructor.
+    const events = await this.prisma.$queryRaw<Array<{ at: Date; actor_role: string; action: string; actor_name: string | null }>>`
+      SELECT e.at, e.actor_role, e.action, u.full_name AS actor_name FROM public.coding_studio_request_events e LEFT JOIN public.users u ON u.id=e.actor_user_id
+      WHERE e.request_id=${id}::uuid AND e.action IN ('SUBMITTED','FEEDBACK_PUBLISHED','CHANGES_REQUESTED','REJECTED','ROBOT_APPROVED','ROBOT_REJECTED') ORDER BY e.at`;
+    const revisions = await this.prisma.$queryRaw<Array<{ id: string; revision_number: number; created_at: Date; review_status: string; source_sha256: string; score: string | number | null; feedback_published_at: Date | null }>>`
+      SELECT id, revision_number, created_at, review_status, source_sha256, score, feedback_published_at FROM public.coding_studio_requests
+      WHERE revision_group_id=${row.revision_group_id}::uuid AND student_user_id=${user.vistaUserId}::uuid ORDER BY revision_number`;
+    // The MuJoCo report of THE run behind this request (same student, same frozen program) for the Digital Twin replay.
+    const [evidence] = await this.prisma.$queryRaw<Array<{ simulation: Record<string, unknown> | null; state: string; updated_at: Date }>>`
+      SELECT j.result->'simulation' AS simulation, j.state, j.updated_at FROM public.python_lab_jobs j WHERE j.id=${row.python_lab_job_id}::uuid AND j.learner_user_id=${user.vistaUserId}::uuid AND j.source_sha256=${row.source_sha256}`;
     return {
+      generatedPython: row.generated_python ?? null, reviewerName: visible ? (row.reviewer_name ?? null) : null,
+      simulationEvidence: evidence?.simulation ? { jobId: row.python_lab_job_id, state: evidence.state, completedAt: evidence.updated_at, simulation: evidence.simulation } : null,
+      history: events.map((e) => ({ at: e.at, actorRole: e.actor_role, actorName: e.actor_role === "student" ? null : e.actor_name, action: e.action })),
+      revisions: revisions.map((v) => ({ id: v.id, revisionNumber: v.revision_number, submittedAt: v.created_at, reviewStatus: v.review_status, sourceSha256: v.source_sha256,
+        score: v.feedback_published_at !== null && v.score !== null ? Number(v.score) : null, current: v.id === row.id })),
       id: row.id, title: row.title, description: row.description, language: row.language, classroomId: row.classroom_id, classroomName: row.classroom_name, instructorName: row.instructor_name ?? null,
       revisionGroupId: row.revision_group_id, revisionNumber: row.revision_number, previousRequestId: row.previous_request_id, superseded: row.superseded === true, submittedAt: row.created_at,
       sourceSha256: row.source_sha256, source: row.source_code, blocklyWorkspace: row.blockly_workspace, simulation: row.simulation_summary, simulationJobId: row.python_lab_job_id,

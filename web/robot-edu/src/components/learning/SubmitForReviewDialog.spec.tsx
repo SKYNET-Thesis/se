@@ -35,7 +35,7 @@ describe('Submit for Review dialog', () => {
     expect(send().disabled).toBe(false);
     await act(async () => { send().click(); send().click(); });
     expect(mocks.submit).toHaveBeenCalledTimes(1);
-    expect(mocks.submit.mock.calls[0]![1]).toMatchObject({ jobId: 'job-1', sourceSha256: 'b'.repeat(64), classroomId: 'c1', title: 'Wave the arm', idempotencyKey: expect.any(String) });
+    expect(mocks.submit.mock.calls[0]![1]).toMatchObject({ jobId: 'job-1', sourceSha256: 'b'.repeat(64), classroomId: 'c1', instructorUserId: 'i1', title: 'Wave the arm', idempotencyKey: expect.any(String) });
   });
   it('is blocked, in words, when the code changed after the simulation', async () => {
     mocks.classrooms.mockResolvedValue([room([{ userId: 'i1', name: 'Ms Lan' }])]);
@@ -48,5 +48,26 @@ describe('Submit for Review dialog', () => {
     await show();
     expect(dialog().textContent).toContain('School Admin');
     expect(send().disabled).toBe(true);
+  });
+  it('chooses the only Instructor of the class for the Student and never offers "Any instructor"', async () => {
+    mocks.classrooms.mockResolvedValue([room([{ userId: 'i1', name: 'Ms Lan' }])]);
+    await show();
+    expect(dialog().textContent).not.toContain('Any instructor');
+    const instructor = [...dialog().querySelectorAll('input')].find((i) => (i as HTMLInputElement).value === 'Ms Lan') as HTMLInputElement | undefined;
+    expect(instructor?.readOnly).toBe(true);
+  });
+  it('needs a deliberate choice when the class has several Instructors, and lists only them', async () => {
+    mocks.classrooms.mockResolvedValue([room([{ userId: 'i1', name: 'Ms Lan' }, { userId: 'i2', name: 'Mr Binh' }])]);
+    await show();
+    await type(dialog().querySelector('input') as HTMLInputElement, 'Wave the arm');
+    expect(dialog().textContent).not.toContain('Any instructor');
+    expect(send().disabled).toBe(true);   // nobody chosen yet
+    const select = [...dialog().querySelectorAll('select')].find((x) => [...x.options].some((o) => o.textContent === 'Mr Binh')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Choose an Instructor', 'Ms Lan', 'Mr Binh']);
+    await act(async () => { select.value = 'i2'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(send().disabled).toBe(false);
+    mocks.submit.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => { send().click(); });
+    expect(mocks.submit.mock.calls[0]![1]).toMatchObject({ instructorUserId: 'i2' });
   });
 });

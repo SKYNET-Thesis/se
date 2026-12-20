@@ -20,6 +20,7 @@ import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
 import { starterWorkspaceOf, canSubmit, describeFailure, isActive, isTerminal, STATE_LABEL, stateTone, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
 import { useSimulationRun } from '../hooks/useSimulationRun';
+import { useRefreshStudentLearning } from '../queries/studentLearningQueries';
 import { SubmitForReviewDialog } from '../components/learning/SubmitForReviewDialog';
 import { codingStudioApi } from '../lib/codingStudioApi';
 
@@ -53,6 +54,8 @@ export function BlocklyLab() {
   const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
   const [reflection, setReflection] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const refreshStudentLearning = useRefreshStudentLearning();
+  const submitLock = useRef(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reopened, setReopened] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,13 +127,15 @@ export function BlocklyLab() {
     await simRun.run(generated.python);
   };
   const submit = async () => {
-    if (!current || !linked) return;
+    if (!current || !linked || submitLock.current) return;
+    submitLock.current = true; // a second click in the same tick is dropped before React re-renders the disabled button
     setSubmitting(true); setError(null);
     try {
       await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined, blocklyWorkspace: (ranState.current ?? state) as Record<string, unknown> });
       await simRun.reload();
+      await refreshStudentLearning();
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
-    finally { setSubmitting(false); }
+    finally { submitLock.current = false; setSubmitting(false); }
   };
 
   const failure = current ? describeFailure(current) : null;

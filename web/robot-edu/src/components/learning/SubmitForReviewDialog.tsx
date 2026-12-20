@@ -43,16 +43,19 @@ export function SubmitForReviewDialog({ open, onClose, token, job, currentSource
   const classroom = classrooms?.find((c) => c.classroomId === classroomId) ?? null;
   const blocker = useMemo(() => reviewBlocker(job, currentSource), [job, currentSource]);
   const noInstructor = Boolean(classroom && classroom.instructors.length === 0);
+  // The review always goes to ONE named Instructor of the class: the only one is chosen for the Student, several need a deliberate choice, and nobody outside the class can be picked.
+  const onlyInstructor = classroom && classroom.instructors.length === 1 ? classroom.instructors[0]! : null;
+  const chosenInstructor = onlyInstructor?.userId ?? (classroom?.instructors.some((i) => i.userId === instructorId) ? instructorId : '');
   const sim = job?.result?.simulation as { engine?: string; duration_s?: number; mjSteps?: number; maxTrackingErrorDeg?: number; collisions?: unknown[] } | undefined;
   const verdict = evaluationOf(job)?.verdict ?? null;
-  const ready = !blocker && Boolean(classroom) && !noInstructor && title.trim().length > 0 && !sending && !sent;
+  const ready = !blocker && Boolean(classroom) && !noInstructor && title.trim().length > 0 && Boolean(chosenInstructor) && !sending && !sent;
 
   const send = async () => {
     if (!job || inflight.current || !ready) return;
     inflight.current = true; setSending(true); setError(null);
     try {
       const r = await codingStudioApi.submit(token, {
-        jobId: job.id, sourceSha256: job.sourceSha256, classroomId, instructorUserId: instructorId || undefined, title: title.trim(), description: description.trim() || undefined,
+        jobId: job.id, sourceSha256: job.sourceSha256, classroomId, instructorUserId: chosenInstructor, title: title.trim(), description: description.trim() || undefined,
         idempotencyKey: key.current, blocklyWorkspace: language === 'blockly' ? blocklyWorkspace ?? undefined : undefined, previousRequestId: previousRequestId ?? undefined,
       });
       setSent(r.id);
@@ -78,11 +81,13 @@ export function SubmitForReviewDialog({ open, onClose, token, job, currentSource
               <select {...p} className={inputClasses} value={classroomId} onChange={(e) => { setClassroomId(e.target.value); setInstructorId(''); }}>
                 {(classrooms ?? []).map((c) => <option key={c.classroomId} value={c.classroomId}>{c.name}</option>)}
               </select>)}</Field>
-            <Field label="Instructor" hint={classroom && classroom.instructors.length > 1 ? 'Leave on "Any instructor of this class" to let any of them review it.' : undefined}>{(p) => (
-              <select {...p} className={inputClasses} value={instructorId} onChange={(e) => setInstructorId(e.target.value)} disabled={noInstructor}>
-                <option value="">{classroom && classroom.instructors.length === 1 ? classroom.instructors[0]?.name : 'Any instructor of this class'}</option>
-                {classroom && classroom.instructors.length > 1 && classroom.instructors.map((i) => <option key={i.userId} value={i.userId}>{i.name}</option>)}
-              </select>)}</Field>
+            <Field label="Instructor" required hint={classroom && classroom.instructors.length > 1 ? 'Choose who reviews this program. Only Instructors of this class are listed.' : undefined}>{(p) => onlyInstructor
+              ? <input {...p} className={inputClasses} value={onlyInstructor.name} readOnly aria-readonly="true" />
+              : (
+                <select {...p} className={inputClasses} value={chosenInstructor} onChange={(e) => setInstructorId(e.target.value)} disabled={noInstructor}>
+                  <option value="" disabled>{noInstructor ? 'No Instructor assigned' : 'Choose an Instructor'}</option>
+                  {classroom?.instructors.map((i) => <option key={i.userId} value={i.userId}>{i.name}</option>)}
+                </select>)}</Field>
           </div>
           {noInstructor && <Alert tone="warn" title="This class has no Instructor yet">{classroom?.contactSchoolAdmin}</Alert>}
           <section aria-label="Simulation evidence" className="rounded-md border border-line bg-sunken p-3">

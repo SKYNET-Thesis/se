@@ -1,3 +1,5 @@
+import { useCallback, useContext } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { ApiAttempt } from '../lib/api';
 
 export const studentLearningKeys = {
@@ -18,3 +20,12 @@ export function nextAttemptAction(attempt: Pick<ApiAttempt,'id'|'status'>|null):
   return attempt?.status === 'in_progress' ? { kind:'continue', attemptId:attempt.id } : { kind:'start' };
 }
 export const allowsPhysicalExecution = (mode:'learning'|'physical-enabled') => mode === 'physical-enabled';
+
+/**
+ * After a hand-in the assignment page, its attempt history and My Learning must show the new state at once, never a cached "In progress".
+ * Safe outside a QueryClientProvider (a lab opened on its own), where there is nothing cached to refresh.
+ */
+export function useRefreshStudentLearning(): () => Promise<void> {
+  const client = useContext(QueryClientContext);
+  return useCallback(async () => { await client?.invalidateQueries({ queryKey: studentLearningKeys.all }); }, [client]);
+}
