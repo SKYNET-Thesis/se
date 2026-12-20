@@ -38,6 +38,18 @@ describe('filter, sort and paginate', () => {
     expect(sortAssignmentRows(rows, 'needs-review')[0].title).toBe('alpha');
     expect(sortAssignmentRows(rows, 'due')[0].title).toBe('alpha');
   });
+  it('sorts newest first across classrooms, so a new assignment of the last classroom is on page 1', () => {
+    const mixed = buildAssignmentRows([
+      { classroom: room, assignments: [assignment({ id: 'n1', title: 'Middle', created_at: '2026-12-10T00:00:00Z' }), assignment({ id: 'n2', title: 'Oldest', created_at: '2026-12-01T00:00:00Z' }), assignment({ id: 'n3', title: 'No date' })] },
+      { classroom: { id: 'c2', name: 'Class B', student_count: 3 }, assignments: [assignment({ id: 'n4', classroom_id: 'c2', title: 'Newest', status: 'draft', created_at: '2026-12-20T00:00:00Z' })] },
+    ]);
+    const sorted = sortAssignmentRows(mixed, 'newest');
+    expect(sorted.map((r) => r.title)).toEqual(['Newest', 'Middle', 'Oldest', 'No date']);
+    expect(paginate(sorted, 1, 1).items[0].title).toBe('Newest');
+  });
+  it('keeps the API order when an older API sends no dates', () => {
+    expect(sortAssignmentRows(rows, 'newest').map((r) => r.title)).toEqual(['Zeta', 'alpha', 'Beta']);
+  });
   it('paginates and clamps the page', () => {
     const page = paginate([1, 2, 3, 4, 5], 9, 2);
     expect(page).toMatchObject({ page: 3, pageCount: 3, items: [5], from: 5, to: 5, total: 5 });
