@@ -36,6 +36,8 @@ export function BlocklyCanvas({ initialState, toolbox, readOnly = false, onReady
       renderer: 'zelos',
       readOnly,
       trashcan: !readOnly,
+      // Served from public/: the default is a Google-hosted folder, and a school network that blocks it leaves the zoom and trash icons broken.
+      media: '/blockly-media/',
       sounds: false,
       move: { scrollbars: true, drag: true, wheel: true },
       zoom: { controls: true, wheel: false, pinch: true, startScale: readOnly ? 0.75 : 0.9, maxScale: 2, minScale: 0.4, scaleSpeed: 1.15 },

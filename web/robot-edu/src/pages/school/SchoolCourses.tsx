@@ -4,7 +4,7 @@ import { PlusIcon } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArchiveCourseDialog } from '../../components/authoring/ArchiveCourseDialog';
 import { CourseManagementList } from '../../components/authoring/CourseManagementList';
-import { Button, buttonClasses } from '../../components/ui/Button';
+import { Button, buttonClasses, CLEAR_GHOST } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
 import { useSupabaseSession } from '../../contexts/SupabaseSessionContext';
@@ -47,7 +47,6 @@ export function SchoolCourses() {
       <CourseManagementList
         courses={courses.data ?? []}
         loading={courses.isLoading}
-        totalDescription="Organization courses"
         emptyDescription="Create your first school course to begin authoring curriculum."
         renderActions={(course) => (
           <>
@@ -56,7 +55,7 @@ export function SchoolCourses() {
             </Link>
             {course.status !== 'archived' && <>
               <Link className={buttonClasses('secondary', 'sm')} to={builderUrl(course.id, 'details')}>Edit details</Link>
-              <Button size="sm" variant="ghost" onClick={() => { setNotice(null); setCourseToArchive(course); }}>Archive</Button>
+              <Button size="sm" variant="ghost" className={CLEAR_GHOST} onClick={() => { setNotice(null); setCourseToArchive(course); }}>Archive</Button>
             </>}
           </>
         )}

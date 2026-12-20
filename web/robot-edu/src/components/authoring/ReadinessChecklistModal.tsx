@@ -186,7 +186,7 @@ export function ReadinessChecklistModal({
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-ink">{chk.title}</span>
                     {chk.critical && (
-                      <span className="text-3xs uppercase font-bold text-danger">Required</span>
+                      <span className="text-3xs font-bold text-danger">Required</span>
                     )}
                     {chk.current && (
                       <span className="text-3xs text-ink-subtle">({chk.current})</span>

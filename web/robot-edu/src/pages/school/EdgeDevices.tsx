@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { Button, CLEAR_GHOST } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useRole } from '../../contexts/RoleContext';
@@ -108,7 +108,7 @@ export function EdgeDevices() {
         {devices === null ? <div className="h-24 animate-pulse rounded-md bg-sunken" aria-busy="true" /> : devices.length === 0 ? <EmptyState title="No Edge devices yet" description="Add a device above, then enter its code on the Ubuntu computer." /> : (
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full text-left text-sm">
-              <thead className="bg-sunken text-xs uppercase text-ink-muted"><tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Connection</th><th className="px-3 py-2">Last heartbeat</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Can run</th><th className="px-3 py-2">Actions</th></tr></thead>
+              <thead className="bg-sunken text-sm text-ink-muted [&_th]:font-medium"><tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Connection</th><th className="px-3 py-2">Last heartbeat</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Can run</th><th className="px-3 py-2">Actions</th></tr></thead>
               <tbody className="divide-y divide-line">{devices.map((d) => {
                 const c = connectivity(d, now);
                 return (
@@ -124,7 +124,7 @@ export function EdgeDevices() {
                         {actionsFor(d.status).includes('resume') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`r${d.id}`, () => edgeDevicesApi.resume(token, orgId, d.id))}>Resume</Button>}
                         {actionsFor(d.status).includes('reenroll') && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act(`e${d.id}`, async () => { const r = await edgeDevicesApi.reenroll(token, orgId, d.id); setIssued({ deviceName: d.name, code: r.enrollmentCode, expiresAt: r.enrollmentExpiresAt, robotName: robotName(d.robotId) }); setCopied(false); })}>Re-enroll</Button>}
                         {d.robotId && d.status !== 'revoked' && robots.some((r) => r.id !== d.robotId) && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => { const next = robots.find((r) => r.id !== d.robotId); setChanging({ id: d.id, robotId: next?.id ?? '', name: next ? `${next.name} station` : '', error: null }); }}>Change robot</Button>}
-                        {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
+                        {actionsFor(d.status).includes('revoke') && <Button size="sm" variant="ghost" className={CLEAR_GHOST} disabled={busy !== null} onClick={() => setConfirming({ id: d.id, reason: '' })}>Revoke</Button>}
                       </div>
                       {changing?.id === d.id && (
                         <div className="mt-2 w-72 max-w-full space-y-2 rounded border border-line p-2" role="group" aria-label={`Change the robot of ${d.name}`}>

@@ -650,7 +650,7 @@ export function ReadingDocumentEditor({
                     >
                       {/* Block Controls Header */}
                       <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-line/40 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <span className="text-2xs font-bold uppercase tracking-wider text-ink-subtle">
+                        <span className="text-sm font-medium text-ink-muted">
                           {block.type.replace('_', ' ')} · Block {index + 1}
                         </span>
                         <div className="flex items-center gap-1">
@@ -848,7 +848,7 @@ export function ReadingDocumentEditor({
         <div className="border-t border-line bg-sunken/20 p-5 sm:p-6 space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+              <h4 className="text-sm font-medium text-ink-muted">
                 Attached Learning Materials (PDF, DOCX, PPTX, Images, MP3 audio)
               </h4>
               <p className="text-2xs text-ink-subtle mt-0.5">

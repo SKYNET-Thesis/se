@@ -55,6 +55,10 @@ export function TeacherClassDetail() {
   // These three lists are not paginated, so each count is complete once its list has arrived.
   const activeStudents = roster.data?.filter((student) => student.status === 'active').length;
   const publishedCount = assignments.data?.filter((assignment) => assignment.status === 'published').length;
+  // Open now: published, past its opening time and not yet closed.
+  const openQuizCount = assignments.data?.filter((assignment) => assignment.status === 'published' && assignmentKind(assignment.constraints) === 'quiz'
+    && (!assignment.available_from || new Date(assignment.available_from).getTime() <= Date.now())
+    && (!assignment.close_at || new Date(assignment.close_at).getTime() > Date.now())).length;
   const awaiting = submissions.data ? summarizeSubmissions(submissions.data).awaiting : undefined;
 
   return (
@@ -67,10 +71,11 @@ export function TeacherClassDetail() {
         </nav>} />
 
       <section aria-label="Summary" className="mt-6">
-        <StatStrip stats={[
+        <StatStrip wrap stats={[
           { label: 'Active students', value: activeStudents ?? '—' },
           { label: 'Published assignments', value: publishedCount ?? '—' },
           { label: 'Awaiting your review', value: awaiting ?? '—', attentionTo: awaitingSubmissionsPath(classroomId) },
+          { label: 'Open quizzes', value: openQuizCount ?? '—' },
         ]} />
       </section>
 
@@ -113,7 +118,7 @@ export function TeacherClassDetail() {
       <section className="mt-6 rounded-lg border border-line bg-surface p-5 sm:p-6">
         <h2 className="text-lg font-semibold text-ink">Submitted results</h2>
         <ul className="mt-4 divide-y divide-line">{(submissions.data ?? []).map((result) => <li key={result.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0 break-words"><p className="font-medium text-ink">{result.full_name ?? 'Student'} · {result.assignment_title??'Assignment'}{result.attempt_number?` · Attempt ${result.attempt_number}`:''}</p><p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted"><StatusBadge status={stageStatus[submissionStage(result)]}>{stageLabel[submissionStage(result)]}</StatusBadge><span className="tabular-nums">{result.submitted_at?new Date(result.submitted_at).toLocaleString():'Not timestamped'}</span></p></div><LinkButton to={`/teacher/classes/${classroomId}/submissions/${result.id}`} size="sm">Review</LinkButton></li>)}</ul>
-        {!submissions.isLoading && !submissions.data?.length && <p className="mt-3 text-sm text-ink-muted">No submitted results yet.</p>}
+        {!submissions.isLoading && !submissions.data?.length && <EmptyState compact className="py-4" title="No submitted results yet." />}
       </section>
     </main>
   );

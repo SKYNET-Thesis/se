@@ -90,7 +90,7 @@ export function CurriculumItemEditor(props: CurriculumItemEditorProps) {
     <form onSubmit={submit} className="space-y-5 rounded-xl border border-line bg-surface p-5 shadow-hairline sm:p-6" aria-label={`${noun} information`} data-testid={`${props.kind}-info-editor`}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-accent-ink">{noun} information</span>
+          <span className="text-sm font-medium text-ink-muted">{noun} information</span>
           <h2 className="mt-0.5 text-xl font-bold tracking-tight text-ink">{props.title || `Untitled ${noun.toLowerCase()}`}</h2>
         </div>
         <div className="flex items-center gap-2">

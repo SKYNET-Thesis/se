@@ -20,6 +20,9 @@ export function buttonClasses(variant: ButtonVariant = 'secondary', size: Button
   );
 }
 
+/** Ghost actions in a table row or link row: ink text so they read as actions, muted only when disabled. */
+export const CLEAR_GHOST = 'cursor-pointer text-ink disabled:text-ink-muted';
+
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
