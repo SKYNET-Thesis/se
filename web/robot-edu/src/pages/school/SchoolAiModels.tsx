@@ -35,12 +35,13 @@ const REASONS: Record<string, string> = {
   MODEL_ALREADY_REGISTERED: 'Your school already registered this model version.',
   MODEL_TASK_INVALID: 'Enter a task of at least 3 characters, colours as plain lowercase names (or leave empty for any object) and at least one destination.',
   MODEL_HAS_NO_REGISTRY: 'This model has no registry entry to attach tasks to.',
-  MODEL_NOT_READY: 'Only a model that passed validation can be activated.',
+  MODEL_NOT_READY: 'Only a registered model that is not disabled or failed can be activated.',
+  MODEL_REFERENCE_UNTRUSTED: 'This model has no complete, trusted checksum reference from its source, so it cannot be approved without verification. Use "Validate file (advanced)" with the checkpoint file, or ask the system team.',
   MODEL_DISABLED: 'A disabled model cannot be validated or activated again.',
   HUGGINGFACE_REVISION_INVALID: 'The revision must be the full 40-character commit hash.',
 };
 const message = (error: unknown) => (error instanceof Error ? REASONS[error.message] ?? error.message : 'The request failed.');
-const validationText = (m: ApiSchoolAiModel) => (m.validation?.checksumMatches === undefined ? 'Not validated yet.'
+const validationText = (m: ApiSchoolAiModel) => (m.validation?.checksumMatches === undefined ? (m.validation?.approval ? 'Approved for distribution on the reference checksum read from the source. The server did not read the file; each station verifies the file it downloads.' : 'Not approved yet.')
   : m.validation.checksumMatches ? `Checksum matched${m.validation.method === 'browser-file-sha256' ? ' (computed in the browser from the chosen file)' : ' (SHA-256 entered by hand)'}. The server did not read the file and no inference was verified.` : 'Checksum did not match the pinned reference.');
 const SHA64 = /^[0-9a-f]{64}$/;
 const HF_INPUT = /^([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}|https:\/\/huggingface\.co\/[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}(\/[^\s]*)?)$/;
@@ -52,6 +53,25 @@ const verificationRows = (m: ApiSchoolAiModel): Array<[string, string | undefine
   const all = Object.values(m.validation?.desktopVerifications ?? {});
   if (!all.length) return [['Desktop verification', 'No station has reported yet. Metadata alone does not verify a checkpoint.']];
   return all.map((v, i) => [`Station ${i + 1}`, `${CHECKSUM_TEXT[v.checksum]} · ${RUNTIME_TEXT[v.runtime]} · Physical task: not verified · ${new Date(v.reportedAt).toLocaleString()}`]);
+};
+/**
+ * Five different facts that must never be read as one. Only the third is a hash comparison, and only a station can make it: the server never reads the checkpoint.
+ * `trusted` mirrors the server's rule (complete reference pinned by the server) so the button is offered only when the server would accept it; the server decides.
+ */
+const hasTrustedReference = (r?: ApiCatalogModel['registry'] | null) => Boolean(r && /^[0-9a-f]{40}$/.test(r.revision ?? '') && r.reference?.artifactSha256Source === 'huggingface-lfs' && SHA64.test(r.reference.artifactSha256 ?? '') && r.reference.commitSha === r.revision);
+const lifecycleRows = (m: ApiSchoolAiModel): Array<[string, string]> => {
+  const stations = Object.values(m.validation?.desktopVerifications ?? {});
+  const count = (f: (v: (typeof stations)[number]) => boolean) => stations.filter(f).length;
+  const verified = count((v) => v.checksum === 'VERIFIED'), refused = count((v) => v.checksum !== 'VERIFIED');
+  const loads = count((v) => v.runtime === 'CONFIG_LOADS');
+  const approvedOn = m.validation?.checksumMatches ? 'after file validation' : m.validation?.approval ? 'on the reference checksum' : '';
+  return [
+    ['1 · Metadata', m.status === 'DISABLED' ? 'Registered, now disabled' : 'Registered: the server read and pinned the source information'],
+    ['2 · Distribution', m.status === 'DISABLED' ? 'Disabled: stations stop using it' : m.active ? `Active, approved for distribution ${approvedOn}`.trim() : m.status === 'READY' ? 'Approved, inactive' : 'Not approved: stations do not receive it'],
+    ['3 · Station checksum', !stations.length ? 'Not verified: no station has downloaded and reported it yet' : `${verified} station(s) verified the file${refused ? `, ${refused} refused it (wrong checksum or revision)` : ''}`],
+    ['4 · Runtime', loads ? `${loads} station(s) read the configuration (not a run)` : 'Not tested'],
+    ['5 · Physical acceptance', 'Not accepted. Active does not mean it can run a robot.'],
+  ];
 };
 const referenceRows = (r?: ApiCatalogModel['registry'] | null): Array<[string, string | undefined]> => (r?.reference ? [
   ['Pinned commit', r.reference.commitSha], ['Git blob id (not a file hash)', r.reference.gitBlobId],
@@ -170,11 +190,14 @@ export function SchoolAiModels() {
             </div>
             <p className="mt-3 text-sm text-ink-muted">Robot: {m.robotType} · Runtime: {m.runtime}</p>
             <p className="text-sm text-ink-muted">{validationText(m)}</p>
+            <Facts label="Model status" rows={lifecycleRows(m)} />
             {m.status === 'DISABLED' ? <p className="text-sm text-ink-muted">Disabled models stay listed and cannot be activated again.</p> : null}
+            {m.status === 'REGISTERED' && !hasTrustedReference(m.validation?.registry ?? entryOf(m)?.registry) ? <p className="text-sm text-warn">No trusted checksum reference from the source, so it cannot be approved without verification. Use Validate file (advanced).</p> : null}
             <div className="mt-auto flex flex-wrap gap-2 pt-4">
               <Button variant="ghost" onClick={() => setDetails(m)}>Details</Button>
-              {m.status !== 'DISABLED' && m.status !== 'READY' ? <Button variant="secondary" onClick={() => { validate.reset(); resetHash(); setSha(''); setValidating(m); }}>Validate</Button> : null}
               {m.status === 'READY' && !m.active ? <Button onClick={() => activate.mutate(m.id)} disabled={activate.isPending}>Activate</Button> : null}
+              {m.status === 'REGISTERED' && hasTrustedReference(m.validation?.registry ?? entryOf(m)?.registry) ? <Button onClick={() => activate.mutate(m.id)} disabled={activate.isPending}>Approve &amp; activate</Button> : null}
+              {m.status !== 'DISABLED' && m.validation?.checksumMatches !== true ? <Button variant="secondary" onClick={() => { validate.reset(); resetHash(); setSha(''); setValidating(m); }}>Validate file (advanced)</Button> : null}
               {m.status !== 'DISABLED' && (m.validation?.registry ?? entryOf(m)?.registry) ? <Button variant="secondary" onClick={() => openTasks(m)}>Tasks</Button> : null}
               {m.status !== 'DISABLED' ? <Button variant="secondary" onClick={() => { disable.reset(); setDisabling(m); }}>Disable</Button> : null}
             </div>
@@ -200,7 +223,7 @@ export function SchoolAiModels() {
                 <option value="act">ACT</option><option value="smolvla">SmolVLA</option><option value="yolo">YOLO</option></select>}</Field>
               <Field label="Hugging Face model ID or URL" hint="owner/name or the huggingface.co page address. The server pins the current commit and reads the file SHA-256 Hugging Face reports; nothing is downloaded.">{(p) => <input {...p} className={inputClasses} value={hf.huggingFaceId} spellCheck={false} autoComplete="off" onChange={(e) => { resolve.reset(); setHf({ ...hf, huggingFaceId: e.target.value }); }} />}</Field>
               {resolve.isPending ? <p role="status" className="text-sm text-ink-muted">Reading Hugging Face…</p> : null}
-              {resolve.isSuccess ? <Facts label="Model read from Hugging Face" rows={[...catalogRows(resolve.data), ...referenceRows(resolve.data.registry), ['Checkpoint SHA-256', resolve.data.checksumSha256], ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
+              {resolve.isSuccess ? <Facts label="Model read from Hugging Face" rows={[...catalogRows(resolve.data), ...referenceRows(resolve.data.registry), ['Checkpoint SHA-256', resolve.data.checksumSha256], ['Next step', 'After import: check the model, declare its tasks, then Approve & activate. You do not download the model or enter a checksum: each station downloads this exact commit and verifies the file itself.']]} /> : null}
               {resolve.isError ? <p role="alert" className="text-sm text-danger">{message(resolve.error)}</p> : null}
               {registerHf.isError ? <p role="alert" className="text-sm text-danger">{message(registerHf.error)}</p> : null}
             </div>) : null}
@@ -215,7 +238,7 @@ export function SchoolAiModels() {
                 {catalog.data.map((c) => <option key={c.key} value={c.key}>{c.name} — {c.version}{registered(c) ? ' (already registered)' : ''}</option>)}
               </select>}
             </Field>) : null}
-          {chosen ? <Facts label="Model information" rows={[...catalogRows(chosen), ['Validation', 'Not validated. After import, validate it with the checkpoint checksum.']]} /> : null}
+          {chosen ? <Facts label="Model information" rows={[...catalogRows(chosen), ['Next step', 'After import: check the model, declare its tasks, then activate it. Stations verify the downloaded file themselves.']]} /> : null}
           {chosen && registered(chosen) ? <p className="text-sm text-warn">{REASONS.MODEL_ALREADY_REGISTERED}</p> : null}
           {register.isError ? <p role="alert" className="text-sm text-danger">{message(register.error)}</p> : null}
         </div> : null}
@@ -246,8 +269,8 @@ export function SchoolAiModels() {
         </div>
       </Dialog>
 
-      <Dialog open={Boolean(validating)} onClose={() => { resetHash(); setValidating(null); }} title="Validate model"
-        description="Choose the checkpoint file on this computer. Its SHA-256 is computed here in your browser while the file is read in pieces; the file is never uploaded. You can also paste a SHA-256 by hand."
+      <Dialog open={Boolean(validating)} onClose={() => { resetHash(); setValidating(null); }} title="Validate file (advanced)"
+        description="Optional. Models with a trusted reference are approved without this; stations verify the file they download. Choose the checkpoint file on this computer if you want to check it yourself. Its SHA-256 is computed here in your browser while the file is read in pieces; the file is never uploaded. You can also paste a SHA-256 by hand."
         footer={<><Button variant="secondary" onClick={() => { resetHash(); setValidating(null); }}>Cancel</Button><Button disabled={!SHA64.test(sha.trim().toLowerCase()) || validate.isPending || hashing !== null} loading={validate.isPending} onClick={() => validate.mutate()}>Validate</Button></>}>
         {(() => {
           const reference = (validating?.validation?.registry ?? (validating ? entryOf(validating)?.registry : undefined))?.reference?.artifactSha256;

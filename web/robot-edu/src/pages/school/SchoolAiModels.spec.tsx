@@ -42,7 +42,7 @@ describe('SchoolAiModels', () => {
 
   it('only offers Activate for a READY model and never claims inference was verified', async () => {
     await render([model(), model({ id: 'm2', status: 'READY', validation: { checksumMatches: true } })]);
-    expect(find('Validate')).toBeDefined();
+    expect(find('Validate file (advanced)')).toBeDefined();
     expect(find('Activate')).toBeDefined();
     expect(container.querySelectorAll('button').length).toBeGreaterThan(0);
     expect(container.textContent).toContain('no inference was verified');
@@ -98,7 +98,7 @@ describe('SchoolAiModels', () => {
 
   it('keeps Validate disabled until a 64-hex checksum is entered, then sends it lower-cased', async () => {
     await render([model()]);
-    await click('Validate');
+    await click('Validate file (advanced)');
     const input = document.body.querySelector<HTMLInputElement>('input:not([type="file"])')!;
     const validate = Array.from(document.body.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Validate') as HTMLButtonElement;
     expect(validate.disabled).toBe(true);
@@ -124,7 +124,7 @@ describe('SchoolAiModels', () => {
     let finish!: (v: string) => void;
     hashing.start.mockImplementation((_f: Blob, onProgress: (b: number, t: number) => void) => { onProgress(4, 8); return { promise: new Promise<string>((r) => { finish = r; }), cancel: vi.fn() }; });
     await render([withReference()]);
-    await click('Validate');
+    await click('Validate file (advanced)');
     await pickFile();
     expect(document.body.textContent).toContain('Computing SHA-256 of model.safetensors: 50%');
     expect(document.body.querySelector('progress')).not.toBeNull();
@@ -140,7 +140,7 @@ describe('SchoolAiModels', () => {
   it('warns when the file hash differs from the reference, and an edited hash is sent as manual', async () => {
     hashing.start.mockImplementation(() => ({ promise: Promise.resolve('e'.repeat(64)), cancel: vi.fn() }));
     await render([withReference()]);
-    await click('Validate');
+    await click('Validate file (advanced)');
     await pickFile();
     expect(document.body.textContent).toContain('Does not match the Hugging Face reference SHA-256');
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -151,7 +151,7 @@ describe('SchoolAiModels', () => {
 
   it('refuses a file that is not a safetensors checkpoint without hashing it', async () => {
     await render([withReference()]);
-    await click('Validate');
+    await click('Validate file (advanced)');
     await pickFile('model.bin');
     expect(hashing.start).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('Choose the model.safetensors checkpoint file.');
@@ -165,6 +165,36 @@ describe('SchoolAiModels', () => {
     const text = document.body.textContent!;
     expect(text).toContain('Git blob id (not a file hash)'); expect(text).toContain(REF);
     expect(text).toContain('Checksum verified on the station'); expect(text).toContain('Runtime not tested'); expect(text).toContain('Physical task: not verified');
+  });
+
+  it('offers Approve & activate only with a complete reference, needs no file or checksum, and keeps the five facts apart', async () => {
+    mocks.activate.mockResolvedValue({ status: 'READY', active: true });
+    await render([withReference(), model({ id: 'm9', name: 'No reference' })]);
+    const cards = Array.from(container.querySelectorAll('li'));
+    expect(find('Approve & activate', cards[0])).toBeDefined();
+    expect(find('Approve & activate', cards[1])).toBeUndefined();
+    expect(cards[1]!.textContent).toContain('cannot be approved without verification');
+    const status = cards[0]!.querySelector('[aria-label="Model status"]')!.textContent!;
+    for (const label of ['1 · Metadata', '2 · Distribution', '3 · Station checksum', '4 · Runtime', '5 · Physical acceptance']) expect(status).toContain(label);
+    expect(status).toContain('Not verified: no station has downloaded and reported it yet');
+    await click('Approve & activate', cards[0]);
+    expect(mocks.activate).toHaveBeenCalledWith('org-1', 'm1', 'tok');
+    expect(mocks.validate).not.toHaveBeenCalled();
+  });
+
+  it('shows an approved active model as distributed but not checksum verified until a station reports, and never as physically accepted', async () => {
+    const m = withReference();
+    Object.assign(m, { status: 'READY', active: true }); m.validation.approval = { method: 'reference-checksum', approvedAt: '2026-12-20T00:00:00Z', revision: 'a'.repeat(40), artifactVerifiedByServer: false };
+    await render([m]);
+    const text = container.textContent!;
+    expect(text).toContain('Active, approved for distribution on the reference checksum');
+    expect(text).toContain('Not verified: no station has downloaded and reported it yet');
+    expect(text).toContain('Active does not mean it can run a robot');
+    expect(text).not.toContain('Checksum matched');
+    expect(find('Validate file (advanced)')).toBeDefined();         // the file check stays available
+    m.validation.desktopVerifications = { r1: { robotId: 'r1', checksum: 'CHECKSUM_MISMATCH', revision: 'a'.repeat(40), registeredRevision: 'a'.repeat(40), runtime: 'NOT_TESTED', runtimeVersion: null, physical: 'NOT_VERIFIED', reportedAt: '2026-12-18T01:00:00Z' } };
+    await render([m]);
+    expect(container.textContent).toContain('1 refused it (wrong checksum or revision)');
   });
 
   it('says plainly that metadata alone verifies nothing when no station has reported', async () => {
