@@ -236,7 +236,7 @@ export function AdminCourses() {
             </Button>
             <Button
               size="sm"
-              variant="danger"
+              variant="ghost"
               onClick={() => setCourseToArchive(course)}
               disabled={course.status === 'archived'}
             >

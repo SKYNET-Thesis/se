@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightIcon, ChevronDownIcon, ChevronLeftIcon, CircleDotIcon, Clock3Icon, FileQuestionIcon, LockIcon } from 'lucide-react';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { LinkButton } from '../components/ui/LinkButton';
 import { ProgressBar } from '../components/ui/ProgressBar';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { useOptionalRole } from '../contexts/RoleContext';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { countLabel } from '../lib/terms';
@@ -166,7 +166,7 @@ function LessonRow({ lesson, courseId }: { lesson: CoursePathLesson; courseId: s
       <div className="flex items-center gap-3 p-3 sm:p-4">
         <h3 className="flex min-w-0 flex-1"><button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((value) => !value)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2">
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-ink">{lesson.title}</span><Badge tone={isCompleted ? 'ok' : isCurrent ? 'accent' : isInProgress ? 'warn' : 'neutral'}>{isCompleted ? '✓ Completed' : isCurrent ? '▶ Current' : isInProgress ? '• In Progress' : isLocked ? '🔒 Locked' : 'Available'}</Badge></span>
+            <span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-ink">{lesson.title}</span><StatusBadge status={isCompleted ? 'completed' : isCurrent || isInProgress ? 'inProgress' : isLocked ? 'notOpen' : 'notStarted'}>{isCompleted ? 'Completed' : isCurrent ? 'Current' : isInProgress ? 'In Progress' : isLocked ? 'Locked' : 'Available'}</StatusBadge></span>
             <span className="mt-1 block line-clamp-1 text-sm text-ink-muted">{lesson.summary}</span>
             {isLocked && lesson.lockReason && <span className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted"><LockIcon className="h-3.5 w-3.5 shrink-0" />{lesson.lockReason.message}</span>}
           </span>
