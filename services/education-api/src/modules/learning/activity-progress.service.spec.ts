@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ActivityProgressService, activityIdsForLesson } from './activity-progress.service';
 
 const learner = (id: string) => ({
@@ -15,7 +16,7 @@ describe('ActivityProgressService', () => {
   const query = jest.fn();
   const transaction = jest.fn();
   const coursePath = jest.fn();
-  const service = new ActivityProgressService({ $queryRaw: query, $transaction: transaction } as never, { coursePath } as never);
+  const service = new ActivityProgressService({ $queryRaw: query, $transaction: transaction } as never, { coursePath, completeIfReady: jest.fn() } as never);
 
   beforeEach(() => {
     query.mockReset(); transaction.mockReset(); coursePath.mockReset();
@@ -146,7 +147,8 @@ describe('ActivityProgressService', () => {
       { activityId: quizId, status: 'completed', completedAt },
       { activityId: simId, status: 'not_started', completedAt: null },
     ]);
-    const sql = (query.mock.calls[3][0] as TemplateStringsArray).join('?');
+    const [strings, ...values] = query.mock.calls[3];
+    const sql = Prisma.sql(strings as TemplateStringsArray, ...values).sql; // expands the shared practice-evidence fragment
     expect(sql).toContain("result_snapshot->>'passed'");
     expect(sql).toContain("se.verdict='passed'");
   });

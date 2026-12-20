@@ -40,6 +40,19 @@ describe('PythonLab: Run & Evaluate', () => {
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.clearAllMocks(); });
 
+  it.each([
+    ['no attempt left', 3, [1, 2, 3].map(() => ({ status: 'evaluated', grading_released: true })), 'No submissions left – practice runs are not submitted.'],
+    ['one still being evaluated', 3, [{ status: 'submitted', grading_released: false }], 'Your last submission is being evaluated. You can practice, but not submit again yet.'],
+  ])('%s: the program still runs, Submit is disabled and says why', async (_name, max, attempts, reason) => {
+    mocks.history.mockResolvedValue(attempts); mocks.detail.mockResolvedValue({ constraints: { starterCode: 'robot.home()' }, max_attempts: max, learning_objectives: [] });
+    mocks.get.mockResolvedValue(evaluated('PASS'));
+    await open();
+    await act(async () => { button('Run & Evaluate')!.click(); }); await flush(1500);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(button('Submit to assignment')!.disabled).toBe(true);
+    expect(el('submit-panel')!.textContent).toContain(reason);
+  });
+
   it('a run of older code is a previous result: no old ERROR or PASS is claimed for the code in the editor', async () => {
     mocks.list.mockResolvedValue([job('FAILED', { diagnostic: 'elbow_flex target 500 is outside the limits', finishedAt: '2026-12-07T00:00:09Z' })]);
     await open();
@@ -212,6 +225,20 @@ describe('PythonLab: Run & Evaluate', () => {
     mocks.detail.mockResolvedValue({ id: 'ca-1', constraints: { language: 'python' } });
     await open();
     expect((el('editor') as HTMLTextAreaElement).value).toContain('VISTA Python Lab');
+  });
+
+  it('a FAIL run cannot be handed in: Submit is disabled and the reason sits next to it', async () => {
+    mocks.list.mockResolvedValue([evaluated('FAIL')]);
+    await open();
+    expect(button('Submit to assignment')!.disabled).toBe(true);
+    expect(button('Submit to assignment')!.getAttribute('aria-describedby')).toBe('submit-blocked-reason');
+    expect(el('submit-panel')!.textContent).toContain('Your last run did not meet the assignment criteria.');
+  });
+
+  it('an automatically marked hand-in says the practice is complete, not that the instructor will grade it', async () => {
+    mocks.list.mockResolvedValue([{ ...evaluated('PASS'), submission: { submissionId: 's1', attemptId: 'at-1', autoGraded: true } }]);
+    await open('/python-lab?assignment=ca-1&attempt=at-1');
+    expect(text('submitted-note')).toContain('this practice is complete');
   });
 
   it('Run and Submit are independent: after a finished run the student submits explicitly, and only then', async () => {

@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
 import { AuthenticatedUser } from '../identity/auth/authenticated-user.interface';
+import { practiceEvidenceSql } from './lesson-completion';
 import { ProgressionService } from './progression.service';
 
 type ActivityStatus = 'completed' | 'not_started';
@@ -68,26 +70,9 @@ export class ActivityProgressService {
           AND att.result_snapshot->>'passed'='true'
         GROUP BY a.id
         UNION ALL
-        SELECT a.id AS activity_id,MIN(se.created_at) AS completed_at
-        FROM public.learning_activities a
-        JOIN public.learning_sections sec ON sec.id=a.section_id AND sec.status='published'
-        JOIN public.learning_lessons l ON l.id=sec.lesson_id AND l.course_id=${courseId}::uuid
-        JOIN public.learning_assignments la ON la.id::text=a.content_ref->>'id' AND la.lesson_id=l.id
-        JOIN public.learning_submissions sub ON sub.assignment_id=la.id AND sub.learner_user_id=${user.vistaUserId}::uuid
-          AND sub.status='submitted'
-        JOIN public.learning_symbolic_evaluations se ON se.submission_id=sub.id
-          AND se.program_version_id=sub.program_version_id AND se.requested_by_user_id=${user.vistaUserId}::uuid
-          AND se.verdict='passed'
-        JOIN public.learning_experiments e ON e.id=se.experiment_id AND e.learner_user_id=${user.vistaUserId}::uuid
-          AND e.status='succeeded' AND e.execution_mode='schematic'
-        JOIN public.learning_assignment_attempts att ON att.id::text=e.input_snapshot->>'attemptId'
-          AND att.learner_user_id=${user.vistaUserId}::uuid AND att.status='evaluated'
-          AND (sub.attempt_id=att.id OR (sub.attempt_id IS NULL AND att.program_id=sub.program_id))
-        JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
-          AND ca.assignment_id=la.id AND ca.status='published'
-        WHERE a.status='published' AND a.type IN ('guided_practice','simulation','challenge')
-          AND a.content_ref->>'kind'='assignment'
-        GROUP BY a.id`;
+        SELECT practice.activity_id,MIN(practice.completed_at) AS completed_at
+        FROM (${practiceEvidenceSql(user.vistaUserId, Prisma.sql`sec.lesson_id IN (SELECT course_lesson.id FROM public.learning_lessons course_lesson WHERE course_lesson.course_id=${courseId}::uuid)`)}) practice
+        GROUP BY practice.activity_id`;
       for (const row of evidence) completed.set(row.activity_id, row.completed_at);
       return { courseId, activities: activities.map((activity) => ({
         activityId: activity.id, status: completed.has(activity.id) ? 'completed' as const : 'not_started' as const,
@@ -210,6 +195,7 @@ export class ActivityProgressService {
       if (!saved[0]) throw new ConflictException('Activity progress could not be saved.');
       return saved[0];
     });
+    await this.progression.completeIfReady(user.vistaUserId, activity.lesson_id);
     return { activityId: row.activity_id, status: 'completed', completedAt: row.completed_at };
   }
 }

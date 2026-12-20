@@ -52,8 +52,9 @@ export function TeacherClassDetail() {
   const robot = classroom.data?.allocated_robot;
   const robotCount = classroom.data?.allocated_robots?.length ?? (robot ? 1 : 0);
   const isLoading = classroom.isLoading || roster.isLoading || assignments.isLoading || submissions.isLoading;
+  // The roster also returns students who were removed from the class; only active ones belong on this page.
   // These three lists are not paginated, so each count is complete once its list has arrived.
-  const activeStudents = roster.data?.filter((student) => student.status === 'active').length;
+  const activeStudents = roster.data?.filter((student) => student.status === 'active');
   const publishedCount = assignments.data?.filter((assignment) => assignment.status === 'published').length;
   // Open now: published, past its opening time and not yet closed.
   const openQuizCount = assignments.data?.filter((assignment) => assignment.status === 'published' && assignmentKind(assignment.constraints) === 'quiz'
@@ -72,7 +73,7 @@ export function TeacherClassDetail() {
 
       <section aria-label="Summary" className="mt-6">
         <StatStrip wrap stats={[
-          { label: 'Active students', value: activeStudents ?? '—' },
+          { label: 'Active students', value: activeStudents?.length ?? '—' },
           { label: 'Published assignments', value: publishedCount ?? '—' },
           { label: 'Awaiting your review', value: awaiting ?? '—', attentionTo: awaitingSubmissionsPath(classroomId) },
           { label: 'Open quizzes', value: openQuizCount ?? '—' },
@@ -91,8 +92,8 @@ export function TeacherClassDetail() {
       <section className="mt-6 grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-line bg-surface p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-ink">Students</h2>
-          <ul className="mt-4 divide-y divide-line">{(roster.data ?? []).map((student) => <li key={String(student.id)} className="py-3"><p className="font-medium text-ink">{String(student.full_name)}</p><p className="text-sm text-ink-muted">{student.email ? String(student.email) : 'No email on file'}</p></li>)}</ul>
-          {!roster.isLoading && !roster.data?.length && <p className="mt-3 text-sm text-ink-muted">No students in this classroom.</p>}
+          <ul className="mt-4 divide-y divide-line">{(activeStudents ?? []).map((student) => <li key={String(student.id)} className="py-3"><p className="font-medium text-ink">{String(student.full_name)}</p><p className="text-sm text-ink-muted">{student.email ? String(student.email) : 'No email on file'}</p></li>)}</ul>
+          {!roster.isLoading && !activeStudents?.length && <p className="mt-3 text-sm text-ink-muted">No students in this classroom.</p>}
         </div>
         <div className="rounded-lg border border-line bg-surface p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-ink">Assigned learning</h2><p className="mt-1 text-sm text-ink-muted">Programming assignments and quizzes delivered to this classroom.</p>
