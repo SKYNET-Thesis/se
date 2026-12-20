@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { call, loadFixture, signIn } from './helpers/academic';
+import { releaseWaitingWork } from './helpers/lab-review';
 
 /**
  * Acceptance of the Python IDE and Blockly UX in real Chrome, on the disposable defense dataset (scripts/defense_demo_local.sh) with a SIMULATION
@@ -29,6 +30,9 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   const token = await signIn(page, f, 'student');
   const list = (await call(page, token, 'GET', '/me/python-assignments')).body as Array<{ classroomAssignmentId: string; title: string }>;
   const assignment = list.find((a) => a.title.startsWith('Python 1'))!;
+  // web-closure.spec.ts (run before this one in CI) leaves this student's Python 1 waiting for the instructor, which would keep Submit closed.
+  await releaseWaitingWork(page, await signIn(page, f, 'instructor'), assignment.classroomAssignmentId);
+  await signIn(page, f, 'student');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/python-lab?assignment=${assignment.classroomAssignmentId}`);
   const editor = page.locator('[data-testid="python-editor"]');
@@ -210,12 +214,20 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await page.getByRole('tab', { name: 'Run History' }).click();
   await expect(page.getByRole('region', { name: 'My runs' }).getByRole('button').first()).toContainText('FAILED');
 
-  // Running never submitted; submitting the completed run still works.
+  // Running never submitted. A completed run that misses the assignment's criteria cannot be handed in, and the page says why.
+  const submit = page.getByRole('button', { name: 'Submit to assignment' });
   await setCode(page, 'robot.home()\nrobot.move_joint("shoulder_pan", 30, 2)\n');
   await run(page);
   await completed(page);
   await expect(page.getByTestId('submitted-note')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Submit to assignment' }).click();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator('#submit-blocked-reason')).toContainText('did not meet the assignment criteria');
+  // Python 1 asks for shoulder_pan 30, elbow_flex -40 and a wait: that run can be handed in.
+  await setCode(page, 'robot.home()\nrobot.move_joint("shoulder_pan", 30, 2)\nrobot.move_joint("elbow_flex", -40, 3)\nrobot.wait(1)\n');
+  await run(page);
+  await completed(page);
+  await expect(submit).toBeEnabled();
+  await submit.click();
   await expect(page.getByTestId('submitted-note')).toBeVisible({ timeout: 30_000 });
 
   // Tablet and phone: one panel at a time, nothing lost, no sideways scroll.
