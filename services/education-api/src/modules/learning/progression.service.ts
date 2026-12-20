@@ -9,6 +9,7 @@ import { SubmitKnowledgeCheckDto } from "./dto/submit-knowledge-check.dto";
 import { coursePrerequisiteMessage, parseUnmet, prerequisitePolicyFromEnv, unmetCoursePrerequisitesSql } from "./course-prerequisites";
 import { LearningScopeService } from "./learning-scope.service";
 import { gradeQuestionBankQuiz, IssuedQuestionRow, issueQuestionBankQuiz } from './question-bank-quiz.snapshot';
+import { attemptPercentSql, gradePassedAutomaticLabs, readyLessonsSql, scoredAttemptSql } from './lesson-completion';
 
 export interface QueryDb { $queryRaw<T = unknown>(query: TemplateStringsArray | unknown, ...values: unknown[]): Promise<T>; }
 interface CourseRow { id: string; title: string; status: string; description: string | null; label: string | null; level: string | null; recommended_grades: string | null; learning_outcome: string | null; competencies: Array<{ code: string; title: string }> | null; unmet_course_prerequisites?: unknown; }
@@ -67,7 +68,8 @@ export class ProgressionService {
   constructor(private readonly prisma: PrismaService, private readonly scope: LearningScopeService) {}
 
   async coursePath(user: AuthenticatedUser, courseId: string): Promise<CoursePathResponse> {
-    return this.coursePathWithDb(this.prisma, user, courseId);
+    const path = await this.coursePathWithDb(this.prisma, user, courseId);
+    return await this.completeReadyLessons(user, path) ? this.coursePathWithDb(this.prisma, user, courseId) : path;
   }
 
   async myQuizzes(user: AuthenticatedUser): Promise<QuizRow[]> {
@@ -260,8 +262,8 @@ export class ProgressionService {
       WHERE id=${attempt.attempt_id}::uuid AND learner_user_id=${user.vistaUserId}::uuid AND status IN ('in_progress','submitted')
       RETURNING id`;
     if (!saved[0]) throw new ConflictException('Quiz could not be finalized.');
-    const projection = graded.passed && await this.questionBankLessonReady(tx, user.vistaUserId, attempt.lesson_id, attempt.assignment_id)
-      ? await this.completeLesson(tx, user.vistaUserId, attempt.lesson_id, attempt.classroom_id)
+    const projection = graded.passed
+      ? await this.tryCompleteLesson(tx, user.vistaUserId, attempt.lesson_id, attempt.classroom_id)
       : { completedLessonId: null, newlyUnlockedLessonIds: [] };
     if (!projection.completedLessonId) await this.markLessonInProgress(tx, user.vistaUserId, attempt.lesson_id);
     const result = { kind: 'question_bank_quiz_result', schemaVersion: 1, attemptId: attempt.attempt_id, ...graded, ...projection };
@@ -271,43 +273,61 @@ export class ProgressionService {
     return result;
   }
 
-  private async questionBankLessonReady(db: QueryDb, learnerId: string, lessonId: string, assignmentId: string): Promise<boolean> {
-    const activities = await db.$queryRaw<Array<{ id: string; type: string; assignment_id: string | null }>>`
-      SELECT a.id,a.type,CASE WHEN a.content_ref->>'kind'='assignment' THEN a.content_ref->>'id' ELSE NULL END AS assignment_id
-      FROM public.learning_activities a JOIN public.learning_sections s ON s.id=a.section_id AND s.status='published'
-      WHERE s.lesson_id=${lessonId}::uuid AND a.status='published' AND a.required=true`;
-    if (!activities.some((activity) => activity.type === 'knowledge_check' && activity.assignment_id === assignmentId)) return false;
-    for (const activity of activities) {
-      if (activity.type === 'reading' || activity.type === 'video' || activity.type === 'demonstration') {
-        const progress = await db.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM public.learning_activity_progress WHERE learner_user_id=${learnerId}::uuid
-            AND activity_definition_id=${activity.id}::uuid AND status='completed' LIMIT 1`;
-        if (!progress.length) return false;
-      } else if (activity.type === 'knowledge_check' && activity.assignment_id) {
-        const passed = await db.$queryRaw<Array<{ id: string }>>`
-          SELECT att.id FROM public.learning_assignment_attempts att
-          JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
-          WHERE ca.assignment_id=${activity.assignment_id}::uuid AND att.learner_user_id=${learnerId}::uuid
-            AND att.status='evaluated' AND att.result_snapshot->>'passed'='true' LIMIT 1`;
-        if (!passed.length) return false;
-      } else if (['guided_practice', 'simulation', 'challenge'].includes(activity.type) && activity.assignment_id) {
-        const passed = await db.$queryRaw<Array<{ id: string }>>`
-          SELECT se.id FROM public.learning_submissions sub
-          JOIN public.learning_symbolic_evaluations se ON se.submission_id=sub.id
-            AND se.program_version_id=sub.program_version_id AND se.requested_by_user_id=${learnerId}::uuid AND se.verdict='passed'
-          JOIN public.learning_experiments e ON e.id=se.experiment_id AND e.learner_user_id=${learnerId}::uuid
-            AND e.status='succeeded' AND e.execution_mode='schematic'
-          JOIN public.learning_assignment_attempts att ON att.id::text=e.input_snapshot->>'attemptId'
-            AND att.learner_user_id=${learnerId}::uuid AND att.status='evaluated'
-            AND (sub.attempt_id=att.id OR (sub.attempt_id IS NULL AND att.program_id=sub.program_id))
-          JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
-            AND ca.assignment_id=sub.assignment_id AND ca.status IN ('published','closed') -- closing a delivery keeps an earned PASS
-          WHERE sub.assignment_id=${activity.assignment_id}::uuid AND sub.learner_user_id=${learnerId}::uuid
-            AND sub.status='submitted' LIMIT 1`;
-        if (!passed.length) return false;
-      } else return false;
+  /**
+   * Completes the module when every required activity is done (R2) and its prerequisites still hold. Must run inside a
+   * transaction: `completeLesson` takes an advisory lock. `courseLevel: false` as for symbolic evidence.
+   */
+  async tryCompleteLesson(db: QueryDb, learnerId: string, lessonId: string, classroomId?: string): Promise<ProgressionProjection> {
+    const none = { completedLessonId: null, newlyUnlockedLessonIds: [] };
+    const ready = await db.$queryRaw<Array<{ lesson_id: string }>>(readyLessonsSql(learnerId, Prisma.sql`sec.lesson_id=${lessonId}::uuid`));
+    if (!ready.length) return none;
+    // Work handed in before automatic marking existed gets its mark here, when it is about to count for the module.
+    await db.$queryRaw(gradePassedAutomaticLabs(learnerId, Prisma.sql`sec.lesson_id=${lessonId}::uuid`));
+    try {
+      await this.assertPrerequisites(db, learnerId, lessonId, { courseLevel: false, classroomId });
+    } catch (error) {
+      if (error instanceof ConflictException) return none;
+      throw error;
     }
-    return true;
+    return this.completeLesson(db, learnerId, lessonId, classroomId);
+  }
+
+  /** `tryCompleteLesson` in its own transaction, for events that are already committed (self-report, grade release). */
+  async completeIfReady(learnerId: string, lessonId: string, classroomId?: string): Promise<ProgressionProjection> {
+    return this.prisma.$transaction((tx) => this.tryCompleteLesson(tx, learnerId, lessonId, classroomId));
+  }
+
+  /** A Lab hand-in: marks it at once when the assignment is automatic and the run passed, then re-checks its module. */
+  async recordLabSubmission(learnerId: string, attemptId: string): Promise<{ autoGraded: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ lesson_id: string; classroom_id: string }>>`
+        SELECT la.lesson_id,ca.classroom_id FROM public.learning_assignment_attempts att
+        JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
+        JOIN public.learning_assignments la ON la.id=ca.assignment_id
+        WHERE att.id=${attemptId}::uuid AND att.learner_user_id=${learnerId}::uuid`;
+      const target = rows[0];
+      if (!target) return { autoGraded: false };
+      const graded = await tx.$queryRaw<Array<{ id: string }>>(gradePassedAutomaticLabs(learnerId, Prisma.sql`sec.lesson_id=${target.lesson_id}::uuid`));
+      await this.tryCompleteLesson(tx, learnerId, target.lesson_id, target.classroom_id);
+      return { autoGraded: graded.some((row) => row.id === attemptId) };
+    });
+  }
+
+  /**
+   * Catches up modules whose work was finished before (or outside) the events that complete them. Course-level locks are
+   * respected; a module lock is re-checked per module, so finishing one can complete the next in the same pass.
+   */
+  private async completeReadyLessons(user: AuthenticatedUser, path: CoursePathResponse): Promise<boolean> {
+    const open = new Set(path.lessons.filter((lesson) => lesson.status !== "completed" && lesson.lockReason?.code !== "COURSE_PREREQUISITE_NOT_COMPLETED").map((lesson) => lesson.id));
+    if (!open.size) return false;
+    const inCourse = Prisma.sql`sec.lesson_id IN (SELECT course_lesson.id FROM public.learning_lessons course_lesson WHERE course_lesson.course_id=${path.course.id}::uuid)`;
+    const ready = await this.prisma.$queryRaw<Array<{ lesson_id: string }>>(readyLessonsSql(user.vistaUserId, inCourse));
+    let completed = false;
+    for (const { lesson_id } of ready) {
+      if (!open.has(lesson_id)) continue;
+      if ((await this.completeIfReady(user.vistaUserId, lesson_id)).completedLessonId) completed = true;
+    }
+    return completed;
   }
 
   async projectSymbolicPass(db: QueryDb, user: AuthenticatedUser, input: SymbolicProjectionInput): Promise<ProgressionProjection> {
@@ -460,10 +480,10 @@ export class ProgressionService {
       LEFT JOIN public.learning_lessons pre ON pre.id=pr.prerequisite_lesson_id
       LEFT JOIN public.learning_lesson_progress pre_progress ON pre_progress.lesson_id=pre.id AND pre_progress.learner_user_id=${user.vistaUserId}::uuid
       LEFT JOIN LATERAL (
-        SELECT MAX(attempt.score) AS score FROM public.learning_assignment_attempts attempt
+        SELECT MAX(${attemptPercentSql}) AS score FROM public.learning_assignment_attempts attempt
         JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
         JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
-        WHERE attempt.learner_user_id=${user.vistaUserId}::uuid AND assignment.lesson_id=pre.id AND attempt.status='evaluated'
+        WHERE attempt.learner_user_id=${user.vistaUserId}::uuid AND assignment.lesson_id=pre.id AND ${scoredAttemptSql}
           AND ${prerequisiteClassScope(user.vistaUserId)}
       ) pre_score ON true
       WHERE l.course_id=${courseId}::uuid
@@ -524,10 +544,10 @@ export class ProgressionService {
       LEFT JOIN public.learning_lessons pre ON pre.id=pr.prerequisite_lesson_id
       LEFT JOIN public.learning_lesson_progress lp ON lp.lesson_id=pre.id AND lp.learner_user_id=${learnerId}::uuid
       LEFT JOIN LATERAL (
-        SELECT MAX(attempt.score) AS score FROM public.learning_assignment_attempts attempt
+        SELECT MAX(${attemptPercentSql}) AS score FROM public.learning_assignment_attempts attempt
         JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
         JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
-        WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=pre.id AND attempt.status='evaluated'
+        WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=pre.id AND ${scoredAttemptSql}
           AND ${prerequisiteClassScope(learnerId, options.classroomId)}
       ) score ON true
       WHERE cur.id=${lessonId}::uuid
@@ -563,10 +583,10 @@ export class ProgressionService {
           LEFT JOIN public.learning_lesson_progress progress ON progress.lesson_id=required.prerequisite_lesson_id AND progress.learner_user_id=${learnerId}::uuid
           WHERE required.lesson_id=candidate.id AND required.required=true
             AND (progress.status IS DISTINCT FROM 'completed' OR (required.minimum_score IS NOT NULL AND COALESCE((
-              SELECT MAX(attempt.score) FROM public.learning_assignment_attempts attempt
+              SELECT MAX(${attemptPercentSql}) FROM public.learning_assignment_attempts attempt
               JOIN public.learning_classroom_assignments classroom_assignment ON classroom_assignment.id=attempt.classroom_assignment_id
               JOIN public.learning_assignments assignment ON assignment.id=classroom_assignment.assignment_id
-              WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=required.prerequisite_lesson_id AND attempt.status='evaluated'
+              WHERE attempt.learner_user_id=${learnerId}::uuid AND assignment.lesson_id=required.prerequisite_lesson_id AND ${scoredAttemptSql}
                 AND ${prerequisiteClassScope(learnerId, classroomId)}
             ),-1)<required.minimum_score))
         )

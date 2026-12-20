@@ -1,5 +1,6 @@
 import { pointsForLevel, summarizeRubric } from "./rubric-score";
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
+import { ProgressionService } from "./progression.service";
 import { NotificationEvents } from "../notifications/notification-events.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import { classifyExecution } from "./execution-provenance";
@@ -14,7 +15,7 @@ interface SubmissionScope { attempt_id:string; id:string; assignment_id:string; 
 
 @Injectable()
 export class AssessmentService {
-  constructor(private readonly prisma:PrismaService, private readonly scope:LearningScopeService, private readonly evidenceArtifacts?:ExperimentEvidenceService, @Optional() private readonly events?:NotificationEvents) {}
+  constructor(private readonly prisma:PrismaService, private readonly scope:LearningScopeService, private readonly evidenceArtifacts?:ExperimentEvidenceService, @Optional() private readonly events?:NotificationEvents, @Optional() private readonly progression?:ProgressionService) {}
 
   async teacherEvidenceDownload(user:AuthenticatedUser,submissionId:string,experimentId:string,artifactId:string){
     const submission=await this.submissionScope(submissionId);
@@ -222,7 +223,22 @@ export class AssessmentService {
       return { attemptId, released:true, releasedAt:released[0].grading_released_at };
     });
     this.events?.gradeReleased(attemptId,outcome.releasedAt);   // observation only; the same release is never announced twice
+    await this.completeReleasedModule(attemptId,classroomId);
     return outcome;
+  }
+
+  /** A released grade can finish its module. The release is already committed, so a failure here is only logged: the course path catches up. */
+  private async completeReleasedModule(attemptId:string,classroomId:string){
+    if(!this.progression) return;
+    try {
+      const rows=await this.prisma.$queryRaw<{learner_user_id:string;lesson_id:string}[]>`
+        SELECT att.learner_user_id,la.lesson_id FROM public.learning_assignment_attempts att
+        JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id
+        JOIN public.learning_assignments la ON la.id=ca.assignment_id WHERE att.id=${attemptId}::uuid`;
+      if(rows[0]) await this.progression.completeIfReady(rows[0].learner_user_id,rows[0].lesson_id,classroomId);
+    } catch(error) {
+      new Logger(AssessmentService.name).warn(`Module completion after releasing attempt ${attemptId} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**

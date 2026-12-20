@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
+import { ProgressionService } from "../learning/progression.service";
 import { PrismaService } from "../../common/database/prisma.service";
 import type { AuthenticatedUser } from "../identity/auth/authenticated-user.interface";
 import { generatePythonFromBlockly } from "./blockly-program";
@@ -9,15 +10,15 @@ import { ProgrammingService } from "../learning/programming.service";
  * Python Lab -> the EXISTING Assignment / Attempt / Submission / Rubric / Gradebook flow.
  * A Python assignment is a normal classroom assignment whose `constraints.language = 'python'`. The student submits a COMPLETED simulation job; the program and plan
  * come from the server-stored job (never from the client), and every rule of the existing flow still applies because the existing services do the work
- * (enrolment, availability window, attempt limit, one final submission per attempt). Nothing is graded or released automatically: the submission waits for the
- * instructor, who uses the existing rubric and release flow.
+ * (enrolment, availability window, attempt limit, one final submission per attempt). When the assignment has simulation criteria only a run that PASSED them can
+ * be handed in. An `automatic` assignment is then marked at once; every other one waits for the instructor, who uses the existing rubric and release flow.
  */
 /** Upper bound for the Blockly workspace JSON stored beside a submission (256 KB). */
 export const MAX_BLOCKLY_WORKSPACE_BYTES = 256 * 1024;
 
 @Injectable()
 export class PythonLabSubmissionService {
-  constructor(private readonly prisma: PrismaService, private readonly learning: LearningService, private readonly programming: ProgrammingService) {}
+  constructor(private readonly prisma: PrismaService, private readonly learning: LearningService, private readonly programming: ProgrammingService, @Optional() private readonly progression?: ProgressionService) {}
 
   /** Published Python assignments the student can open now (active classroom, offering and enrolment, inside the availability window, student membership in force). */
   async availableAssignments(user: AuthenticatedUser) {
@@ -67,13 +68,13 @@ export class PythonLabSubmissionService {
       `SELECT s.id AS submission_id, at.id AS attempt_id, s.submitted_at FROM public.learning_assignment_attempts at
          JOIN public.learning_submissions s ON s.attempt_id=at.id AND s.status='submitted'
          JOIN public.learning_program_versions v ON v.id=s.program_version_id
-        WHERE at.classroom_assignment_id=$1::uuid AND at.learner_user_id=$2::uuid AND at.status='submitted' AND v.workspace_json->>'sourceSha256'=$3
+        WHERE at.classroom_assignment_id=$1::uuid AND at.learner_user_id=$2::uuid AND ((at.status='submitted' AND at.grading_released_at IS NULL) OR (at.status='evaluated' AND at.grading_release_origin='system_auto')) AND v.workspace_json->>'sourceSha256'=$3
         ORDER BY s.submitted_at DESC LIMIT 1`, dto.classroomAssignmentId, user.vistaUserId, job.source_sha256);
     if (sameWork[0]) {
       return { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString(), alreadySubmitted: true };
     }
-    const rows =await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string }>>(
-      `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
+    const rows =await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string; criteria?: unknown }>>(
+      `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title, a.constraints->'simulationCriteria' AS criteria FROM public.learning_classroom_assignments ca
        JOIN public.learning_assignments a ON a.id=ca.assignment_id JOIN public.learning_classrooms c ON c.id=ca.classroom_id WHERE ca.id=$1::uuid`, dto.classroomAssignmentId);
     const target = rows[0];
     if (!target) throw new NotFoundException({ code: "ASSIGNMENT_NOT_FOUND", message: "Assignment was not found." });
@@ -85,6 +86,10 @@ export class PythonLabSubmissionService {
       const program = generatePythonFromBlockly(dto.blocklyWorkspace);
       if (!program.ok) throw new ConflictException({ code: "WORKSPACE_INVALID", message: "The blocks cannot be turned into a valid robot program.", problems: program.problems });
       if (program.python !== job.source_code) throw new ConflictException({ code: "WORKSPACE_SOURCE_MISMATCH", message: "These blocks are not the program that was simulated. Run & Evaluate your blocks again, then submit." });
+    }
+    // The verdict was decided by the server from the MuJoCo report (never by the browser). Without criteria there is nothing to pass.
+    if (target.criteria && (job.result as { evaluation?: { verdict?: string } } | null)?.evaluation?.verdict !== "PASS") {
+      throw new ConflictException({ code: "SIMULATION_NOT_PASSED", message: "Your last run did not meet the assignment criteria. Fix the program and run it again before submitting." });
     }
     // The server-stored job source (and its hash) is the truth; the workspace is kept only so the instructor can see the blocks.
     const workspaceJson = { language: target.language, jobId: job.id, sourceSha256: job.source_sha256, source: job.source_code, ...(dto.blocklyWorkspace !== undefined ? { blocklyWorkspace: dto.blocklyWorkspace } : {}) };
@@ -116,7 +121,15 @@ export class PythonLabSubmissionService {
       const link = { state: "submitted", submissionId: submission.id, attemptId: attempt.id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: new Date().toISOString() };
       await this.prisma.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET result = result || $2::jsonb, updated_at=now() WHERE id=$1::uuid`, jobId, JSON.stringify({ submission: link }));
       await this.prisma.$executeRawUnsafe(`INSERT INTO public.python_lab_job_events(job_id, from_state, to_state, actor_type, actor_id, detail) VALUES ($1::uuid,'COMPLETED','COMPLETED','student',$2::uuid,$3::jsonb)`, jobId, user.vistaUserId, JSON.stringify({ submitted: link.submissionId }));
-      return { ...link, alreadySubmitted: false };
+      // After the hand-in is committed and linked to its run: a failure here must not undo it, and the course path catches up.
+      let autoGraded = false;
+      try {
+        autoGraded = (await this.progression?.recordLabSubmission(user.vistaUserId, attempt.id))?.autoGraded ?? false;
+        if (autoGraded) await this.prisma.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET result = jsonb_set(result,'{submission,autoGraded}','true'::jsonb), updated_at=now() WHERE id=$1::uuid`, jobId);
+      } catch (error) {
+        new Logger(PythonLabSubmissionService.name).warn(`Completion after submitting attempt ${attempt.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return { ...link, ...(autoGraded ? { autoGraded } : {}), alreadySubmitted: false };
     } catch (error) {
       await this.prisma.$executeRawUnsafe(`UPDATE public.python_lab_jobs SET result = result - 'submission', updated_at=now() WHERE id=$1::uuid AND result->'submission'->>'state'='pending'`, jobId); // release the claim so the learner can retry
       throw error;

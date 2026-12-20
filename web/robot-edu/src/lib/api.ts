@@ -236,6 +236,22 @@ export interface LessonAttemptSummary {
   submittedAt?: string | null;
 }
 
+/** One classroom delivery of a module's assignment, with the signed-in learner's own state on it. */
+export interface LessonDelivery extends LessonAssignmentInfo {
+  classroomAssignmentId: string;
+  language: string | null;
+  templateId: string | null;
+  maxAttempts: number | null;
+  submittedCount: number;
+  attemptsLeft: number | null;
+  activeAttempt: { id: string; status: string } | null;
+  latestAttempt: { id: string; status: string; submittedAt: string | null; released: boolean; score: number | null } | null;
+  pendingReview: boolean;
+  completed: boolean;
+  completedAt: string | null;
+  result: { attemptId: string; percent: number | null; points: number | null; maxPoints: number | null; autoGraded: boolean } | null;
+}
+
 export interface LessonDetailResponse {
   id: string;
   course_id: string;
@@ -252,6 +268,7 @@ export interface LessonDetailResponse {
   assignment: LessonAssignmentInfo | null;
   activeAttempt: LessonAttemptSummary | null;
   priorAttempt: LessonAttemptSummary | null;
+  assignments?: LessonDelivery[];
   created_at: string;
   sectionSource?: 'database' | 'legacy';
   databaseSections?: Array<{

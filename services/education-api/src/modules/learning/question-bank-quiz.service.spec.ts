@@ -88,8 +88,9 @@ describe('Question Bank quiz through existing attempt and progression services',
       .mockResolvedValueOnce([{ attempt_id: attemptId, assignment_id: assignmentId, lesson_id: lessonId, classroom_id: 'class-a', status: 'in_progress', workspace_snapshot: issued.publicSnapshot, grading_snapshot: issued.privateSnapshot }])
       .mockResolvedValueOnce([]) // prerequisites
       .mockResolvedValueOnce([{ id: attemptId }]) // evaluated
-      .mockResolvedValueOnce([{ id: 'activity-a', type: 'knowledge_check', assignment_id: assignmentId }])
-      .mockResolvedValueOnce([{ id: attemptId }]) // evidence
+      .mockResolvedValueOnce([{ lesson_id: lessonId }]) // every required activity is done
+      .mockResolvedValueOnce([]) // no automatic lab waiting for a mark
+      .mockResolvedValueOnce([]) // module prerequisites
       .mockResolvedValueOnce([]) // lesson advisory lock
       .mockResolvedValueOnce([{ id: 'progress-a', already_completed: false }])
       .mockResolvedValueOnce([{ id: 'next-lesson' }])

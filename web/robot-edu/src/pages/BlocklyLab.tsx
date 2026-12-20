@@ -15,10 +15,11 @@ import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
 import { useRole } from '../contexts/RoleContext';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
-import { ApiError, assignmentApi, type ApiClassroomAssignment } from '../lib/api';
+import { ApiError, assignmentApi, learnerApi, type ApiAttemptHistoryItem, type ApiClassroomAssignment } from '../lib/api';
 import { blocklyToPython, type BlocklyState } from '../lib/blocklyToPython';
 import { pythonLabApi } from '../lib/pythonLabApi';
-import { starterWorkspaceOf, canSubmit, describeFailure, isActive, isTerminal, STATE_LABEL, stateTone, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { starterWorkspaceOf, canSubmit, submitBlockedReason, describeFailure, isActive, isTerminal, STATE_LABEL, stateTone, lessonRefFromSearch, pickOrganizationId, type PythonAssignment, type PythonJob } from '../lib/pythonLabModel';
+import { submissionsClosedReason } from '../lib/practiceState';
 import { useSimulationRun } from '../hooks/useSimulationRun';
 import { useRefreshStudentLearning } from '../queries/studentLearningQueries';
 import { SubmitForReviewDialog } from '../components/learning/SubmitForReviewDialog';
@@ -50,6 +51,7 @@ export function BlocklyLab() {
   // The student's own draft wins; otherwise a linked assignment decides the starting blocks (constraints.starterWorkspace); otherwise the blank start block.
   const [initialState, setInitialState] = useState<Record<string, unknown> | null>(() => (readDraft(draftKey) as Record<string, unknown> | null) ?? (linkedAssignmentId ? null : PRACTICAL_START_STATE as Record<string, unknown>));
   const [detail, setDetail] = useState<ApiClassroomAssignment | null>(null);
+  const [attempts, setAttempts] = useState<ApiAttemptHistoryItem[] | null>(null);
   const [state, setState] = useState<BlocklyState>((initialState ?? PRACTICAL_START_STATE) as BlocklyState);
   const [assignments, setAssignments] = useState<PythonAssignment[] | null>(null);
   const [reflection, setReflection] = useState('');
@@ -109,6 +111,13 @@ export function BlocklyLab() {
     return () => { alive = false; };
   }, [token, reopenId]);
 
+  // What was already handed in decides whether another submission is possible; if it cannot be read, the server still decides.
+  const loadAttempts = useCallback(() => {
+    if (!token || !linkedAssignmentId) return;
+    Promise.resolve(learnerApi.attemptHistory(linkedAssignmentId, token)).then((list) => setAttempts(Array.isArray(list) ? list : null)).catch(() => setAttempts(null));
+  }, [token, linkedAssignmentId]);
+  useEffect(() => { loadAttempts(); }, [loadAttempts]);
+
   const onChange = useCallback((event: Blockly.Events.Abstract) => {
     if (event.isUiEvent) return;
     const ws = workspaceRef.current;
@@ -133,6 +142,7 @@ export function BlocklyLab() {
     try {
       await pythonLabApi.submit(token, current.id, { classroomAssignmentId: linked.classroomAssignmentId, reflection: reflection.trim() || undefined, blocklyWorkspace: (ranState.current ?? state) as Record<string, unknown> });
       await simRun.reload();
+      loadAttempts();
       await refreshStudentLearning();
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not submit this run.'); }
     finally { submitLock.current = false; setSubmitting(false); }
@@ -140,6 +150,9 @@ export function BlocklyLab() {
 
   const failure = current ? describeFailure(current) : null;
   const ownRun = Boolean(current && linked && current.assignmentContext?.classroomAssignmentId === linked.classroomAssignmentId);
+  // No attempt left, or one still with the instructor: the Lab stays open for practice and says why Submit is off.
+  const closedReason = linkedAssignmentId ? submissionsClosedReason(attempts, detail?.max_attempts) : null;
+  const blockedReason = closedReason ?? (ownRun ? submitBlockedReason(current, detail?.constraints) : null);
   const problems = generated.ok ? [] : generated.problems;
   const warnings = generated.ok ? generated.warnings : [];
   const edited = Boolean(generated.ok && current?.source && current.source !== generated.python);
@@ -273,13 +286,17 @@ export function BlocklyLab() {
       {linkedAssignmentId && (
         <div className="rounded-md border border-line bg-surface px-2 py-1.5" aria-label="Submit to an assignment" role="region" data-testid="submit-panel">
           {current?.submission?.submissionId && ownRun ? (
-            <p className="text-sm text-ok" data-testid="submitted-note">Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.</p>
+            <>
+            <p role="status" className="text-sm text-ok" data-testid="submitted-note">{current.submission.autoGraded ? 'Submitted. Your run passed the assignment check, so this practice is complete.' : 'Submitted to your instructor. Your grade appears in My Learning after your instructor releases it. Nothing is graded automatically.'}</p>
+            {closedReason && <p className="text-xs text-ink-muted">{closedReason}</p>}
+          </>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <label className="min-w-0 flex-1 text-xs text-ink-muted"><span className="sr-only">Reflection (optional)</span>
                 <input className={`${inputClasses} py-1.5`} placeholder="Reflection (optional)" title="Running never submits anything by itself." maxLength={5000} value={reflection} onChange={(e) => setReflection(e.target.value)} /></label>
-              <Button size="sm" variant="secondary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current)}>Submit to assignment</Button>
-              <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks it was made from, not your later edits.' : 'Submitting hands in the run shown and your blocks.'}</p>
+              <Button size="sm" variant="secondary" onClick={submit} loading={submitting} disabled={submitting || !ownRun || !canSubmit(current) || Boolean(blockedReason)} aria-describedby={blockedReason ? 'submit-blocked-reason' : undefined}>Submit to assignment</Button>
+              {blockedReason && <p id="submit-blocked-reason" role="status" className={`min-w-0 basis-64 text-xs ${closedReason ? 'text-ink-muted' : 'text-danger'}`}>{blockedReason}</p>}
+              {!blockedReason && <p className="w-full text-xs text-ink-muted">{!ownRun || !canSubmit(current) ? 'A run can be handed in once its simulation has completed.' : edited ? 'Submitting hands in the run shown and the blocks it was made from, not your later edits.' : 'Submitting hands in the run shown and your blocks.'}</p>}
             </div>)}
         </div>)}
       <EditorStatusBar language="Blockly">

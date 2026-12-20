@@ -32,6 +32,8 @@ import { createRobotExecutionClient, preRunRuntimeKind, runtimeProvenanceLabel, 
 import { DigitalTwinPanel } from '../components/digital-twin/DigitalTwinPanel';
 import { useAttemptViewerScope } from '../components/digital-twin/useAttemptViewerScope';
 import { useActivityProgress } from '../components/learning/useActivityProgress';
+import { PracticeStatus } from '../components/learning/PracticeStatus';
+import { practiceState, scopeLessonToActivity } from '../lib/practiceState';
 
 function PhysicalExperimentPanel({
   lesson,
@@ -747,11 +749,20 @@ export function ActivityReader() {
   const [savingCompletion, setSavingCompletion] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionNotice, setCompletionNotice] = useState<string | null>(null);
+  /** The activity whose practice button was pressed before the class had the assignment (the message follows that activity only). */
+  const [notAssignedActivity, setNotAssignedActivity] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: studentLearningKeys.lessonDetail(lessonId, session?.user?.id, sessionRevision),
     queryFn: () => catalogApi.lessonDetail(lessonId, session?.access_token ?? ''),
     enabled: Boolean(session?.access_token && lessonId),
+  });
+
+  // Same key as the course shell, so this reads its cache instead of asking again.
+  const pathQuery = useQuery({
+    queryKey: ['course-learning-shell', courseId, session?.user?.id],
+    queryFn: () => progressionApi.coursePath(courseId, session?.access_token ?? ''),
+    enabled: Boolean(session?.access_token && courseId),
   });
 
   if (query.isError && !query.data) {
@@ -777,31 +788,31 @@ export function ActivityReader() {
     return <div className="p-10 text-sm text-ink-muted">Activity unavailable.</div>;
   }
 
-  const lesson = query.data;
+  const moduleLesson = query.data;
 
-  if (lesson.status === 'locked') {
+  if (moduleLesson.status === 'locked') {
     return (
-      <CourseLearningShell courseId={courseId} lessonId={lessonId} lesson={lesson}>
+      <CourseLearningShell courseId={courseId} lessonId={lessonId} lesson={moduleLesson}>
         <div className="rounded-xl border border-line bg-surface p-8">
           <LockIcon className="h-6 w-6 text-warn" />
           <h1 className="mt-3 text-2xl font-bold">Module locked</h1>
           <p className="mt-2 text-ink-muted">
-            {lesson.lockReason?.message ?? 'Complete the required modules to unlock this module.'}
+            {moduleLesson.lockReason?.message ?? 'Complete the required modules to unlock this module.'}
           </p>
         </div>
       </CourseLearningShell>
     );
   }
 
-  const activities = buildLessonActivities(lesson);
+  const activities = buildLessonActivities(moduleLesson);
   // The fixed explanations below belong to the built-in Course 1; an authored activity shows only what its author wrote.
-  const builtIn = hasBuiltInContent(lesson);
+  const builtIn = hasBuiltInContent(moduleLesson);
   if (activities.length === 0) {
     return (
-      <CourseLearningShell courseId={courseId} lessonId={lessonId} lesson={lesson}>
+      <CourseLearningShell courseId={courseId} lessonId={lessonId} lesson={moduleLesson}>
         <div className="rounded-xl border border-line bg-surface p-8">
-          <h1 className="text-2xl font-bold text-ink">{lesson.title}</h1>
-          <p className="mt-2 text-ink-muted">{lesson.sectionSource ? 'No activities have been published in this module yet.' : 'Activities could not be loaded. Reload the page to try again.'}</p>
+          <h1 className="text-2xl font-bold text-ink">{moduleLesson.title}</h1>
+          <p className="mt-2 text-ink-muted">{moduleLesson.sectionSource ? 'No activities have been published in this module yet.' : 'Activities could not be loaded. Reload the page to try again.'}</p>
           <Link to={`/courses/${courseId}`} className="mt-4 inline-block text-sm font-semibold text-accent-ink underline">Back to Course Path</Link>
         </div>
       </CourseLearningShell>
@@ -809,7 +820,16 @@ export function ActivityReader() {
   }
   const index = activities.findIndex((item) => item.id === activityId);
   const studentHome = !role || role === 'student';
+  const pathLessons = pathQuery.data?.lessons ?? [];
+  const nextModule = pathLessons[pathLessons.findIndex((item) => item.id === lessonId) + 1];
+  const nextLocked = index >= activities.length - 1 && nextModule?.status === 'locked';
   const activity = activities[index] ?? activities[0];
+  // From here on `lesson` is the module as THIS activity sees it: its own assignment and attempts.
+  const { lesson, delivery } = scopeLessonToActivity(moduleLesson, activity.id);
+  const labDelivery = delivery && (delivery.language === 'python' || delivery.language === 'blockly') && lesson.assignment?.classroomAssignmentId === delivery.classroomAssignmentId ? delivery : null;
+  const practiceStatus = labDelivery && practiceState(labDelivery) !== 'not_submitted'
+    ? <PracticeStatus delivery={labDelivery} onPractice={() => void openPracticeWorkspace()} />
+    : null;
   const completed = progressQuery.data?.activities?.some(
     (item) => item.activityId === activity.id && item.status === 'completed',
   ) ?? false;
@@ -869,8 +889,13 @@ export function ActivityReader() {
         // Fallback
         navigate(`/courses/${courseId}/lessons/${lessonId}`);
       }
+      return;
     }
+    setNotAssignedActivity(activity.id);
   };
+  const practiceNotice = notAssignedActivity === activity.id
+    ? <p role="status" className="mt-3 text-sm text-warn">Your instructor has not assigned this practice to your class yet.</p>
+    : null;
 
   if (activity.type === 'knowledge_check') {
     return (
@@ -1166,14 +1191,15 @@ export function ActivityReader() {
                 ) : null}
 
                 <div className="pt-2">
-                  <button
+                  {practiceStatus ?? (<button
                     type="button"
                     onClick={() => void openPracticeWorkspace()}
                     className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
-                  </button>
+                  </button>)}
                 </div>
+                {practiceNotice}
               </section>
             </>
           )}
@@ -1212,14 +1238,15 @@ export function ActivityReader() {
                   </>}
 
                   <div className="pt-2">
-                    <button
+                    {practiceStatus ?? (<button
                       type="button"
                       onClick={() => void openPracticeWorkspace()}
                       className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open simulation in workspace'} <ArrowRightIcon className="h-4 w-4" />
-                    </button>
+                    </button>)}
                   </div>
+                  {practiceNotice}
                 </div>
               </section>
             </>
@@ -1264,6 +1291,7 @@ export function ActivityReader() {
                       {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Review workspace'}
                     </button>
                   </div>
+                  {practiceNotice}
                 </section>
               ) : (
                 <section className="rounded-2xl border border-line bg-surface p-8 space-y-4 shadow-hairline">
@@ -1286,6 +1314,7 @@ export function ActivityReader() {
                       {isBlocklyAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : isPythonAssignment(lesson.assignment?.constraints) ? 'Open Coding Studio' : 'Open practice workspace'} <ArrowRightIcon className="h-4 w-4" />
                     </button>
                   </div>
+                  {practiceNotice}
                 </section>
               )}
             </>
@@ -1334,12 +1363,14 @@ export function ActivityReader() {
           <button
             type="button"
             disabled={index < 0 || index >= activities.length - 1}
+            aria-describedby={nextLocked ? 'next-item-reason' : undefined}
             onClick={() => go(1)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             Next item →
           </button>
         </nav>
+        {nextLocked && <p id="next-item-reason" className="mt-2 text-right text-sm text-ink-muted">Complete this module to unlock the next one.</p>}
       </main>
     </CourseLearningShell>
   );

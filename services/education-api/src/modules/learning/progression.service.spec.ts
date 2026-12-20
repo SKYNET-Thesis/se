@@ -25,7 +25,7 @@ describe("ProgressionService", () => {
   const assertStudentClassroomAccess = jest.fn();
   const service = new ProgressionService({ $queryRaw: queryRaw, $transaction: transaction } as never, { assertStudentClassroomAccess } as never);
 
-  beforeEach(() => { queryRaw.mockReset(); transaction.mockReset(); assertStudentClassroomAccess.mockReset(); assertStudentClassroomAccess.mockResolvedValue(undefined); });
+  beforeEach(() => { queryRaw.mockReset(); queryRaw.mockResolvedValue([]); transaction.mockReset(); assertStudentClassroomAccess.mockReset(); assertStudentClassroomAccess.mockResolvedValue(undefined); });
 
   it("returns L1 current and L2-L5 locked without mutating progress", async () => {
     queryRaw.mockResolvedValueOnce([{ id: "course-1", title: "Robotics Fundamentals", status: "published" }]).mockResolvedValueOnce(lessons);
@@ -229,7 +229,8 @@ describe("ProgressionService", () => {
     expect(path.lessons[0].progressPercent).toBe(0);
     expect(path.lessons[0].completedAt).toBeNull();
     expect(transaction).not.toHaveBeenCalled();
-    expect(queryRaw).toHaveBeenCalledTimes(2);
+    expect(queryRaw).toHaveBeenCalledTimes(3); // course, lessons, and the read-only "is any module finished?" check
+    expect(JSON.stringify(queryRaw.mock.calls[2][0])).not.toMatch(/UPDATE|INSERT INTO|DELETE FROM/);
   });
 
   it("repeated L1 PASS is idempotent and produces no duplicate unlocks", async () => {

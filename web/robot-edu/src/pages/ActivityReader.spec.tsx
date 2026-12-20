@@ -56,6 +56,21 @@ describe('ActivityReader loading isolation', () => {
 
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.clearAllMocks(); mocks.legacyStudentPhysicalUi = false; });
 
+  it('pressing the practice button before the class has the assignment says so and stays on the page', async () => {
+    mocks.query.mockReturnValue({ isLoading: false, data: {
+      id: 'lesson-2', course_id: 'course-1', course_title: 'Robotics Fundamentals', sectionSource: 'legacy', title: 'Move the Robot', ordinal: 2, status: 'current',
+      progressPercent: 0, lockReason: null, prerequisites: [], content: { version: 1, summary: 's', learningObjectives: [], conceptSections: [], robotConcept: '', taskPreview: '', estimatedMinutes: 10, safetyNotes: [], completionCriteria: '' },
+      assignment: null, activeAttempt: null, priorAttempt: null, created_at: '',
+    } });
+    await act(async () => {
+      root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-2/activities/lesson-2-guided-practice']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
+    });
+    expect(container.textContent).not.toContain('has not assigned this practice');
+    const open = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Open practice workspace'))!;
+    await act(async () => { open.click(); });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Your instructor has not assigned this practice to your class yet.');
+  });
+
   it('shows loading instead of rendering a previous lesson payload for a new activity route', async () => {
     await act(async () => {
       root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-new/activities/lesson-new-reading-1']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
