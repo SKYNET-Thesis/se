@@ -4,7 +4,7 @@
 
 ## Cách chạy qua Supabase SQL Editor
 1. Supabase Dashboard → dự án VISTA Production → **SQL Editor** → **New query**.
-2. Mở file `docs/operations/membership_window_impact.single_query.sql`, dán **toàn bộ** nội dung (một câu `SELECT` duy nhất; trình soạn thảo chỉ hiển thị kết quả cuối nên file này trả đúng một dòng).
+2. Mở file `docs/operations/sql/membership_window_impact.single_query.sql`, dán **toàn bộ** nội dung (một câu `SELECT` duy nhất; trình soạn thảo chỉ hiển thị kết quả cuối nên file này trả đúng một dòng).
 3. Bấm **Run**. Kết quả là một ô JSON `membership_window_impact`.
 4. Sao chép JSON đó gửi lại (nó chỉ chứa số đếm và tên vai trò, không có email/định danh).
 Tùy chọn: `membership_window_impact.readonly.sql` cho kết quả nhiều bảng (chạy qua `psql`, không dùng cho SQL Editor).
