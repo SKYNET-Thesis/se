@@ -75,7 +75,7 @@ export function QuizResultView({ data, retakeTo, noRetry }: { data: QuizResultAn
       </div>
     </div>
 
-    <div><h4 className="mb-2 text-sm font-semibold">Difficulty</h4><Bars buckets={byDifficulty} testId="quiz-difficulty-analytics" /></div>
+    {byDifficulty.length > 0 && <div><h4 className="mb-2 text-sm font-semibold">Difficulty</h4><Bars buckets={byDifficulty} testId="quiz-difficulty-analytics" /></div>}
 
     <div data-testid="quiz-knowledge-performance">
       <h4 className="text-sm font-semibold">Knowledge performance</h4>

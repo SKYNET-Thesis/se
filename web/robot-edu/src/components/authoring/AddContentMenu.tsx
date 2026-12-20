@@ -212,7 +212,7 @@ export function AddContentMenu({ onSelectType, disabled = false, disabledTypes =
           className="absolute left-0 top-full z-30 mt-1.5 w-80 rounded-xl border border-line bg-surface p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100"
         >
           <div className="px-3 py-2 border-b border-line">
-            <p className="text-2xs font-semibold uppercase tracking-wider text-ink-subtle">
+            <p className="text-sm font-medium text-ink-muted">
               Add new item
             </p>
           </div>
@@ -220,7 +220,7 @@ export function AddContentMenu({ onSelectType, disabled = false, disabledTypes =
           <div className="max-h-80 overflow-y-auto py-1 divide-y divide-line/30">
             {/* Supported Activities */}
             <div className="py-1">
-              <span className="px-3 py-1 text-2xs font-bold text-accent-ink uppercase tracking-wider block">
+              <span className="px-3 py-1 text-sm font-medium text-ink-muted block">
                 Supported Activities
               </span>
               {CONTENT_TYPE_REGISTRY.filter((i) => i.supported).map((item) => (
@@ -258,7 +258,7 @@ export function AddContentMenu({ onSelectType, disabled = false, disabledTypes =
 
             {/* Unsupported Types (Phase 4 Gap Documentation) */}
             <div className="py-1 bg-sunken/20">
-              <span className="px-3 py-1 text-2xs font-bold text-ink-subtle uppercase tracking-wider block">
+              <span className="px-3 py-1 text-sm font-medium text-ink-muted block">
                 External / Future Gaps
               </span>
               {CONTENT_TYPE_REGISTRY.filter((i) => !i.supported).map((item) => (

@@ -43,7 +43,7 @@ export function ClassroomRobotAllocation({ organizationId, classroomId, token, c
         <ul className="mt-6 space-y-3">
           {allocated.map((robot) => (
             <li key={robot.id} className="rounded-lg border border-line bg-canvas p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">Robot resource</p>
+              <p className="text-sm text-ink-muted">Robot resource</p>
               <p className="mt-2 font-semibold text-ink">{robot.name}</p>
               <p className="mt-1 text-sm text-ink-muted">{robot.modelName} · {robot.serialNo}</p>
               <div className="mt-3 flex items-center justify-between gap-3">

@@ -127,7 +127,7 @@ export function TeacherAssignments() {
 
         <div className="relative overflow-x-auto border-t border-line">
           <table className="w-full text-left text-sm">
-            <thead className="bg-sunken text-xs text-ink-muted">
+            <thead className="bg-sunken text-sm text-ink-muted">
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">Assignment</th>
                 <th scope="col" className="hidden xl:table-cell px-3 py-3 font-medium">Course / Lesson</th>

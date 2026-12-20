@@ -103,7 +103,7 @@ export function ProgrammingAssignmentPanel({ activityId, token, activityTitle, r
           </div>
           {error && <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
           <section aria-label="Student view" className="rounded-md border border-line bg-sunken/40 p-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-ink-subtle">Student view</h4>
+            <h4 className="text-sm font-medium text-ink-muted">Student view</h4>
             <p className="mt-2 font-semibold text-ink">{title.trim() || 'Untitled assignment'}</p>
             <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{instructions.trim() || 'No instructions yet.'}</p>
             <p className="mt-2 text-xs text-ink-muted">Available blocks: {blocks.length ? PROGRAMMING_BLOCKS.filter((b) => blocks.includes(b.id)).map((b) => b.label).join(', ') : 'none selected'}</p>
