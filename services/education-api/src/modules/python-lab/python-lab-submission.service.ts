@@ -70,7 +70,12 @@ export class PythonLabSubmissionService {
         WHERE at.classroom_assignment_id=$1::uuid AND at.learner_user_id=$2::uuid AND at.status='submitted' AND v.workspace_json->>'sourceSha256'=$3
         ORDER BY s.submitted_at DESC LIMIT 1`, dto.classroomAssignmentId, user.vistaUserId, job.source_sha256);
     if (sameWork[0]) {
-      return { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString(), alreadySubmitted: true };
+      const link = { state: "submitted", submissionId: sameWork[0].submission_id, attemptId: sameWork[0].attempt_id, classroomAssignmentId: dto.classroomAssignmentId, submittedAt: sameWork[0].submitted_at.toISOString() };
+      // Project the EXISTING submission onto THIS job so the job (and the student UI that reads it) shows Submitted. Idempotent and non-destructive:
+      // only when the job has no submission link yet, so an original link is never overwritten and nothing new (attempt, submission, notification) is created.
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE public.python_lab_jobs SET result = COALESCE(result,'{}'::jsonb) || $2::jsonb, updated_at=now() WHERE id=$1::uuid AND (result->'submission') IS NULL`, jobId, JSON.stringify({ submission: link }));
+      return { ...link, alreadySubmitted: true };
     }
     const rows =await this.prisma.$queryRawUnsafe<Array<{ organization_id: string; classroom_id: string; language: string | null; title: string }>>(
       `SELECT c.organization_id, ca.classroom_id, a.constraints->>'language' AS language, a.title FROM public.learning_classroom_assignments ca
