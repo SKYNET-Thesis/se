@@ -12,7 +12,6 @@ import { Button } from '../components/ui/Button';
 import { inputClasses } from '../components/ui/Field';
 import { EvaluationCard, SimulationRunPanel, RunSummary, isUncheckedRun } from '../components/learning/SimulationRunPanel';
 import { RunCriteria, criteriaLinesOf } from '../components/learning/RunCriteria';
-import { ContinueInPython } from '../components/learning/ContinueInPython';
 import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
 import { useRole } from '../contexts/RoleContext';
@@ -228,7 +227,6 @@ export function BlocklyLab() {
           <section aria-label="Generated Python" data-testid="generated-python-panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-1">
               <h2 className="mr-auto text-label text-ink">Python generated from your blocks <span className="font-normal text-ink-muted">(read-only)</span></h2>
-              <ContinueInPython python={generated.python} token={token} assignments={assignments ?? []} fromBlocklyAssignment={Boolean(linkedAssignmentId)} />
             </div>
             <div className="min-h-0 flex-1" data-testid="generated-python">
               <Suspense fallback={<div className="h-full animate-pulse bg-sunken" aria-busy="true" />}>

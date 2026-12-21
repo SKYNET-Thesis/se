@@ -96,9 +96,23 @@ describe('SimulationRunPanel', () => {
     expect(q('playback-empty')?.textContent).toContain('no motion samples');
   });
 
-  it.each([['NO_CRITERIA', 'không có đánh giá tự động'], ['EVIDENCE_MISSING', 'did not report'], ['CRITERIA_INVALID', 'not set up correctly']])('NOT_EVALUATED (%s) explains itself', async (reason, phrase) => {
+  it.each([['NO_CRITERIA', 'No automatic grading for free practice'], ['EVIDENCE_MISSING', 'did not report'], ['CRITERIA_INVALID', 'not set up correctly']])('NOT_EVALUATED (%s) explains itself', async (reason, phrase) => {
     await render({ job: mujocoRun('NOT_EVALUATED', { reason }) });
     expect(q('evaluation-card')?.textContent).toContain(phrase);
+  });
+
+  it('an assignment without criteria is not called free practice', async () => {
+    await render({ job: { ...mujocoRun('NOT_EVALUATED'), assignmentContext: { classroomAssignmentId: 'ca-1' } } as PythonJob });
+    expect(q('evaluation-card')?.textContent).toContain('không có đánh giá tự động');
+    expect(q('evaluation-card')?.textContent).not.toContain('Free practice');
+  });
+
+  it('a PASS that checked no joint angle says so, and each check is labelled', async () => {
+    await render({ job: mujocoRun('PASS', { checks: [{ id: 'requiredOps.move_joint', status: 'pass', expected: true, actual: true, message: 'The program uses move_joint.' }] }) });
+    expect(q('angles-not-checked')).not.toBeNull();
+    expect(text()).toContain('Passed: The program uses move_joint.');
+    await render({ job: mujocoRun('PASS', { checks: [{ id: 'reachedPose.shoulder_pan', status: 'pass', expected: {}, actual: 20, message: 'ok' }] }) });
+    expect(q('angles-not-checked')).toBeNull();
   });
 
   it('a run made before evaluation existed is not presented as passed', async () => {

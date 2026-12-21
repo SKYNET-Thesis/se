@@ -34,6 +34,9 @@ function emptyText(job: PythonJob | null, starting: boolean): string {
 export const NO_AUTOMATIC_EVALUATION = 'Mô phỏng hoàn thành — không có đánh giá tự động';
 /** A finished run that has nothing to be checked against: a success of the simulation, never a PASS. */
 export const isUncheckedRun = (job: PythonJob | null) => evaluationOf(job)?.reason === 'NO_CRITERIA';
+/** A run of no assignment is free practice: nothing was ever going to grade it. */
+export const FREE_PRACTICE_RESULT = 'Free practice — Simulation completed successfully. No automatic grading for free practice.';
+export const uncheckedRunText = (job: PythonJob | null) => (job?.assignmentContext?.classroomAssignmentId ? NO_AUTOMATIC_EVALUATION : FREE_PRACTICE_RESULT);
 
 /** Where the run is (Queued, Running, Completed, Failed), and what the simulator reported. Shown in a lab's results panel from the first click. */
 export function RunSummary({ job, starting }: { job: PythonJob | null; starting: boolean }) {
@@ -48,7 +51,7 @@ export function RunSummary({ job, starting }: { job: PythonJob | null; starting:
     <div data-testid="run-summary" role="status" className="space-y-1">
       <div className="flex flex-wrap items-center gap-2"><Badge tone={tone} dot>{label}</Badge>
         {/* said beside the state, where a short results panel cannot hide it */}
-        {!starting && isUncheckedRun(job) && <span className="text-sm font-medium text-ink" data-testid="no-automatic-evaluation">{NO_AUTOMATIC_EVALUATION}</span>}</div>
+        {!starting && isUncheckedRun(job) && <span className="text-sm font-medium text-ink" data-testid="no-automatic-evaluation">{uncheckedRunText(job)}</span>}</div>
       {text && <p className="text-sm text-ink-muted">{text}</p>}
       {sim && <p className="rounded-md bg-sunken p-3 text-sm text-ink" data-testid="sim-result">{sim.engine === 'mujoco' ? `MuJoCo simulation finished — ${sim.duration_s ?? sim.simTime}s, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `Run on a test engine (${sim.engine ?? 'unknown'}), not the MuJoCo simulator`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></p>}
     </div>
@@ -62,7 +65,7 @@ export function EvaluationCard({ job }: { job: PythonJob }) {
   if (evaluation.reason === 'NO_CRITERIA') return (
     <section aria-label="Evaluation" data-testid="evaluation-card" data-verdict={verdict} className="shrink-0 space-y-1.5 rounded-md border border-line bg-surface p-3">
       <h3 className="text-sm font-semibold text-ink">Evaluation</h3>
-      <p className="text-sm text-ink">{NO_AUTOMATIC_EVALUATION}</p>
+      <p className="text-sm text-ink">{uncheckedRunText(job)}</p>
       <p className="text-xs text-ink-muted">Simulation only. Running does not submit and does not grade anything.</p>
     </section>
   );
