@@ -33,15 +33,16 @@ export class NotificationEvents {
   // -------------------------------------------------------------------------------------------------------------- submissions
   submissionReceived(attemptId: string): void {
     this.run(async () => {
-      const [row] = await this.prisma.$queryRaw<Array<{ learner_id: string; learner: string | null; attempt_number: number; ca_id: string; classroom_id: string; organization_id: string; title: string; submission_id: string | null; plan_kind: string | null }>>`
-        SELECT att.learner_user_id AS learner_id, u.full_name AS learner, att.attempt_number, ca.id AS ca_id, c.id AS classroom_id, c.organization_id, a.title, s.id AS submission_id, s.submitted_program->>'kind' AS plan_kind
+      const [row] = await this.prisma.$queryRaw<Array<{ learner_id: string; learner: string | null; attempt_number: number; ca_id: string; classroom_id: string; classroom: string; organization_id: string; title: string; submitted_at: Date | null; submission_id: string | null; plan_kind: string | null }>>`
+        SELECT att.learner_user_id AS learner_id, u.full_name AS learner, att.attempt_number, ca.id AS ca_id, c.id AS classroom_id, c.name AS classroom, c.organization_id, a.title,
+               COALESCE(s.submitted_at,att.submitted_at) AS submitted_at, s.id AS submission_id, s.submitted_program->>'kind' AS plan_kind
           FROM public.learning_assignment_attempts att JOIN public.learning_classroom_assignments ca ON ca.id=att.classroom_assignment_id JOIN public.learning_assignments a ON a.id=ca.assignment_id
           JOIN public.learning_classrooms c ON c.id=ca.classroom_id JOIN public.users u ON u.id=att.learner_user_id LEFT JOIN public.learning_submissions s ON s.attempt_id=att.id AND s.status<>'draft'
          WHERE att.id=${attemptId}::uuid`;
       if (!row) return;
       const again = row.attempt_number > 1;
       const mine = `/my-learning/${row.ca_id}`;
-      const meta = { assignment: row.title, attempt: row.attempt_number };
+      const meta = { assignment: row.title, classroom: row.classroom, attempt: row.attempt_number, ...(row.submitted_at ? { submittedAt: row.submitted_at.toISOString() } : {}) };
       await this.notifications.emit({ recipientUserId: row.learner_id, organizationId: row.organization_id, eventType: "submission.received", severity: "success", title: "Submission received",
         message: `${row.title} was submitted${again ? ` (attempt ${row.attempt_number})` : ""}. Your instructor will review it.`, resourceType: "attempt", resourceId: attemptId, actionUrl: mine, metadata: meta, dedupKey: `submission_received:${attemptId}` });
       if (again) await this.notifications.emit({ recipientUserId: row.learner_id, organizationId: row.organization_id, eventType: "submission.resubmitted", severity: "info", title: "Submission resubmitted",
@@ -49,8 +50,8 @@ export class NotificationEvents {
       const review = row.submission_id ? `/teacher/classes/${row.classroom_id}/submissions/${row.submission_id}` : `/teacher/submissions?classroomId=${row.classroom_id}`;
       const teachers = await this.notifications.teachersOfClassroom(row.classroom_id);
       const who = row.learner ?? "A student";
-      await this.notifications.emitTo(teachers, { organizationId: row.organization_id, eventType: again ? "submission.resubmission" : "submission.new", severity: "info", title: again ? "Student resubmission" : "New student submission",
-        message: `${who} ${again ? "resubmitted" : "submitted"} ${row.title}.`, resourceType: "attempt", resourceId: attemptId, actionUrl: review, metadata: { ...meta, student: who }, dedupKey: `submission_new:${attemptId}` });
+      await this.notifications.emitTo(teachers, { organizationId: row.organization_id, eventType: again ? "submission.resubmission" : "submission.new", severity: "info", title: again ? "Assignment resubmission" : "New assignment submission",
+        message: `${who} · ${row.classroom}\n${row.title}${row.submitted_at ? `\nSubmitted ${when(row.submitted_at)}` : ""}.`, resourceType: "attempt", resourceId: attemptId, actionUrl: review, metadata: { ...meta, student: who, kind: "assignment_submission" }, dedupKey: `submission_new:${attemptId}` });
       if (row.plan_kind === "so101_plan") await this.notifications.emitTo(teachers, { organizationId: row.organization_id, eventType: "execution.approval_requested", severity: "warning", title: "Program awaiting your approval",
         message: `${who}'s program for ${row.title} can be sent to a robot once you approve it.`, resourceType: "attempt", resourceId: attemptId, actionUrl: review, metadata: { ...meta, student: who }, dedupKey: `approval_requested:${attemptId}` });
     });
@@ -151,15 +152,17 @@ export class NotificationEvents {
   /** A Student sent a program for review: the requested Instructor, or every reviewer of the class when none was named. */
   codingSubmitted(requestId: string): void {
     this.run(async () => {
-      const [r] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; instructor_user_id: string | null; title: string; language: string; revision_number: number; student: string | null; classroom: string }>>`
-        SELECT r.organization_id, r.classroom_id, r.instructor_user_id, r.title, r.language, r.revision_number, su.full_name AS student, c.name AS classroom
+      const [r] = await this.prisma.$queryRaw<Array<{ organization_id: string; classroom_id: string; instructor_user_id: string | null; title: string; language: string; revision_number: number; student: string | null; classroom: string; submitted_at: Date }>>`
+        SELECT r.organization_id, r.classroom_id, r.instructor_user_id, r.title, r.language, r.revision_number, r.created_at AS submitted_at, su.full_name AS student, c.name AS classroom
           FROM public.coding_studio_requests r JOIN public.learning_classrooms c ON c.id=r.classroom_id LEFT JOIN public.users su ON su.id=r.student_user_id WHERE r.id=${requestId}::uuid`;
       if (!r) return;
-      const reviewers = r.instructor_user_id ? [r.instructor_user_id] : await this.notifications.teachersOfClassroom(r.classroom_id);
+      const scopedTeachers = await this.notifications.teachersOfClassroom(r.classroom_id);
+      const reviewers = r.instructor_user_id ? scopedTeachers.filter((id) => id === r.instructor_user_id) : scopedTeachers;
+      if (!reviewers.length) return;
       const who = r.student ?? "A student"; const again = r.revision_number > 1;
       await this.notifications.emitTo(reviewers, { organizationId: r.organization_id, eventType: "coding.submitted", severity: "info", title: again ? "Coding Studio request resubmitted" : "New Coding Studio request",
-        message: `${who} ${again ? "sent a new revision of" : "sent"} ${r.title} (${r.language === "blockly" ? "Blockly" : "Python"}) for review.`, resourceType: "coding_studio_request", resourceId: requestId,
-        actionUrl: `/teacher/coding-studio/${requestId}`, metadata: { program: r.title, student: who, classroom: r.classroom, language: r.language }, dedupKey: `coding:${requestId}:submitted` });
+        message: `${who} · ${r.classroom}\n${r.title} (${r.language === "blockly" ? "Blockly" : "Python"})\nSubmitted ${when(r.submitted_at)}.`, resourceType: "coding_studio_request", resourceId: requestId,
+        actionUrl: `/teacher/coding-studio/${requestId}`, metadata: { program: r.title, student: who, classroom: r.classroom, language: r.language, submittedAt: r.submitted_at.toISOString(), kind: "coding_studio_request" }, dedupKey: `coding:${requestId}:submitted` });
     });
   }
 

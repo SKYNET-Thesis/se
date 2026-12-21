@@ -33,4 +33,13 @@ describe('notification model', () => {
     expect(student.cta).toEqual({ label: 'Open my request', to: '/coding-requests/abc' });
     expect(toItem(api({ eventType: 'coding.reviewed', actionUrl: 'https://evil.example/x' })).cta).toBeNull();
   });
+  it('shows submitted time and keeps assignment submission distinct from Coding Studio requests', () => {
+    const submittedAt = '2026-12-21T09:30:00.000Z';
+    const assignment = toItem(api({ eventType: 'submission.new', metadata: { student: 'Nguyễn Minh An', classroom: 'Vista Practice', assignment: 'Blockly 2', submittedAt, kind: 'assignment_submission' } }));
+    const coding = toItem(api({ eventType: 'coding.submitted', actionUrl: '/teacher/coding-studio/request-1', metadata: { student: 'Nguyễn Minh An', classroom: 'Vista Practice', program: 'Blockly 2', submittedAt, kind: 'coding_studio_request' } }));
+    expect(assignment.details).toContainEqual({ label: 'Submitted', value: new Date(submittedAt).toLocaleString() });
+    expect(assignment.details).toContainEqual({ label: 'Type', value: 'assignment_submission' });
+    expect(coding.details).toContainEqual({ label: 'Type', value: 'coding_studio_request' });
+    expect(coding.cta).toEqual({ label: 'Open request', to: '/teacher/coding-studio/request-1' });
+  });
 });

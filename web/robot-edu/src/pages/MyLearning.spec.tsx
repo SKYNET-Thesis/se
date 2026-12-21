@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   },
   coursePaths: vi.fn(),
   quizzes: vi.fn(),
+  classrooms: vi.fn(),
 }));
 
 vi.mock('../contexts/SupabaseSessionContext', () => ({
@@ -24,7 +25,7 @@ vi.mock('../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api')>();
   return {
     ...actual,
-    learnerApi: { ...actual.learnerApi, coursePaths: mocks.coursePaths, quizzes: mocks.quizzes },
+    learnerApi: { ...actual.learnerApi, coursePaths: mocks.coursePaths, quizzes: mocks.quizzes, classroomContext: mocks.classrooms },
     progressionApi: { ...actual.progressionApi, coursePaths: mocks.coursePaths, quizzes: mocks.quizzes },
   };
 });
@@ -212,6 +213,22 @@ describe('My Learning tabbed information architecture (In Progress, Completed, Q
     mocks.sessionState = { session: null, loading: true, sessionRevision: 0 };
     mocks.coursePaths.mockReset().mockResolvedValue([]);
     mocks.quizzes.mockReset().mockResolvedValue([]);
+    mocks.classrooms.mockReset().mockResolvedValue([]);
+  });
+
+  it('shows each active classroom context and its school, instructor and offered course', async () => {
+    mocks.sessionState = { session: { access_token: 'ready-token', expires_at: 10, user: { id: 'student-1' } }, loading: false, sessionRevision: 1 };
+    mocks.classrooms.mockResolvedValue([
+      { classroomId: 'cl-1', school: 'Vista School', classroom: 'Vista Practice', instructor: 'Nguyễn Hà', course: 'Blockly 2' },
+      { classroomId: 'cl-2', school: 'Vista School', classroom: 'Robotics 2A', instructor: null, course: null },
+    ]);
+    await renderRoute();
+    expect(container.textContent).toContain('My Classroom');
+    expect(container.textContent).toContain('Vista Practice');
+    expect(container.textContent).toContain('Blockly 2');
+    expect(container.textContent).toContain('Nguyễn Hà');
+    expect(container.textContent).toContain('Robotics 2A');
+    expect(container.textContent).toContain('No active course offering');
   });
 
   afterEach(() => {

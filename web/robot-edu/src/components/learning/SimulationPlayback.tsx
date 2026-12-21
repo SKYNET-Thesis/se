@@ -12,17 +12,18 @@ const HOME = SO101_NAMES.map(() => 0);
 export function SimulationPlayback({ trajectory, emptyText, fill = false, runId = '', workspace = false }: { /** Python Lab: light backdrop and the joint angles of the frame on screen. */ workspace?: boolean; trajectory: Trajectory | null; emptyText: string; /** The run the samples belong to: an identical program run again replays again. */ runId?: string; /** Size the model to its panel instead of a fixed height. */ fill?: boolean }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [replayComplete, setReplayComplete] = useState(false);
   const duration = trajectory?.durationS ?? 0;
 
   // A new run starts playing from its first sample.
   const identity = trajectory ? `${runId}:${trajectory.durationS}:${trajectory.samples.length}:${trajectory.samples[trajectory.samples.length - 1].jointsDeg.join()}` : '';
-  useEffect(() => { setTime(0); setPlaying(Boolean(identity)); }, [identity]);
+  useEffect(() => { setTime(0); setReplayComplete(false); setPlaying(Boolean(identity)); }, [identity]);
   useEffect(() => {
     if (!playing) return undefined;
     const id = window.setInterval(() => setTime((t) => Math.min(duration, t + TICK_MS / 1000)), TICK_MS);
     return () => window.clearInterval(id);
   }, [playing, duration]);
-  useEffect(() => { if (playing && time >= duration) setPlaying(false); }, [playing, time, duration]);
+  useEffect(() => { if (playing && time >= duration) { setPlaying(false); setReplayComplete(true); } }, [playing, time, duration]);
 
   const order = trajectory?.order ?? SO101_NAMES;
   const pose = trajectory ? poseAt(trajectory, time) : HOME;
@@ -46,13 +47,16 @@ export function SimulationPlayback({ trajectory, emptyText, fill = false, runId 
           <div className="flex flex-wrap items-center gap-2">
             {playing
               ? <Button size="sm" variant="secondary" icon={<PauseIcon className="h-3.5 w-3.5" />} onClick={() => setPlaying(false)}>Pause</Button>
-              : <Button size="sm" variant="primary" icon={<PlayIcon className="h-3.5 w-3.5" />} onClick={() => { if (time >= duration) setTime(0); setPlaying(true); }}>Play</Button>}
-            <Button size="sm" variant="secondary" icon={<RotateCcwIcon className="h-3.5 w-3.5" />} onClick={() => { setTime(0); setPlaying(true); }}>Replay</Button>
-            <Button size="sm" variant="ghost" icon={<SquareIcon className="h-3.5 w-3.5" />} onClick={() => { setPlaying(false); setTime(0); }}>Reset</Button>
+              : <Button size="sm" variant="primary" icon={<PlayIcon className="h-3.5 w-3.5" />} onClick={() => { if (time >= duration) setTime(0); setReplayComplete(false); setPlaying(true); }}>Play</Button>}
+            <Button size="sm" variant="secondary" icon={<RotateCcwIcon className="h-3.5 w-3.5" />} onClick={() => { setTime(0); setReplayComplete(false); setPlaying(true); }}>Replay</Button>
+            <Button size="sm" variant="ghost" icon={<SquareIcon className="h-3.5 w-3.5" />} onClick={() => { setPlaying(false); setReplayComplete(false); setTime(0); }}>Reset</Button>
             <input type="range" className="min-w-[8rem] flex-1 accent-accent" min={0} max={duration} step={0.05} value={time} aria-label="Playback position"
               onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }} />
             <span className="text-xs tabular-nums text-ink-muted" data-testid="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} s{step !== null ? ` · command ${step + 1}` : ''}</span>
           </div>
+          <p role="status" data-testid="replay-status" className="text-xs text-ink-muted">
+            {playing ? 'Simulation completed — replaying' : replayComplete ? 'Replay completed' : 'Simulation completed — replay paused'}
+          </p>
           {workspace && (
             <details className="shrink-0 rounded-md border border-line text-xs" data-testid="joint-states">
               <summary className="cursor-pointer select-none px-2 py-1 font-medium text-ink">Joint states at this moment</summary>

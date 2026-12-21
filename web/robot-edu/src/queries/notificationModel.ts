@@ -62,11 +62,11 @@ function ctaLabel(path: string): string {
   return 'Open';
 }
 const DETAIL_LABELS: Record<string, string> = {
-  assignment: 'Assignment', classroom: 'Class', dueAt: 'Due', student: 'Student', robot: 'Robot', program: 'Program', mode: 'Mode', state: 'Result', attempt: 'Attempt',
+  assignment: 'Assignment', classroom: 'Class', dueAt: 'Due', submittedAt: 'Submitted', student: 'Student', robot: 'Robot', program: 'Program', mode: 'Mode', state: 'Result', attempt: 'Attempt',
   score: 'Score', maxScore: 'Out of', device: 'Device', kind: 'Type', model: 'AI model', version: 'Version', status: 'Status', member: 'Member', role: 'Role', lastSeenAt: 'Last seen', source: 'Lab',
 };
 const formatDetail = (key: string, value: unknown): string => {
-  if ((key === 'dueAt' || key === 'lastSeenAt') && typeof value === 'string') { const date = new Date(value); if (!Number.isNaN(date.getTime())) return date.toLocaleString(); }
+  if ((key === 'dueAt' || key === 'submittedAt' || key === 'lastSeenAt') && typeof value === 'string') { const date = new Date(value); if (!Number.isNaN(date.getTime())) return date.toLocaleString(); }
   return String(value);
 };
 export function detailsOf(metadata: Record<string, unknown>): NotificationDetail[] {
