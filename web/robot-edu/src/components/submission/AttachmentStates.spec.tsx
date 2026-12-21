@@ -65,7 +65,7 @@ describe('attachment list states (F16)', () => {
     mocks.attemptFiles.mockResolvedValue([]);
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const item = { attempt: { id: 'attempt-1', attemptNumber: 1, gradingReleasedAt: null }, origin: 'original' } as never;
-    await act(async () => { root.render(<QueryClientProvider client={client}><TeacherAttemptPanel item={item} submissionId="sub-1" token="tok" onReleased={() => undefined} /></QueryClientProvider>); });
+    await act(async () => { root.render(<QueryClientProvider client={client}><TeacherAttemptPanel item={item} token="tok" /></QueryClientProvider>); });
     await flush();
     expect(container.textContent).toContain('No files were attached to this attempt.');
     await failReload(503);

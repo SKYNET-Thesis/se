@@ -5,10 +5,10 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityReader } from './ActivityReader';
 
-const mocks = vi.hoisted(() => ({ lesson: null as unknown, path: null as unknown }));
+const mocks = vi.hoisted(() => ({ lesson: null as unknown, path: null as unknown, fetch: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({ isLoading: false, data: queryKey[0] === 'course-learning-shell' ? mocks.path : mocks.lesson }),
-  useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: vi.fn(), fetchQuery: mocks.fetch }),
 }));
 vi.mock('../contexts/SupabaseSessionContext', () => ({ useSupabaseSession: () => ({ session: { access_token: 'token', user: { id: 'student' } }, sessionRevision: 1 }) }));
 vi.mock('../components/learning/CourseLearningShell', () => ({ CourseLearningShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
@@ -120,5 +120,42 @@ describe('ActivityReader practice per activity', () => {
     expect(container.textContent).toContain('Complete this module to unlock the next one.');
     await act(async () => { button('← Previous')!.click(); });
     expect(container.textContent).not.toContain('Complete this module to unlock the next one.');
+  });
+
+  const path = (...statuses: string[]) => ({ lessons: statuses.map((status, i) => ({ id: `m${i + 1}`, status })) });
+
+  it('at the end of a module, "Next module" opens the first activity of the next one', async () => {
+    mocks.lesson = lesson([delivery(1), delivery(2)]);
+    mocks.path = path('completed', 'current');
+    mocks.fetch.mockResolvedValue({ ...lesson([], null as never, [activity(7), activity(8)]), id: 'm2' });
+    await open('act-2');
+    expect(button('Next item')).toBeUndefined();
+    await act(async () => { button('Next module')!.click(); });
+    expect(where).toBe('/courses/course-1/lessons/m2/activities/act-7');
+  });
+
+  it('falls back to the module page when its activities cannot be read', async () => {
+    mocks.lesson = lesson([delivery(1), delivery(2)]);
+    mocks.path = path('completed', 'current');
+    mocks.fetch.mockRejectedValue(new Error('offline'));
+    await open('act-2');
+    await act(async () => { button('Next module')!.click(); });
+    expect(where).toBe('/courses/course-1/lessons/m2');
+  });
+
+  it('inside a module it is still "Next item"', async () => {
+    mocks.lesson = lesson([delivery(1), delivery(2)]);
+    mocks.path = path('current', 'current');
+    await open('act-1');
+    expect(button('Next module')).toBeUndefined();
+    await act(async () => { button('Next item')!.click(); });
+    expect(where).toBe('/courses/course-1/lessons/m1/activities/act-2');
+  });
+
+  it('after the last module of the course it offers the way back to the course', async () => {
+    mocks.lesson = lesson([delivery(1), delivery(2)]);
+    mocks.path = path('current');
+    await open('act-2');
+    expect(button('Back to course')!.getAttribute('href')).toBe('/courses/course-1');
   });
 });
