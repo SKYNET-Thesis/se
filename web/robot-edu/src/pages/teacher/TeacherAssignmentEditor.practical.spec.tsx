@@ -61,7 +61,7 @@ describe('TeacherAssignmentEditor: Blockly and Python practicals', () => {
     expect(group.querySelector('input[aria-label="Classic Blockly challenge"]')).toBeNull();
     expect(group.textContent).toContain('MuJoCo');
     expect(container.textContent).not.toMatch(/VISTA Desktop|vista-lab/);
-    expect(container.textContent).toContain('Starter blocks'); // Blockly is the safe default for a new practical.
+    expect(container.textContent).not.toContain('Starter blocks'); // New assignments require an explicit supported type selection.
   });
 
   it('creates a Blockly assignment: language=blockly, the starter workspace, and criteria', async () => {

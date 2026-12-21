@@ -18,7 +18,7 @@ import { AssignmentConfigPanel } from '../../components/assignments/AssignmentCo
 import { assignmentApi, instructorApi, type ApiClassroomAssignment } from '../../lib/api';
 import { statusPresentation } from '../../queries/teacherAssignmentsModel';
 import { evaluationIssue } from '../../queries/assignmentEvaluation';
-import { draftFromConstraints, draftFromTemplate, emptyPracticalDraft, isLabKind, kindFromConstraints, practicalBody, templatesOf, validatePractical, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
+import { draftFromConstraints, draftFromTemplate, emptyPracticalDraft, kindFromConstraints, practicalBody, templatesOf, validatePractical, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
 import { createDraftBody, createUpdateBody, draftForDeliveryOption, teacherLearningInvalidations, teacherLearningKeys } from '../../queries/teacherLearningQueries';
 
 export interface AssignmentFormValues { classroomId: string; lessonId: string; challengeId: string; title: string; instructions: string }
@@ -62,7 +62,7 @@ export function TeacherAssignmentEditor() {
   const [classroomId, setClassroomId] = useState(routeClassroomId ?? searchParams.get('classroomId') ?? '');
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
-  const [kind, setKind] = useState<PracticalKind>('blockly');
+  const [kind, setKind] = useState<PracticalKind | null>(null);
   const [content, setContent] = useState<PracticalDraft>(emptyPracticalDraft);
   const [workspaceKey, setWorkspaceKey] = useState(0);
   const pythonLab = kind === 'python';
@@ -125,12 +125,13 @@ export function TeacherAssignmentEditor() {
   // The module's course practical templates (Python and Blockly). One is chosen by ID: the instructor may rename the assignment and still get its content, hints and rubric.
   const templates = !existingMode && !challengeId ? templatesOf(option) : [];
   const selectedTemplate = templates.find((t) => t.id === templateChoice);
-  const templateId = isLabKind(kind) && selectedTemplate?.language === kind ? selectedTemplate.id : undefined;
+  const labKind = kind === 'blockly' || kind === 'python' ? kind : undefined;
+  const templateId = labKind && selectedTemplate?.language === labKind ? selectedTemplate.id : undefined;
   const programming = existing ? (existing.constraints as { kind?: string } | null | undefined)?.kind !== 'knowledge_check' : false;
   // A saved assignment carries its language in the constraints; before the first save it is the checkbox.
   const isPython = pythonLab || (existing?.constraints as { language?: string } | null | undefined)?.language === 'python';
-  const isLab = isLabKind(kind);
-  const practicalErrors = isLab ? validatePractical(kind, content) : {};
+  const isLab = Boolean(labKind);
+  const practicalErrors = labKind ? validatePractical(labKind, content) : {};
   const shownPractical = touched ? practicalErrors : {};
   // Same query keys as AssignmentConfigPanel, so the evaluation summary follows what is saved there.
   const savedRubric = useQuery({ queryKey: ['assignment-rubric', assignmentId], queryFn: () => assignmentApi.getRubric(classroomId, assignmentId ?? '', token), enabled: Boolean(token && programming) });
@@ -176,8 +177,8 @@ export function TeacherAssignmentEditor() {
   /** Persists the draft once. A retry after a failed publish updates the same draft instead of creating a duplicate. */
   const persistDraft = async (): Promise<string> => {
     const draftId = existingMode ? assignmentId! : savedDraftId;
-    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, undefined, practicalBody(kind, content, 'update'))); return draftId; }
-    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(isLab ? { language: kind as 'python' | 'blockly', content: practicalBody(kind, content, 'create', { fromTemplate: Boolean(templateId) }) } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
+    if (draftId) { await assignmentApi.update(classroomId, draftId, token, createUpdateBody(title, instructions, undefined, labKind ? practicalBody(labKind, content, 'update') : undefined)); return draftId; }
+    const created = await assignmentApi.create(classroomId, token, createDraftBody({ lessonId, challengeId, title, instructions, ...(labKind ? { language: labKind, content: practicalBody(labKind, content, 'create', { fromTemplate: Boolean(templateId) }) } : {}), ...(templateId ? { templateAssignmentId: templateId } : {}) })) as { assignment_id: string };
     setSavedDraftId(created.assignment_id);
     return created.assignment_id;
   };
@@ -198,7 +199,7 @@ export function TeacherAssignmentEditor() {
   });
   const submit = (publish: boolean) => {
     setTouched(true); setActionError(null);
-    if (Object.keys(errors).length || Object.keys(practicalErrors).length || busy.current || run.isPending) return;
+    if (Object.keys(errors).length || Object.keys(practicalErrors).length || !kind || busy.current || run.isPending) { if (!kind) setActionError('Choose Blockly Programming or Python Programming.'); return; }
     busy.current = true;
     run.mutate(publish);
   };
@@ -263,19 +264,19 @@ export function TeacherAssignmentEditor() {
           <p className="mt-3 text-[13px] text-ink-muted">Want to assign a Question Bank quiz instead? Quizzes are scheduled under <Link className="font-semibold text-accent-ink underline underline-offset-4" to={classroomId ? `/teacher/quizzes?classroomId=${classroomId}` : '/teacher/quizzes'}>Quizzes</Link>.</p>
         </Section>
 
-        {isLab ? (<>
-          <Section step={3} title="Programming" description={kind === 'blockly' ? 'What students start from, and what they are told they can use.' : 'The code students start from, and the commands they are told they can use.'}>
+        {labKind ? (<>
+          <Section step={3} title="Programming" description={labKind === 'blockly' ? 'What students start from, and what they are told they can use.' : 'The code students start from, and the commands they are told they can use.'}>
             {!existingMode && !savedDraftId && (
-              <div className="mb-4"><PracticalTemplatePicker moduleTitle={option?.lesson_title ?? ''} templates={templates} kind={kind} selectedId={templateId ?? ''} onSelect={chooseTemplate}
+              <div className="mb-4"><PracticalTemplatePicker moduleTitle={option?.lesson_title ?? ''} templates={templates} kind={labKind} selectedId={templateId ?? ''} onSelect={chooseTemplate}
                 loading={Boolean(classroomId) && deliveryOptions.isLoading} error={deliveryOptions.isError} onRetry={() => void deliveryOptions.refetch()} disabled={disabledAll} /></div>
             )}
-            <ProgrammingContent kind={kind} draft={content} onChange={(patch) => setContent((current) => ({ ...current, ...patch }))} errors={shownPractical} disabled={disabledAll} blocklyKey={`${workspaceKey}`} />
-            <p className="mt-4 text-xs text-ink-subtle">{kind === 'blockly' ? 'Blockly' : 'Python'} Lab assignments do not use a classic Blockly challenge. Students run in the MuJoCo simulation and you assess with the rubric.</p>
+            <ProgrammingContent kind={labKind} draft={content} onChange={(patch) => setContent((current) => ({ ...current, ...patch }))} errors={shownPractical} disabled={disabledAll} blocklyKey={`${workspaceKey}`} />
+            <p className="mt-4 text-xs text-ink-subtle">{labKind === 'blockly' ? 'Blockly' : 'Python'} Lab assignments do not use a classic Blockly challenge. Students run in the MuJoCo simulation and you assess with the rubric.</p>
           </Section>
           <Section step={4} title="Simulation evaluation" description="What the simulation must show for a run to pass. All optional.">
             <CriteriaEditor form={content.criteria} onChange={(criteria) => setContent((current) => ({ ...current, criteria }))} errors={shownPractical} disabled={disabledAll} />
           </Section>
-        </>) : (
+        </>) : kind === 'classic' ? (
             <Section step={3} title="Blockly challenge" description="Optional. Challenges are published, organization-approved, and have persisted success conditions.">
               <Field label="Challenge" hint={isPython ? 'Python Lab assignments do not use a Blockly challenge.' : lockedStructure ? 'The challenge cannot be changed after the draft is saved.' : 'Choose it now: the challenge cannot be changed after the draft is saved.'}>{(props) => (
                 <select {...props} disabled={disabledAll || lockedStructure || !lessonId || isPython} className={inputClasses} value={challengeId} onChange={(event) => setChallengeId(event.target.value)}>
@@ -289,7 +290,7 @@ export function TeacherAssignmentEditor() {
                 </dl>
               ) : <div className="mt-4"><Note>{isPython ? 'Students write Python for this assignment. Your instructor review with the rubric is the only assessment.' : challengeId ? `“${challengeName}” is attached. Its details are not in the current challenge list.` : lessonId ?'Without a challenge, students program freely and there are no stored success conditions to validate against. Your instructor review is the only assessment.' : 'Choose a module to see its challenges.'}</Note></div>}
             </Section>
-        )}
+        ) : null}
 
         <>
             <Section step={isLab ? 5 : 4} title="Submission settings">

@@ -17,7 +17,7 @@ const TYPES: PracticalType[] = [
 const LEGACY_CLASSIC_TYPE: PracticalType = { kind: 'classic', title: 'Classic Blockly challenge', level: 'Existing', desc: 'Existing challenge-based assignment. Its type cannot be changed.', icon: <FlagIcon className="h-5 w-5" aria-hidden /> };
 
 /** Choosing what kind of practical this is. A radio group: one tab stop, arrow keys move, the choice is announced with its description. */
-export function PracticalTypePicker({ value, onChange, disabled }: { value: PracticalKind; onChange: (kind: PracticalKind) => void; disabled?: boolean }) {
+export function PracticalTypePicker({ value, onChange, disabled }: { value: PracticalKind | null; onChange: (kind: PracticalKind) => void; disabled?: boolean }) {
   const types = value === 'classic' ? [...TYPES, LEGACY_CLASSIC_TYPE] : TYPES;
   return (
     <div role="radiogroup" aria-label="Assignment type" className="grid gap-3 md:grid-cols-2">
