@@ -38,8 +38,8 @@ describe('notification model', () => {
     const assignment = toItem(api({ eventType: 'submission.new', metadata: { student: 'Nguyễn Minh An', classroom: 'Vista Practice', assignment: 'Blockly 2', submittedAt, kind: 'assignment_submission' } }));
     const coding = toItem(api({ eventType: 'coding.submitted', actionUrl: '/teacher/coding-studio/request-1', metadata: { student: 'Nguyễn Minh An', classroom: 'Vista Practice', program: 'Blockly 2', submittedAt, kind: 'coding_studio_request' } }));
     expect(assignment.details).toContainEqual({ label: 'Submitted', value: new Date(submittedAt).toLocaleString() });
-    expect(assignment.details).toContainEqual({ label: 'Type', value: 'assignment_submission' });
-    expect(coding.details).toContainEqual({ label: 'Type', value: 'coding_studio_request' });
+    expect(assignment.details).toContainEqual({ label: 'Type', value: 'Assignment submission' });
+    expect(coding.details).toContainEqual({ label: 'Type', value: 'Coding Studio request' });
     expect(coding.cta).toEqual({ label: 'Open request', to: '/teacher/coding-studio/request-1' });
   });
 });

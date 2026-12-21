@@ -111,7 +111,7 @@ export function MyLearning() {
   });
 
   const loading = authLoading || coursePathsQuery.isLoading;
-  const error = coursePathsQuery.error || quizzesQuery.error || classroomsQuery.error;
+  const error = coursePathsQuery.error || quizzesQuery.error;
   const courses = coursePathsQuery.data ?? [];
   const quizzes = quizzesQuery.data ?? [];
   const classrooms = classroomsQuery.data ?? [];
@@ -119,7 +119,7 @@ export function MyLearning() {
   const inProgressCourses = courses.filter((cp) => !isCourseCompleted(cp));
   const completedCourses = courses.filter((cp) => isCourseCompleted(cp));
 
-  const hasAnyLearning = courses.length > 0 || quizzes.length > 0 || classrooms.length > 0;
+  const hasAnyLearning = courses.length > 0 || quizzes.length > 0 || classrooms.length > 0 || classroomsQuery.isError;
 
   // One primary action per list: what was started comes first; the other cards stay secondary.
   const resumable = inProgressCourses.filter((cp) => cp.currentLessonId && cp.lessons.length > 0);
@@ -182,7 +182,7 @@ export function MyLearning() {
                   <div><dt className="inline font-medium text-ink">Instructor: </dt><dd className="inline">{classroom.instructor || 'Not assigned'}</dd></div>
                   <div><dt className="inline font-medium text-ink">Course: </dt><dd className="inline">{classroom.course || 'No active course offering'}</dd></div>
                 </dl>
-              </li>)}</ul> : <p className="mt-2 text-sm text-ink-muted">You are not currently a member of an active classroom.</p>}
+              </li>)}</ul> : <p className="mt-2 text-sm text-ink-muted">{classroomsQuery.isError ? 'Classroom details could not be loaded.' : classroomsQuery.isLoading ? 'Loading classrooms…' : 'You are not currently a member of an active classroom.'}</p>}
           </section>
           <Tabs
             plainCounts
