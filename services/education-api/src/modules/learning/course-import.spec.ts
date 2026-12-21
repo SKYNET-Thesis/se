@@ -32,6 +32,18 @@ describe('analyzeCoursePackage', () => {
     expect(a.summary).toMatchObject({ title: 'Introduction to Robotics — SO-101' });
     expect(a.plan!.sha256).toBe(base().contentSha256);
   });
+  it('keeps minCounts and sequence of the simulation criteria through export, a JSON round trip and the import plan; refuses invalid ones', () => {
+    const criteria = { version: 1, requiredOps: ['home'], minCounts: { move_joint: 3 }, sequence: ['home', 'move_joint:elbow_flex', 'gripper:close'] };
+    const r = strict(); r.assignments[1].constraints = { ...r.assignments[1].constraints, simulationCriteria: criteria };
+    const pkg = JSON.parse(JSON.stringify(buildCoursePackage(r, AT)));
+    const python = (pkg.modules as any[]).flatMap((m) => m.assignments).find((a) => a.practical?.language === 'python');
+    expect(python.practical.simulationCriteria).toEqual(criteria);
+    const a = analyzeCoursePackage(pkg);
+    expect(a.problems).toEqual([]);
+    expect(a.plan!.modules.flatMap((m) => m.assignments).find((x) => x.language === 'python')!.constraints.simulationCriteria).toEqual(criteria);
+    expect(problems(edited((p) => { (p.modules as any[]).flatMap((m) => m.assignments).find((x: any) => x.practical?.language === 'python').practical.simulationCriteria = { version: 1, sequence: ['jump'] }; }))).toMatch(/sequence step 1 must be/);
+  });
+
   it('rejects non-objects, wrong format and unsupported versions', () => {
     expect(analyzeCoursePackage(null).ok).toBe(false);
     expect(analyzeCoursePackage([]).ok).toBe(false);

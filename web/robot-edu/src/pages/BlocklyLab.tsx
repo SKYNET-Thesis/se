@@ -10,6 +10,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { inputClasses } from '../components/ui/Field';
 import { EvaluationCard, SimulationRunPanel } from '../components/learning/SimulationRunPanel';
+import { RunCriteria, criteriaLinesOf } from '../components/learning/RunCriteria';
 import { ContinueInPython } from '../components/learning/ContinueInPython';
 import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
@@ -178,8 +179,10 @@ export function BlocklyLab() {
       {warnings.map((w) => <li key={w.code} className="text-warn">{w.message}</li>)}
     </ul>);
 
+  // Side by side, the divider decides the height (SplitPane keeps it within min/max): a fixed minimum here would stop the canvas shrinking with its pane,
+  // spill it over the divider and let Blockly's background take the pointer, so the divider could no longer be dragged. Stacked (tabs), it keeps a minimum.
   const canvas = (
-    <section aria-label="Blocks" className="flex min-h-[22rem] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface">
+    <section aria-label="Blocks" data-testid="blocks-canvas" className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface ${wide ? 'min-h-0' : 'min-h-[22rem]'}`}>
       <div className="relative min-h-0 flex-1">
         {initialState ? <BlocklyCanvas initialState={initialState} toolbox={practicalToolbox as Blockly.utils.toolbox.ToolboxDefinition} onReady={(ws) => { workspaceRef.current = ws; }} onChange={onChange} /> : <div className="h-full min-h-[18rem] animate-pulse bg-sunken" role="status" aria-busy="true"><span className="sr-only">Loading your starting blocks…</span></div>}
       </div>
@@ -262,12 +265,13 @@ export function BlocklyLab() {
           <IdeFullscreenButton />
         </div>
       </header>
-      {(linked?.instructions || objectives.length > 0) && (
+      {(linked?.instructions || objectives.length > 0 || criteriaLinesOf(detail?.constraints).length > 0) && (
         <details open={(linked?.instructions?.length ?? 0) <= 240} className="group rounded-md border border-line bg-surface px-3 py-1 text-sm text-ink-muted">
           <summary className="cursor-pointer select-none text-label text-ink">Instructions{objectives.length > 0 ? ' and learning objectives' : ''}</summary>
           <div className="max-h-32 space-y-2 overflow-auto py-1.5">
             {linked?.instructions && <p className="whitespace-pre-wrap" data-testid="blockly-instructions">{linked.instructions}</p>}
             {objectives.length > 0 && <section aria-label="Learning objectives" className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"><h2 className="font-medium text-ink">Learning objectives</h2><ul className="flex flex-wrap gap-x-4">{objectives.map((o) => <li key={o} className="before:mr-1.5 before:content-['•']">{o}</li>)}</ul></section>}
+            <RunCriteria constraints={detail?.constraints} />
           </div>
         </details>)}
       {!linkedAssignmentId && <SubmitForReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} token={token} job={current} currentSource={generated.ok ? generated.python : ''} language="blockly" blocklyWorkspace={(ranState.current ?? state) as unknown as Record<string, unknown>} previousRequestId={reopened?.id} defaultTitle={reopened?.title ?? ''} />}

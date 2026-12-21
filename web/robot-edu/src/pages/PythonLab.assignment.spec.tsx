@@ -100,6 +100,15 @@ describe('PythonLab opened from an assignment', () => {
     expect(container.querySelector('#tab-hints')).toBeNull();
     expect(container.querySelector('#tab-submissions')).toBeNull();
   });
+  it('the Description tab lists what a passing run must show, minimum uses and the required order included, in plain words', async () => {
+    mocks.detail.mockResolvedValue({ constraints: { language: 'python', simulationCriteria: { version: 1, endsAtHome: true, minCounts: { move_joint: 2 }, sequence: ['home', 'gripper:open', 'move_joint:shoulder_pan', 'gripper:close'] } } });
+    await open('/python-lab?assignment=ca-1');
+    const criteria = text('run-criteria') ?? '';
+    expect(criteria).toContain('Returns to Home');
+    expect(criteria).toContain('Uses Move joint at least 2 times');
+    expect(criteria).toContain('Home → Open gripper → Move shoulder pan → Close gripper');
+    expect(criteria).not.toContain('gripper:open');
+  });
   it('opens hints one at a time, only when asked', async () => {
     mocks.detail.mockResolvedValue({ constraints: { language: 'python', hints: ['Think first', 'Use these commands', 'Small example'] } });
     await open('/python-lab?assignment=ca-1');

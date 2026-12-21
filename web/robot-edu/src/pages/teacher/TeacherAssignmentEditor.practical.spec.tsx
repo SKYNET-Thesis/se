@@ -111,6 +111,54 @@ describe('TeacherAssignmentEditor: Blockly and Python practicals', () => {
     expect(aria('wrist roll target in degrees').getAttribute('aria-invalid')).toBe('true');
   });
 
+  it('sets a minimum number of uses and a required order of steps (add, change, reorder, remove) and saves them in the server form', async () => {
+    await mount('/teacher/assignments/new?classroomId=room-1');
+    await fillBasics('Pick and release');
+    await click(aria('Python Lab assignment'));
+    const minimum = (op: string) => container.querySelector<HTMLInputElement>(`input[name="minCounts.${op}"]`)!;
+    await setValue(minimum('move_joint'), '2');
+    await setValue(minimum('gripper'), '2');
+    expect(container.textContent).toContain('No required order');
+    for (let i = 0; i < 3; i += 1) await click(button('Add step'));
+    const step = (n: number) => aria(`Step ${n}`) as unknown as HTMLSelectElement;
+    expect(document.activeElement).toBe(step(3)); // the new step is ready to be chosen
+    expect(step(1).value).toBe('home');
+    await setValue(step(2), 'gripper:close');
+    await setValue(step(3), 'move_joint:shoulder_pan');
+    expect(aria('Move step 1 up').disabled).toBe(true);
+    expect(aria('Move step 3 down').disabled).toBe(true);
+    await click(aria('Move step 3 up')); // close and pan swap: home, pan, close
+    expect([1, 2, 3].map((n) => step(n).value)).toEqual(['home', 'move_joint:shoulder_pan', 'gripper:close']);
+    expect(document.activeElement).toBe(aria('Move step 2 up')); // focus follows the step that moved
+    await click(button('Add step')); await click(aria('Remove step 4'));
+    expect(container.querySelectorAll('[data-testid="sequence-steps"] li')).toHaveLength(3);
+    expect(container.querySelector('[data-testid="criteria-summary"]')!.textContent).toContain('Home → Move shoulder pan → Close gripper');
+    await click(button('Save Draft'));
+    expect(mocks.create.mock.calls[0][2].simulationCriteria).toEqual({ version: 1, minCounts: { move_joint: 2, gripper: 2 }, sequence: ['home', 'move_joint:shoulder_pan', 'gripper:close'] });
+  });
+
+  it('refuses a minimum that is not a whole number from 1 to 200, at its field', async () => {
+    await mount('/teacher/assignments/new?classroomId=room-1');
+    await fillBasics('Bad minimum');
+    await click(aria('Python Lab assignment'));
+    const wait = container.querySelector<HTMLInputElement>('input[name="minCounts.wait"]')!;
+    await setValue(wait, '0');
+    await click(button('Save Draft'));
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(wait.getAttribute('aria-invalid')).toBe('true');
+    expect(container.textContent).toContain('Enter a whole number from 1 to 200, or leave it empty.');
+  });
+
+  it('a saved draft with a minimum and an order reopens with them and saves them back unchanged', async () => {
+    const strict = { version: 1, requiredOps: ['home'], minCounts: { gripper: 4 }, sequence: ['home', 'gripper:open', 'wait', 'gripper:close'] };
+    mocks.list.mockResolvedValue([existing({ language: 'python', starterCode: 'robot.home()', simulationCriteria: strict })]);
+    await mount('/teacher/assignments/room-1/a-1/edit');
+    expect(container.querySelector<HTMLInputElement>('input[name="minCounts.gripper"]')!.value).toBe('4');
+    expect(container.querySelectorAll('[data-testid="sequence-steps"] li')).toHaveLength(4);
+    await click(button('Save Draft'));
+    expect(mocks.update.mock.calls[0][3].simulationCriteria).toEqual(strict);
+  });
+
   it('refuses starter blocks that are not valid, and oversized starter code', async () => {
     await mount('/teacher/assignments/new?classroomId=room-1');
     await fillBasics('Bad blocks');

@@ -97,6 +97,19 @@ describe('Course Template parser — rejections are located and nothing is half-
     const b = exampleBook(); setCell(b, 'Practical', 2, 'Simulation Criteria', '{"version":1,"requiredOps":["teleport"]}'); expectIssue(run(b), 'Practical!F2', /Invalid simulation criteria: requiredOps must be/);
     const c = exampleBook(); setCell(c, 'Practical', 3, 'Simulation Criteria', '{"version":1,"finalPose":{"shoulder_pan":{"target":999,"tolerance":2}}}'); expectIssue(run(c), 'Practical!F3', /finalPose\.shoulder_pan\.target must be within/);
   });
+  it('minCounts and sequence go through the workbook into the package and the import plan unchanged; invalid ones are rejected at the cell', () => {
+    const criteria = { version: 1, requiredOps: ['move_joint'], minCounts: { move_joint: 2, gripper: 2 }, sequence: ['home', 'gripper:open', 'move_joint:shoulder_pan', 'gripper:close', 'wait'] };
+    const b = exampleBook(); setCell(b, 'Practical', 3, 'Simulation Criteria', JSON.stringify(criteria));
+    const r = run(b);
+    expect(messages(r)).toEqual([]);
+    const practical = (r.package!.modules as any[])[1].assignments[0].practical;
+    expect(practical.simulationCriteria).toEqual(criteria);
+    const plan = analyzeCoursePackage(JSON.parse(JSON.stringify(r.package))).plan!;
+    expect(plan.modules.flatMap((m) => m.assignments).find((a) => a.language === 'python')!.constraints.simulationCriteria).toEqual(criteria);
+    const bad = exampleBook(); setCell(bad, 'Practical', 3, 'Simulation Criteria', '{"version":1,"minCounts":{"move_joint":0}}'); expectIssue(run(bad), 'Practical!F3', /Invalid simulation criteria: minCounts must map/);
+    const order = exampleBook(); setCell(order, 'Practical', 3, 'Simulation Criteria', '{"version":1,"sequence":["home","gripper:half"]}'); expectIssue(run(order), 'Practical!F3', /Invalid simulation criteria: sequence step 2 must be/);
+  });
+
   it('a practical without a Practical row, and a practical row for a quiz, are rejected', () => {
     const b = exampleBook(); b['Practical'].splice(2, 1); expectIssue(run(b), 'Assignments!D4', /Practical "AS03" has no row in the Practical sheet/);
     const c = exampleBook(); setCell(c, 'Practical', 3, 'Assignment Key', 'AS02'); expectIssue(run(c), 'Practical!B3', /is a quiz, not a practical/);
