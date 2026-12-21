@@ -354,6 +354,7 @@ export async function apiPublicPost<T>(path: string, body: unknown): Promise<T> 
 }
 
 export interface ApiClassroom { id: string; name: string; organization_id: string; allocated_robot?: ApiRobotResource | null; allocated_robots?: ApiRobotResource[]; }
+export interface ApiStudentClassroomContext { classroomId: string; school: string; classroom: string; instructor: string | null; course: string | null; }
 export interface ApiRobotResource { id: string; name: string; serialNo: string; modelName: string; status?: string; allocated?: boolean; }
 export interface ApiTeachingClassroom extends ApiClassroom { code: string; status: string; organization_name: string; student_count: number; /** Active students with an active enrollment in this classroom (what students can actually receive). Absent on older APIs. */ enrolled_student_count?: number; assignment_count: number; }
 export interface ApiMyLearning {
@@ -486,6 +487,7 @@ export interface ApiReflection { id: string; submission_id: string; prompt_key: 
 export interface ApiVrLessonSession { id?: string; state: 'NOT_STARTED'|'STARTING'|'READY'|'WAITING_FOR_HEADSET'|'CONNECTED'|'RUNNING'|'STOPPING'|'STOPPED'|'FAILED'; mode: 'offline_fake_follower'; operatorUrl: string | null; error: string | null; createdAt?: string; updatedAt?: string; completedAt?: string | null; }
 
 export const learnerApi = {
+  classroomContext: (token: string) => apiGet<ApiStudentClassroomContext[]>("/me/classroom-context", token),
   enrollments: (token: string) => apiGet<ApiEnrollment[]>("/me/enrollments?page=1&pageSize=100", token),
   classrooms: (token: string) => apiGet<ApiCollection<ApiClassroom>>("/me/classrooms?page=1&pageSize=100", token),
   assignments: (classroomId: string, token: string) => apiGet<ApiClassroomAssignment[]>(`/classrooms/${classroomId}/assignments`, token),
