@@ -34,6 +34,7 @@ import { useAttemptViewerScope } from '../components/digital-twin/useAttemptView
 import { useActivityProgress } from '../components/learning/useActivityProgress';
 import { PracticeStatus } from '../components/learning/PracticeStatus';
 import { practiceState, scopeLessonToActivity } from '../lib/practiceState';
+import { firstActivityPath, nextModuleOf } from '../lib/nextModule';
 
 function PhysicalExperimentPanel({
   lesson,
@@ -523,6 +524,7 @@ function PracticeQuiz({
       setResult({ passed: graded.passed, score: graded.score });
       if (graded.passed) {
         void queryClient.invalidateQueries({ queryKey: studentLearningKeys.all });
+        void queryClient.invalidateQueries({ queryKey: ['course-learning-shell', courseId] });
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not submit this knowledge check.');
@@ -746,11 +748,12 @@ export function ActivityReader() {
   const role = useOptionalRole()?.role ?? null;
   const queryClient = useQueryClient();
   const progressQuery = useActivityProgress(courseId);
-  const [savingCompletion, setSavingCompletion] = useState(false);
-  const [completionError, setCompletionError] = useState<string | null>(null);
-  const [completionNotice, setCompletionNotice] = useState<string | null>(null);
+  // Moving to another activity keeps this component mounted, so everything about one activity carries its id.
+  const [savingActivity, setSavingActivity] = useState<string | null>(null);
+  const [completionError, setCompletionError] = useState<{ activityId: string; message: string } | null>(null);
   /** The activity whose practice button was pressed before the class had the assignment (the message follows that activity only). */
   const [notAssignedActivity, setNotAssignedActivity] = useState<string | null>(null);
+  const [openingNextFrom, setOpeningNextFrom] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: studentLearningKeys.lessonDetail(lessonId, session?.user?.id, sessionRevision),
@@ -763,6 +766,8 @@ export function ActivityReader() {
     queryKey: ['course-learning-shell', courseId, session?.user?.id],
     queryFn: () => progressionApi.coursePath(courseId, session?.access_token ?? ''),
     enabled: Boolean(session?.access_token && courseId),
+    // Coming back from a quiz or a lab must show a module that was unlocked meanwhile, not the cached "locked".
+    refetchOnMount: 'always',
   });
 
   if (query.isError && !query.data) {
@@ -820,9 +825,9 @@ export function ActivityReader() {
   }
   const index = activities.findIndex((item) => item.id === activityId);
   const studentHome = !role || role === 'student';
-  const pathLessons = pathQuery.data?.lessons ?? [];
-  const nextModule = pathLessons[pathLessons.findIndex((item) => item.id === lessonId) + 1];
-  const nextLocked = index >= activities.length - 1 && nextModule?.status === 'locked';
+  const nextModule = nextModuleOf(pathQuery.data?.lessons, lessonId);
+  const atModuleEnd = index >= 0 && index === activities.length - 1;
+  const nextLocked = atModuleEnd && nextModule?.status === 'locked';
   const activity = activities[index] ?? activities[0];
   // From here on `lesson` is the module as THIS activity sees it: its own assignment and attempts.
   const { lesson, delivery } = scopeLessonToActivity(moduleLesson, activity.id);
@@ -833,12 +838,13 @@ export function ActivityReader() {
   const completed = progressQuery.data?.activities?.some(
     (item) => item.activityId === activity.id && item.status === 'completed',
   ) ?? false;
+  const savingCompletion = savingActivity === activity.id;
+  const openingNextModule = openingNextFrom === activity.id;
 
   const markCompleted = async () => {
     if (!session || !progressQuery.data?.activities || savingCompletion || completed) return;
-    setSavingCompletion(true);
+    setSavingActivity(activity.id);
     setCompletionError(null);
-    setCompletionNotice(null);
     try {
       const row = await progressionApi.completeActivity(activity.id, session.access_token);
       if (row.activityId !== activity.id || row.status !== 'completed' || !row.completedAt) {
@@ -852,12 +858,13 @@ export function ActivityReader() {
           activities: [...previous.activities.filter((item) => item.activityId !== row.activityId), row],
         };
       });
-      setCompletionNotice('Activity completed.');
       void queryClient.invalidateQueries({ queryKey: key });
+      // Completing the last activity can unlock the next module.
+      void queryClient.invalidateQueries({ queryKey: ['course-learning-shell', courseId] });
     } catch (cause) {
-      setCompletionError(cause instanceof Error ? cause.message : 'Could not save activity completion.');
+      setCompletionError({ activityId: activity.id, message: cause instanceof Error ? cause.message : 'Could not save activity completion.' });
     } finally {
-      setSavingCompletion(false);
+      setSavingActivity((current) => (current === activity.id ? null : current));
     }
   };
 
@@ -897,6 +904,36 @@ export function ActivityReader() {
     ? <p role="status" className="mt-3 text-sm text-warn">Your instructor has not assigned this practice to your class yet.</p>
     : null;
 
+  const openNextModule = async () => {
+    if (!nextModule || openingNextModule) return;
+    setOpeningNextFrom(activity.id);
+    const target = await firstActivityPath(queryClient, { courseId, lessonId: nextModule.id, token: session?.access_token ?? '', userId: session?.user?.id, sessionRevision });
+    setOpeningNextFrom(null);
+    navigate(target);
+  };
+  const forwardClasses = 'inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40';
+  const forward = atModuleEnd && nextModule === null
+    ? <Link to={`/courses/${courseId}`} className={forwardClasses}>Back to course</Link>
+    : atModuleEnd && nextModule && nextModule.status !== 'locked'
+      ? <button type="button" className={forwardClasses} disabled={openingNextModule} aria-busy={openingNextModule || undefined} onClick={() => void openNextModule()}>Next module →</button>
+      : <button type="button" className={forwardClasses} disabled={index < 0 || atModuleEnd} aria-describedby={nextLocked ? 'next-item-reason' : undefined} onClick={() => go(1)}>Next item →</button>;
+  const activityNav = (
+    <>
+      <nav aria-label="Activity navigation" className="mt-14 flex items-center justify-between border-t border-line pt-6">
+        <button
+          type="button"
+          disabled={index <= 0}
+          onClick={() => go(-1)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          ← Previous
+        </button>
+        {forward}
+      </nav>
+      {nextLocked && <p id="next-item-reason" className="mt-2 text-right text-sm text-ink-muted">Complete this module to unlock the next one.</p>}
+    </>
+  );
+
   if (activity.type === 'knowledge_check') {
     return (
       <CourseLearningShell
@@ -906,7 +943,8 @@ export function ActivityReader() {
         focused
         activityId={activity.id}
       >
-        <PracticeQuiz lesson={lesson} courseId={courseId} />
+        <PracticeQuiz key={activity.id} lesson={lesson} courseId={courseId} />
+        <div className="mx-auto w-full max-w-4xl px-2 pb-8 md:px-8">{activityNav}</div>
       </CourseLearningShell>
     );
   }
@@ -1322,9 +1360,7 @@ export function ActivityReader() {
 
           {(activity.type === 'reading' || activity.type === 'video' || activity.type === 'demonstration') && (
             <section className="border-t border-line pt-6" aria-busy={savingCompletion}>
-              {completed ? (
-                <p className="text-sm font-semibold text-ok">✓ Activity completed</p>
-              ) : (
+              {!completed && (
                 <button
                   type="button"
                   disabled={savingCompletion || !session || !progressQuery.data?.activities}
@@ -1334,8 +1370,9 @@ export function ActivityReader() {
                   {savingCompletion ? 'Saving…' : 'Mark as Completed'}
                 </button>
               )}
-              {completionError && <p role="alert" className="mt-2 text-sm text-danger">{completionError}</p>}
-              {completionNotice && <p role="status" className="mt-2 text-sm text-ok">{completionNotice}</p>}
+              {/* Always in the page, so a screen reader hears the line appear when completion is saved. */}
+              <p role="status" className="text-sm font-semibold text-ok">{completed ? '✓ Activity completed' : ''}</p>
+              {completionError?.activityId === activity.id && <p role="alert" className="mt-2 text-sm text-danger">{completionError.message}</p>}
             </section>
           )}
 
@@ -1343,34 +1380,12 @@ export function ActivityReader() {
             activity.content?.version === 1 && typeof activity.content.instructions === 'string' ?
               <ActivityContentPreview content={activity.content} /> : <>
               {/* Student = Web only: no robot readiness, station or hardware panel. The legacy rehearsal switch only ever re-enables the experiment panel, never the readiness one. */}
-              {STUDENT_PHYSICAL_RUN_UI && !activity.id.includes('readiness') ? <PhysicalExperimentPanel lesson={lesson} courseId={courseId} /> : <StudentPhysicalNotice />}
+              {STUDENT_PHYSICAL_RUN_UI && !activity.id.includes('readiness') ? <PhysicalExperimentPanel key={activity.id} lesson={lesson} courseId={courseId} /> : <StudentPhysicalNotice />}
             </>
           )}
         </article>
 
-        <nav
-          aria-label="Activity navigation"
-          className="mt-14 flex items-center justify-between border-t border-line pt-6"
-        >
-          <button
-            type="button"
-            disabled={index <= 0}
-            onClick={() => go(-1)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            ← Previous
-          </button>
-          <button
-            type="button"
-            disabled={index < 0 || index >= activities.length - 1}
-            aria-describedby={nextLocked ? 'next-item-reason' : undefined}
-            onClick={() => go(1)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Next item →
-          </button>
-        </nav>
-        {nextLocked && <p id="next-item-reason" className="mt-2 text-right text-sm text-ink-muted">Complete this module to unlock the next one.</p>}
+        {activityNav}
       </main>
     </CourseLearningShell>
   );

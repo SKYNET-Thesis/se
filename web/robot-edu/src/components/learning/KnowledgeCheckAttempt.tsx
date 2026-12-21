@@ -17,7 +17,7 @@ const toSelection = (draft?: ApiDraftAnswer[]): Record<string, string[]> =>
   Object.fromEntries((draft ?? []).map((answer) => [answer.questionId, answer.optionIds ?? (answer.optionId ? [answer.optionId] : [])]));
 
 export function KnowledgeCheckAttempt({
-  title, snapshot, result, analytics, onSubmit, initialDraft, draftSavedAt, readOnly, onSaveDraft, confirmSubmit, backTo,
+  title, snapshot, result, analytics, onSubmit, initialDraft, draftSavedAt, readOnly, onSaveDraft, confirmSubmit, backTo, nextSteps,
 }: {
   title: string;
   snapshot: PublicQuizSnapshot;
@@ -33,6 +33,8 @@ export function KnowledgeCheckAttempt({
   confirmSubmit?: boolean;
   /** Where to continue after a result (the quiz page lists attempts, remaining attempts and retake). */
   backTo?: { to: string; label: string };
+  /** For a quiz inside a course: what to do next. Replaces `backTo` and the spent submit button once there is nothing left to submit. */
+  nextSteps?: (result: KnowledgeCheckSubmissionResult | null) => ReactNode;
 }) {
   const [answers, setAnswers] = useState<Record<string, string[]>>(() => toSelection(initialDraft));
   const [draftState, setDraftState] = useState<'idle' | 'saving' | 'saved' | 'error'>(draftSavedAt ? 'saved' : 'idle');
@@ -209,9 +211,10 @@ export function KnowledgeCheckAttempt({
       {submitted.feedback && <ul className="mt-3 space-y-1 text-sm" aria-label="Points per question">{submitted.feedback.map((item, index) => <li key={item.questionVersionId} data-testid="question-result">Question {index + 1}: {item.correct ? 'correct' : 'not correct'} · {item.earnedPoints} / {item.possiblePoints}{item.explanation ? <span className="block text-ink-muted">{item.explanation}</span> : null}</li>)}</ul>}
       {analytics}
     </section>}
-    {(submitted || readOnly) && backTo && <p className="mt-4 text-sm"><Link to={backTo.to} className="font-medium text-accent-ink underline hover:text-accent-hover">{backTo.label}</Link></p>}
+    {(submitted || readOnly) && nextSteps?.(submitted)}
+    {(submitted || readOnly) && !nextSteps && backTo && <p className="mt-4 text-sm"><Link to={backTo.to} className="font-medium text-accent-ink underline hover:text-accent-hover">{backTo.label}</Link></p>}
     <div className="mt-6 flex flex-wrap items-center gap-4">
-      <button type="button" className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50" onClick={() => (confirmSubmit ? setConfirming(true) : void submit())} disabled={!canSubmit || busy || navigationPending || Boolean(submitted) || Boolean(readOnly)}>{busy ? 'Submitting…' : submitted ? 'Submitted' : 'Submit quiz'}</button>
+      {!(nextSteps && (submitted || readOnly)) && <button type="button" className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50" onClick={() => (confirmSubmit ? setConfirming(true) : void submit())} disabled={!canSubmit || busy || navigationPending || Boolean(submitted) || Boolean(readOnly)}>{busy ? 'Submitting…' : submitted ? 'Submitted' : 'Submit quiz'}</button>}
       {onSaveDraft && !submitted && !readOnly && <div aria-live="polite" className="flex items-center gap-2 text-xs text-ink-subtle">
         <span>{draftState === 'saving' ? navigationPending ? 'Saving answers before leaving…' : 'Saving draft…' : draftState === 'saved' ? 'Draft saved' : draftState === 'error' ? 'Draft could not be saved. Your answers are still on this page.' : 'Your answers are saved as a draft while you work.'}</span>
         {draftState === 'error' && <button type="button" className="font-medium text-accent-ink underline hover:text-accent-hover" disabled={busy || navigationPending} onClick={retryDraft}>Retry save</button>}

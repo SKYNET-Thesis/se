@@ -54,6 +54,8 @@ export function AppShell() {
   useEffect(() => { const node = workspaceRef.current; if (!node) return undefined; if (drawerOpen) node.setAttribute('inert', ''); else node.removeAttribute('inert'); return () => node.removeAttribute('inert'); }, [drawerOpen]);
   useEffect(() => { if (!drawerOpen) return; const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') dismissDrawer(); else trapTab(event, drawerRef.current); }; window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown); }, [drawerOpen]);
 
+  // `relative` on the page scroller keeps absolutely positioned content (every `sr-only` label) inside it. Without it those
+  // boxes belong to the document, which then grows as tall as the page and gets a second scrollbar with blank space below.
   // The top bars stay part of the canvas and draw their bottom line only once content has scrolled under them. The page
   // scroller is `main`, or its direct child where a page brings its own (Studio on a phone); deeper panels do not count.
   const mainRef = useRef<HTMLElement>(null);
@@ -107,7 +109,7 @@ export function AppShell() {
           </div>
         </header>}
 
-        <main id="main" ref={mainRef} onScrollCapture={onPageScroll} tabIndex={isStudio ? undefined : 0} className={cn('min-h-0 min-w-0 flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent', isStudio ? 'overflow-hidden' : 'overflow-y-auto')}>
+        <main id="main" ref={mainRef} onScrollCapture={onPageScroll} tabIndex={isStudio ? undefined : 0} className={cn('min-h-0 min-w-0 flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent', isStudio ? 'overflow-hidden' : 'relative overflow-y-auto')}>
           <IdeNavContext.Provider value={isIde ? openFromWorkspace : null}><Outlet /></IdeNavContext.Provider>
         </main>
       </div>

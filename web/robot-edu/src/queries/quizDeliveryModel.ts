@@ -24,6 +24,22 @@ export function validateSchedule(input: ScheduleInput): ScheduleErrors {
 /** Convert datetime-local wall-clock values to API ISO instants. */
 const toIso = (local: string) => (local ? new Date(local).toISOString() : undefined);
 
+/** An API instant as the local wall-clock value a datetime-local input shows. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function scheduleInput(delivery: DeliveryScheduleFields): ScheduleInput {
+  return { availableFrom: toLocalInput(delivery.available_from), dueAt: toLocalInput(delivery.due_at), closeAt: toLocalInput(delivery.close_at), maxAttempts: delivery.max_attempts ? String(delivery.max_attempts) : '' };
+}
+
+/** A rescheduling request: an emptied field is sent as null, which removes that limit. */
+export function scheduleUpdateBody(input: ScheduleInput) {
+  return { availableFrom: toIso(input.availableFrom) ?? null, dueAt: toIso(input.dueAt) ?? null, closeAt: toIso(input.closeAt) ?? null, maxAttempts: input.maxAttempts.trim() ? Number(input.maxAttempts) : null };
+}
+
 export function scheduleBody(quizId: string, input: ScheduleInput) {
   const body: { canonicalAssignmentId: string; availableFrom?: string; dueAt?: string; closeAt?: string; maxAttempts?: number } = {
     canonicalAssignmentId: quizId,
