@@ -1,12 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { BackToModule } from '../components/learning/BackToModule';
 import { BookOpenIcon, BoxIcon, Redo2Icon, TerminalIcon, Undo2Icon } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Tabs } from '../components/ui/Tabs';
 import { SplitPane, useMediaQuery } from '../components/ui/SplitPane';
 import { AssignmentPanel, PracticePanel } from '../components/learning/PythonLabDescription';
-import { EvaluationCard } from '../components/learning/SimulationRunPanel';
+import { EvaluationCard, RunSummary, isUncheckedRun } from '../components/learning/SimulationRunPanel';
 import { SimulationPlayback } from '../components/learning/SimulationPlayback';
 import { EditorStatusBar } from '../components/learning/EditorStatusBar';
 import { IdeFullscreenButton, IdeNavButton } from '../components/layout/ideChrome';
@@ -151,6 +152,7 @@ export function PythonLab() {
   // ONE click, one job (useSimulationRun guards double clicks). Running never submits and never reformats.
   const run = async () => {
     setError(null);
+    setTab('result'); setDrawerOpen(true);
     const job = await simRun.run(source);
     if (job) { startedHere.current.add(job.id); await refresh(); }
   };
@@ -165,7 +167,6 @@ export function PythonLab() {
 
   const status: SimulationStatus = simRun.starting ? 'RUNNING' : simulationStatus(current);
   const failure = current ? describeFailure(current) : null;
-  const sim = current?.result?.simulation ?? null;
   const edited = Boolean(current?.source && current.source !== source);
   // The shown run is of older code: it is reported as a previous result, never as the state of what is in the editor now.
   const previous = edited && !simRun.starting && Boolean(current && isTerminal(current.state));
@@ -197,6 +198,9 @@ export function PythonLab() {
       announced.current.done = current.id;
       setTab(current.state === 'COMPLETED' ? 'result' : 'console'); setDrawerOpen(true);
       if (!hasReplay) setView('results');
+    } else if (!mine && isTerminal(current.state) && !announced.current.done) {
+      announced.current.done = current.id;
+      setTab('result'); setDrawerOpen(true);
     }
   }, [current, hasReplay, linkedAttemptId]);
 
@@ -291,11 +295,11 @@ export function PythonLab() {
         </div>)}
         {panel('result', <div className="space-y-3">
           {previous && <p className="text-xs font-semibold text-warn">Previous result — Code modified</p>}
-          {current && <EvaluationCard job={current} />}
-          {sim && <div className="rounded-md bg-sunken p-3 text-sm text-ink" data-testid="sim-result">{sim.engine === 'mujoco' ? `MuJoCo simulation finished — ${sim.duration_s ?? sim.simTime}s, ${sim.mjSteps} physics steps, max tracking error ${sim.maxTrackingErrorDeg}°, ${(sim.collisions?.length ?? 0) === 0 ? 'no self-collision' : 'collision'}` : `Run on a test engine (${sim.engine ?? 'unknown'}), not the MuJoCo simulator`}. <span className="text-ink-muted">Simulated only; no robot moved.</span></div>}
+          <RunSummary job={current} starting={simRun.starting} />
+          {current && !simRun.starting && !isUncheckedRun(current) && <EvaluationCard job={current} />}
           {failure && <p className={`break-words text-sm ${previous ? 'text-ink-muted' : 'text-danger'}`}>{failure}</p>}
           {current?.plan && <details><summary className="cursor-pointer text-sm font-medium">Robot plan ({current.plan.steps.length} commands)</summary><ol className="mt-1 list-decimal rounded-md border border-line bg-surface py-2 pl-8 pr-3 text-xs text-ink">{current.plan.steps.map((s, i) => <li key={i}><code className="break-all">{JSON.stringify(s)}</code></li>)}</ol></details>}
-          {!sim && !failure && !current?.plan && <p className="text-sm text-ink-muted">The evaluation and robot plan appear here after a run.</p>}
+          {!current && !simRun.starting && <p className="text-sm text-ink-muted">The evaluation and robot plan appear here after a run.</p>}
         </div>)}
         {panel('history', <div className="space-y-3">
           <section aria-label="My runs"><h2 className="text-sm font-semibold text-ink">{linkedAssignmentId ? 'Runs for this assignment' : 'My runs'}</h2>
@@ -317,7 +321,9 @@ export function PythonLab() {
     <div className="flex h-full min-h-0 flex-col gap-1.5 p-1.5">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         <IdeNavButton />
-        <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
+        {linkedAssignmentId
+          ? <BackToModule classroomAssignmentId={linkedAssignmentId} fallback={{ to: `/my-learning/${linkedAssignmentId}`, label: '← Back to the assignment' }} className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" />
+          : <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/my-learning">← My Learning</Link>}
         <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Coding Studio'}</h1>
         <Badge tone="outline">{linkedAssignmentId ? 'Python practical' : 'Practice'}</Badge>
         {current?.submission?.submissionId && ownRun && <Badge tone="ok">Submitted</Badge>}
@@ -391,7 +397,7 @@ export function PythonLab() {
       )}
       {!linkedAssignmentId && <SubmitForReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} token={token} job={current} currentSource={source} language="python" previousRequestId={reopened?.id} defaultTitle={reopened?.title ?? ''} />}
       <EditorStatusBar report={cursorReport}>
-        <span data-testid="sim-status">{previous ? <Badge tone="warn" dot>Previous result — Code modified</Badge> : <Badge tone={STATUS_TONE[status]} dot>{status.replace('_', ' ')}</Badge>}</span>
+        <span data-testid="sim-status">{previous ? <Badge tone="warn" dot>Previous result — Code modified</Badge> : <Badge tone={isUncheckedRun(current) && !simRun.starting ? 'ok' : STATUS_TONE[status]} dot>{isUncheckedRun(current) && !simRun.starting ? 'COMPLETED' : status.replace('_', ' ')}</Badge>}</span>
         <span data-testid="run-phase">{simRun.starting ? 'Starting…' : current ? `${previous ? 'Previous run: ' : ''}${STATE_LABEL[current.state]}` : 'Not run yet'}</span>
         {current && current.attempts > 1 && <span>attempt {current.attempts}</span>}
       </EditorStatusBar>

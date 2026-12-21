@@ -56,10 +56,12 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await page.setViewportSize({ width: 1440, height: 900 });
   // Back to the assignment and return: the draft is still there.
   await setCode(page, '# my draft\nrobot.home()\n');
-  await page.getByRole('link', { name: '← Back to the assignment' }).click();
-  await expect(page).toHaveURL(new RegExp(`/my-learning/${assignment.classroomAssignmentId}`));
+  const labUrl = page.url();
+  await page.getByRole('link', { name: '← Back to the module' }).click();
+  await expect(page).toHaveURL(/\/courses\/[^/]+\/lessons\//);
   await expect(page.getByRole('link', { name: 'Courses' })).toBeVisible();
-  await page.goBack();
+  // The Back link replaced the lab in history (the browser's Back does not reopen it), so the lab is opened again.
+  await page.goto(labUrl);
   await expect(editor.locator('.cm-content')).toContainText('# my draft', { timeout: 30_000 });
   await expect(page.getByTestId('save-state')).toContainText('Draft saved');
   await page.reload();
@@ -147,7 +149,7 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await shot(page, '02-python-after-run');
 
   // Evaluation, console, history.
-  await expect(page.getByTestId('evaluation-card')).toBeVisible();
+  await expect(page.getByTestId('run-summary')).toBeVisible();
   await expect(page.getByTestId('sim-result')).toContainText('MuJoCo simulation finished');
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.getByTestId('console')).toContainText('done');

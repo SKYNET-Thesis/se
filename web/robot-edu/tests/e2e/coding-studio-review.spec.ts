@@ -61,7 +61,7 @@ test('B. Student Blockly with NO assignment: simulate on MuJoCo, then Submit for
   await dragFromFlyout(page, 'Movement', /go\s*to\s*home/i, { x: start.x + 20, y: start.y + start.height + 16 });
   await expect(page.getByTestId('generated-python').or(page.getByTestId('generated-python-panel')).first()).toContainText('robot.home()');
   await page.getByRole('button', { name: /Run & Evaluate/ }).click();
-  await expect(page.getByTestId('evaluation-card')).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByTestId('no-automatic-evaluation')).toBeVisible({ timeout: 120_000 });   // free studio: no rubric, so no verdict and no score
   await shot(page, 'cs-blockly-simulated');
   await sendForReview(page, T_BLOCKLY);
   expect(psql(`select language||'|'||(blockly_workspace is not null)||'|'||(select count(*) from public.coding_studio_requests where title='${T_BLOCKLY}') from public.coding_studio_requests where title='${T_BLOCKLY}'`)).toBe('blockly|true|1');

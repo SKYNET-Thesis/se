@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { BackToModule } from '../components/learning/BackToModule';
 import * as Blockly from 'blockly';
 import { EditorStatusBar } from '../components/learning/EditorStatusBar';
 import { IdeFullscreenButton, IdeNavButton } from '../components/layout/ideChrome';
@@ -9,7 +10,7 @@ import { Badge } from '../components/ui/Badge';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { inputClasses } from '../components/ui/Field';
-import { EvaluationCard, SimulationRunPanel } from '../components/learning/SimulationRunPanel';
+import { EvaluationCard, SimulationRunPanel, RunSummary, isUncheckedRun } from '../components/learning/SimulationRunPanel';
 import { ContinueInPython } from '../components/learning/ContinueInPython';
 import { BlocklyCanvas } from '../components/studio/BlocklyCanvas';
 import { PRACTICAL_START_STATE, practicalToolbox } from '../components/studio/blocklyConfig';
@@ -133,6 +134,7 @@ export function BlocklyLab() {
     if (!generated.ok) return;
     ranState.current = state;
     setSideChoice('simulation'); setSideOpen(true); setView('simulation');
+    setBottomTab('results'); setBottomChoice(true);
     await simRun.run(generated.python);
   };
   const submit = async () => {
@@ -204,7 +206,8 @@ export function BlocklyLab() {
         {panel('results', <div className="space-y-2">
           {previous && <p className="text-xs font-semibold text-warn">Previous result — Code modified</p>}
           {failure && <p role={previous ? undefined : 'alert'} className={`break-words text-sm ${previous ? 'text-ink-muted' : 'text-danger'}`}>{failure}</p>}
-          {current ? <EvaluationCard job={current} /> : <p className="text-sm text-ink-muted">The evaluation appears here after a run.</p>}
+          <RunSummary job={current} starting={simRun.starting} />
+          {current ? !simRun.starting && !isUncheckedRun(current) && <EvaluationCard job={current} /> : !simRun.starting && <p className="text-sm text-ink-muted">The evaluation appears here after a run.</p>}
         </div>)}
       </div>
     </section>
@@ -247,7 +250,9 @@ export function BlocklyLab() {
     <div className="flex h-full min-h-0 flex-col gap-1.5 p-1.5">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface px-3 py-1.5" role="toolbar" aria-label="Program toolbar">
         <IdeNavButton />
-        <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to={linkedAssignmentId ? `/my-learning/${linkedAssignmentId}` : '/my-learning'}>{linkedAssignmentId ? '← Back to the assignment' : '← My Learning'}</Link>
+        {linkedAssignmentId
+          ? <BackToModule classroomAssignmentId={linkedAssignmentId} fallback={{ to: `/my-learning/${linkedAssignmentId}`, label: '← Back to the assignment' }} className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" />
+          : <Link className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline" to="/my-learning">← My Learning</Link>}
         <h1 className="min-w-0 break-words text-sm font-semibold text-ink">{linked ? linked.title : 'Coding Studio'}</h1>
         <Badge tone="outline">{linkedAssignmentId ? 'Blockly practical' : 'Practice'}</Badge>
         {lessonRef && <p className="text-sm text-ink-muted">From lesson: <span className="font-medium text-ink">{lessonRef}</span></p>}

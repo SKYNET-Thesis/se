@@ -96,7 +96,7 @@ describe('SimulationRunPanel', () => {
     expect(q('playback-empty')?.textContent).toContain('no motion samples');
   });
 
-  it.each([['NO_CRITERIA', 'no automatic check'], ['EVIDENCE_MISSING', 'did not report'], ['CRITERIA_INVALID', 'not set up correctly']])('NOT_EVALUATED (%s) explains itself', async (reason, phrase) => {
+  it.each([['NO_CRITERIA', 'không có đánh giá tự động'], ['EVIDENCE_MISSING', 'did not report'], ['CRITERIA_INVALID', 'not set up correctly']])('NOT_EVALUATED (%s) explains itself', async (reason, phrase) => {
     await render({ job: mujocoRun('NOT_EVALUATED', { reason }) });
     expect(q('evaluation-card')?.textContent).toContain(phrase);
   });
