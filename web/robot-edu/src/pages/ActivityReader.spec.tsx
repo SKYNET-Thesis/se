@@ -33,6 +33,7 @@ describe('ActivityReader loading isolation', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    mocks.progressData = { courseId: 'course-1', activities: [] };
     mocks.query.mockReturnValue({
       isLoading: false,
       data: {
@@ -185,7 +186,8 @@ describe('ActivityReader loading isolation', () => {
       expect(mocks.complete).toHaveBeenCalledWith('lesson-2-reading-1', 'token');
       expect(mocks.setQueryData).toHaveBeenCalled();
       expect(mocks.invalidate).toHaveBeenCalled();
-      expect(container.textContent).toContain('Activity completed.');
+      // The Course Path is read again, so a module unlocked by this completion opens without a reload.
+      expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: ['course-learning-shell', 'course-1'] });
     });
 
     it('keeps Reading unconfirmed when completion request fails', async () => {
@@ -198,9 +200,59 @@ describe('ActivityReader loading isolation', () => {
       const button = Array.from(container.querySelectorAll('button')).find((item) => item.textContent === 'Mark as Completed');
       await act(async () => { button?.click(); await Promise.resolve(); });
       expect(container.textContent).toContain('Connection lost');
-      expect(container.textContent).not.toContain('Activity completed.');
+      expect(container.textContent).not.toContain('Activity completed');
       expect(mocks.setQueryData).not.toHaveBeenCalled();
       expect(container.textContent).toContain('Mark as Completed');
+    });
+
+    const openReading = async () => {
+      mocks.query.mockReturnValue({ isLoading: false, data: l2Data });
+      mocks.setQueryData.mockImplementation((_key, update) => { mocks.progressData = update(mocks.progressData); });
+      await act(async () => {
+        root.render(<MemoryRouter initialEntries={['/courses/course-1/lessons/lesson-2/activities/lesson-2-reading-1']}><Routes><Route path="courses/:courseId/lessons/:lessonId/activities/:activityId" element={<ActivityReader />} /></Routes></MemoryRouter>);
+      });
+    };
+    const press = async (label: string) => {
+      const target = Array.from(container.querySelectorAll('button')).find((item) => item.textContent === label)!;
+      await act(async () => { target.click(); });
+    };
+    const has = (label: string) => Array.from(container.querySelectorAll('button')).some((item) => item.textContent === label);
+    const occurrences = () => container.textContent!.split('Activity completed').length - 1;
+    const done = { activityId: 'lesson-2-reading-1', status: 'completed' as const, completedAt: '2026-11-03T10:00:00Z' };
+
+    it('a completed activity has one status line, announced, and the next one does not inherit it', async () => {
+      let confirm!: (row: typeof done) => void;
+      mocks.complete.mockReturnValue(new Promise((resolve) => { confirm = resolve; }));
+      await openReading();
+      const live = container.querySelector('[role="status"]')!;
+      expect(live.textContent).toBe('');
+      await press('Mark as Completed');
+      await act(async () => { confirm(done); });
+      expect(live.textContent).toBe('✓ Activity completed');   // same node, so the change is announced
+      expect(occurrences()).toBe(1);
+
+      await press('Next item →');
+      expect(occurrences()).toBe(0);
+      expect(has('Mark as Completed')).toBe(true);
+
+      await press('← Previous');
+      expect(occurrences()).toBe(1);
+      expect(has('Mark as Completed')).toBe(false);
+    });
+
+    it('a save still running, then failing, stays with the activity it was started on', async () => {
+      let fail!: (cause: Error) => void;
+      mocks.complete.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+      await openReading();
+      await press('Mark as Completed');
+      expect(has('Saving…')).toBe(true);
+      await press('Next item →');
+      expect(has('Saving…')).toBe(false);
+      expect(has('Mark as Completed')).toBe(true);
+      await act(async () => { fail(new Error('Connection lost')); });
+      expect(container.textContent).not.toContain('Connection lost');
+      await press('← Previous');
+      expect(container.textContent).toContain('Connection lost');
     });
 
     it('renders Robot Concept in Action in the Demonstration activity', async () => {

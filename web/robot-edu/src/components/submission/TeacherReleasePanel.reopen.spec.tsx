@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ attemptFiles: vi.fn(), attemptFileUrl: vi.fn(), releaseGrading: vi.fn(), reopenGrading: vi.fn() }));
 vi.mock('../../lib/api', () => ({ instructorApi: api }));
-import { TeacherAttemptPanel } from './TeacherAttemptPanel';
+import { TeacherReleasePanel } from './TeacherReleasePanel';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('TeacherAttemptPanel grade correction', () => {
+describe('TeacherReleasePanel grade correction', () => {
   let root: Root | undefined;
   afterEach(() => { root?.unmount(); root = undefined; vi.clearAllMocks(); document.body.innerHTML = ''; });
   const mount = async (released: boolean, onReleased = vi.fn()) => {
@@ -17,7 +17,7 @@ describe('TeacherAttemptPanel grade correction', () => {
     const item = { origin: 'live', attempt: { id: 'att-1', attemptNumber: 1, gradingReleasedAt: released ? '2026-11-16T10:00:00Z' : null } } as never;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    await act(async () => { root?.render(createElement(QueryClientProvider, { client }, createElement(TeacherAttemptPanel, { item, submissionId: 's1', token: 't', onReleased }))); });
+    await act(async () => { root?.render(createElement(QueryClientProvider, { client }, createElement(TeacherReleasePanel, { item, submissionId: 's1', token: 't', onReleased }))); });
     return onReleased;
   };
   const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
