@@ -39,6 +39,7 @@ export class LearningController {
  @Get("lessons/:lessonId") lesson(@CurrentUser() u:AuthenticatedUser,@Param("lessonId") id:string){return this.learning.lesson(u,id)}
  @Get("me/enrollments") enrollments(@CurrentUser() u:AuthenticatedUser,@Query() q:PaginationDto){return this.learning.enrollments(u,q)}
  @Get("me/classrooms") classrooms(@CurrentUser() u:AuthenticatedUser,@Query() q:PaginationDto){return this.learning.classrooms(u,q)}
+ @Get("me/classroom-context") classroomContext(@CurrentUser() u:AuthenticatedUser){return this.learning.classroomContext(u)}
  @Get("me/teaching-classrooms") teachingClassrooms(@CurrentUser() u:AuthenticatedUser){return this.learning.teachingClassrooms(u)}
  @Get("me/learning") myLearning(@CurrentUser() u:AuthenticatedUser){return this.learning.myLearning(u)}
  @Get("classrooms/:classroomId") classroom(@CurrentUser() u:AuthenticatedUser,@Param("classroomId") id:string){return this.learning.classroom(u,id)}

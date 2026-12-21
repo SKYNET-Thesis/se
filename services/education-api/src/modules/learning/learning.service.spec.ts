@@ -25,6 +25,19 @@ describe("LearningService assignment delivery", () => {
     assertTeacherClassroomAccess.mockResolvedValue(undefined);
   });
 
+  it('returns only the current student’s active classroom memberships and active offering context', async () => {
+    queryRaw.mockResolvedValue([{ classroomId: 'class-a', school: 'Vista', classroom: 'Practice', instructor: 'Lan', course: 'Blockly 2' }]);
+    await expect(service.classroomContext(user as never)).resolves.toEqual([{ classroomId: 'class-a', school: 'Vista', classroom: 'Practice', instructor: 'Lan', course: 'Blockly 2' }]);
+    const sql = (queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?');
+    expect(sql).toContain('mine.user_id=?::uuid');
+    expect(sql).toContain("mine.classroom_role='student'");
+    expect(sql).toContain("mine.status='active'");
+    expect(sql).toContain("m.status='active'");
+    expect(sql).toContain("c.status='active'");
+    expect(sql).toContain("offering.status='active'");
+    expect(sql).toContain('c.organization_id=m.organization_id');
+  });
+
   it('lists only published canonical quizzes eligible for this classroom course', async () => {
     queryRaw.mockResolvedValue([]);
     await service.publishedQuizzes(user as never, 'class-a');

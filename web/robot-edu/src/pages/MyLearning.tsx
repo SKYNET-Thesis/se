@@ -13,7 +13,7 @@ import { ProgressBar } from '../components/ui/ProgressBar';
 import { notPassedStatus, type StatusKey } from '../components/ui/statusTones';
 import { useSupabaseSession } from '../contexts/SupabaseSessionContext';
 import { countLabel } from '../lib/terms';
-import { progressionApi, type ApiStudentQuiz, type CoursePathResponse } from '../lib/api';
+import { learnerApi, progressionApi, type ApiStudentQuiz, type CoursePathResponse } from '../lib/api';
 import { formatPercent } from '../utils/format';
 import { studentLearningKeys } from '../queries/studentLearningQueries';
 import { describeLearningLoadFailure } from '../queries/learningLoadError';
@@ -103,15 +103,23 @@ export function MyLearning() {
     staleTime: 30_000,
   });
 
+  const classroomsQuery = useQuery({
+    queryKey: ['student-classroom-context', session?.user.id, sessionRevision],
+    queryFn: () => learnerApi.classroomContext(token),
+    enabled: Boolean(!authLoading && token),
+    staleTime: 30_000,
+  });
+
   const loading = authLoading || coursePathsQuery.isLoading;
   const error = coursePathsQuery.error || quizzesQuery.error;
   const courses = coursePathsQuery.data ?? [];
   const quizzes = quizzesQuery.data ?? [];
+  const classrooms = classroomsQuery.data ?? [];
 
   const inProgressCourses = courses.filter((cp) => !isCourseCompleted(cp));
   const completedCourses = courses.filter((cp) => isCourseCompleted(cp));
 
-  const hasAnyLearning = courses.length > 0 || quizzes.length > 0;
+  const hasAnyLearning = courses.length > 0 || quizzes.length > 0 || classrooms.length > 0 || classroomsQuery.isError;
 
   // One primary action per list: what was started comes first; the other cards stay secondary.
   const resumable = inProgressCourses.filter((cp) => cp.currentLessonId && cp.lessons.length > 0);
@@ -142,6 +150,7 @@ export function MyLearning() {
                 onClick={() => {
                   void coursePathsQuery.refetch();
                   void quizzesQuery.refetch();
+                  void classroomsQuery.refetch();
                 }}
               >
                 Retry
@@ -163,6 +172,18 @@ export function MyLearning() {
 
       {!loading && !error && hasAnyLearning && (
         <div className="mt-6 space-y-5">
+          <section aria-labelledby="my-classrooms-title" className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+            <h2 id="my-classrooms-title" className="text-base font-semibold text-ink">My Classroom</h2>
+            {classrooms.length ? <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              {classrooms.map((classroom) => <li key={classroom.classroomId} className="rounded-md border border-line bg-canvas px-3 py-3 text-sm">
+                <p className="font-semibold text-ink">{classroom.classroom}</p>
+                <dl className="mt-2 grid gap-1 text-ink-muted">
+                  <div><dt className="inline font-medium text-ink">School: </dt><dd className="inline">{classroom.school}</dd></div>
+                  <div><dt className="inline font-medium text-ink">Instructor: </dt><dd className="inline">{classroom.instructor || 'Not assigned'}</dd></div>
+                  <div><dt className="inline font-medium text-ink">Course: </dt><dd className="inline">{classroom.course || 'No active course offering'}</dd></div>
+                </dl>
+              </li>)}</ul> : <p className="mt-2 text-sm text-ink-muted">{classroomsQuery.isError ? 'Classroom details could not be loaded.' : classroomsQuery.isLoading ? 'Loading classrooms…' : 'You are not currently a member of an active classroom.'}</p>}
+          </section>
           <Tabs
             plainCounts
             label="My Learning Sections"

@@ -636,6 +636,28 @@ export class LearningService {
     return { items: rows, page: page.page, pageSize: page.pageSize };
   }
 
+  /** The signed-in student's active classroom placements and their active course offering. */
+  async classroomContext(user: AuthenticatedUser) {
+    return this.prisma.$queryRaw<Array<{ classroomId: string; school: string; classroom: string; instructor: string | null; course: string | null }>>`
+      SELECT DISTINCT c.id AS "classroomId", o.name AS school, c.name AS classroom,
+        (SELECT string_agg(DISTINCT tu.full_name, ', ' ORDER BY tu.full_name)
+           FROM public.learning_classroom_members tm
+           JOIN public.memberships tmem ON tmem.id=tm.membership_id AND tmem.user_id=tm.user_id
+             AND tmem.organization_id=c.organization_id AND tmem.status='active' AND tmem.starts_at<=now() AND (tmem.ends_at IS NULL OR tmem.ends_at>now())
+           JOIN public.users tu ON tu.id=tm.user_id
+          WHERE tm.classroom_id=c.id AND tm.classroom_role IN ('teacher','teaching_assistant') AND tm.status='active') AS instructor,
+        co.title AS course
+      FROM public.learning_classroom_members mine
+      JOIN public.memberships m ON m.id=mine.membership_id AND m.user_id=mine.user_id AND m.organization_id=(SELECT organization_id FROM public.learning_classrooms WHERE id=mine.classroom_id)
+        AND m.status='active' AND m.starts_at<=now() AND (m.ends_at IS NULL OR m.ends_at>now())
+      JOIN public.learning_classrooms c ON c.id=mine.classroom_id AND c.organization_id=m.organization_id AND c.status='active'
+      JOIN public.organizations o ON o.id=c.organization_id
+      LEFT JOIN public.learning_course_offerings offering ON offering.id=c.offering_id AND offering.status='active'
+      LEFT JOIN public.learning_courses co ON co.id=offering.course_id
+      WHERE mine.user_id=${user.vistaUserId}::uuid AND mine.classroom_role='student' AND mine.status='active'
+      ORDER BY o.name,c.name`;
+  }
+
   /** Classroom teaching scope; unlike /me/classrooms this never includes a learner membership. */
   async teachingClassrooms(user: AuthenticatedUser) {
     if (this.scope.isSystemAdministrator(user)) {

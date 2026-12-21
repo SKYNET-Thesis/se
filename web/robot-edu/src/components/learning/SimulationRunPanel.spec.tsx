@@ -53,6 +53,7 @@ describe('SimulationRunPanel', () => {
     await render({ job: job('SIMULATING') });
     await render({ job: mujocoRun('PASS') });
     expect(button('Pause')).toBeDefined(); // playing
+    expect(q('replay-status')?.textContent).toBe('Simulation completed — replaying');
     const pan = () => Number((q('viewer') as HTMLElement).dataset.pan);
     const start = pan();
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
@@ -64,8 +65,10 @@ describe('SimulationRunPanel', () => {
     await render({ job: mujocoRun('PASS') });
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(button('Play')).toBeDefined(); // finished
+    expect(q('replay-status')?.textContent).toBe('Replay completed');
     await act(async () => { button('Replay')!.click(); });
     expect(button('Pause')).toBeDefined();
+    expect(q('replay-status')?.textContent).toBe('Simulation completed — replaying');
     expect(q('playback-time')?.textContent).toMatch(/^0\.[0-9] \//);
   });
 
