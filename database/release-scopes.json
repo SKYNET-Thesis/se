@@ -677,6 +677,78 @@
         {"name": "notification-center", "tables": ["notifications", "notification_membership_state"], "delta": {"tables": 2, "rls_enabled": 2, "policies": 2, "triggers": 0, "functions": 0}}
       ],
       "verifier": "ad"
+    },
+    "AE": {
+      "description": "Scope AE (robot execution rerun): additive. python_robot_executions gains three nullable columns (rerun_granted_at, rerun_granted_by_user_id, rerun_of) and two indexes. No existing approval is widened, no row is changed, no table, policy, trigger or function is added.",
+      "productionStatus": "PROPOSED, NOT APPROVED: needs the production-database-apply reviewer approval and a verified backup. Order: backup -> plan -> apply AE -> postflight verifier ae. The deployed API already tolerates the columns being absent (the rerun feature stays off until then).",
+      "requiresApplied": [
+        "20261110_d_activity_content",
+        "20261110_e_learning_media",
+        "20261111_f_global_question_scope",
+        "20261111_g_activity_progress_scope_guard",
+        "20261112_h_learning_media_audio_mpeg",
+        "20261113_i_attempt_submission_foundation",
+        "20261114_j_one_submission_per_attempt",
+        "20261116_k_course_authoring_capabilities",
+        "20261116_l_runtime_role",
+        "20261118_n_student_password_change_required",
+        "20261119_o_wf01_robot_allocation_permission",
+        "20261119_p_course_level_tags_prerequisites_assignment_difficulty",
+        "20261120_q_media_archive",
+        "20261127_s_classroom_lab_sessions",
+        "20261128_t_rubric_level_descriptors",
+        "20261128_u_staff_password_change_required",
+        "20261203_r_device_provisioning",
+        "20261203_v_python_lab_jobs",
+        "20261204_w_support_and_learning_questions",
+        "20261204_x_revoke_exposed_privileges",
+        "20261205_y_course_versions",
+        "20261205_z_course_description_edits",
+        "20261206_aa_python_robot_executions",
+        "20261210_ab_school_ai_models",
+        "20261213_ac_robot_execution_queue",
+        "20261220_ad_coding_studio_requests"
+      ],
+      "versions": [
+        "20261222_ae_robot_execution_rerun"
+      ],
+      "sha256": {
+        "20261222_ae_robot_execution_rerun": "714eb699764f8db2c85313ad0ecce9565188054d272c0800771042960905ab38"
+      },
+      "excludedVersions": [
+        "20261116_m_revoke_public_temp_privilege"
+      ],
+      "expectedCatalogBefore": {
+        "tables": 105,
+        "rls_enabled": 63,
+        "policies": 62,
+        "triggers": 38,
+        "functions": 20
+      },
+      "expectedCatalogAfter": {
+        "tables": 105,
+        "rls_enabled": 63,
+        "policies": 62,
+        "triggers": 38,
+        "functions": 20
+      },
+      "acceptedStagedExtensions": [
+        {
+          "name": "notification-center",
+          "tables": [
+            "notifications",
+            "notification_membership_state"
+          ],
+          "delta": {
+            "tables": 2,
+            "rls_enabled": 2,
+            "policies": 2,
+            "triggers": 0,
+            "functions": 0
+          }
+        }
+      ],
+      "verifier": "ae"
     }
   }
 }

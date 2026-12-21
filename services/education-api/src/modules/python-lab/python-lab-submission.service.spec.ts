@@ -1,6 +1,7 @@
 import { ForbiddenException } from "@nestjs/common";
 import { generatePythonFromBlockly } from "./blockly-program";
 import { PythonLabSubmissionService } from "./python-lab-submission.service";
+import { evaluatePythonRun } from "./python-evaluation";
 
 const studentId = "4a8c9793-67ec-4c70-9348-9a7e8924823f";
 const orgId = "a9d73992-6240-45c7-8bf7-14600a8d6637";
@@ -15,6 +16,30 @@ const job = {
 const user = { vistaUserId: studentId, memberships: [{ organizationId: orgId, status: "active", permissions: ["learning.work.write"] }] } as any;
 
 describe("PythonLabSubmissionService assignment binding", () => {
+  it("an automatic practical: a run that skips required steps (FAIL on minCounts/sequence) cannot be handed in, so it is never auto-graded or completed", async () => {
+    const criteria = { version: 1, requiredOps: ["home", "move_joint"], minCounts: { move_joint: 2 }, sequence: ["home", "move_joint:shoulder_pan", "move_joint:shoulder_lift"] };
+    const plan = { steps: [{ op: "home" }, { op: "move_joint", joint: "shoulder_pan", degrees: 30, duration_s: 2 }] };
+    const evaluation = evaluatePythonRun({ state: "COMPLETED", plan, simulation: { engine: "mujoco", duration_s: 5, finalPose: {} }, criteria });
+    expect(evaluation.verdict).toBe("FAIL"); // requiredOps alone would have passed this program
+    const short = { ...job, plan, result: { ...job.result, evaluation } };
+    const prisma = {
+      $queryRawUnsafe: jest.fn()
+        .mockResolvedValueOnce([short])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ organization_id: orgId, classroom_id: classId, language: "python", title: "Python", criteria }]),
+      $executeRawUnsafe: jest.fn(),
+    } as any;
+    const learning = { startAttempt: jest.fn() } as any;
+    const programming = { createProgram: jest.fn(), createVersion: jest.fn(), submit: jest.fn(), updateProgram: jest.fn() } as any;
+    const progression = { recordLabSubmission: jest.fn() } as any;
+    const service = new PythonLabSubmissionService(prisma, learning, programming, progression);
+    await expect(service.submit(user, job.id, { classroomAssignmentId: assignmentId })).rejects.toMatchObject({ response: { code: "SIMULATION_NOT_PASSED" } });
+    expect(learning.startAttempt).not.toHaveBeenCalled();
+    expect(programming.submit).not.toHaveBeenCalled();
+    expect(progression.recordLabSubmission).not.toHaveBeenCalled();
+    expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();
+  });
+
   it("rejects a simulation submitted to a different classroom assignment", async () => {
     const prisma = {
       $queryRawUnsafe: jest.fn()

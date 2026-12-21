@@ -95,7 +95,7 @@ export function SubmitForReviewDialog({ open, onClose, token, job, currentSource
             {job && sim ? (
               <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
                 <div><dt className="inline text-ink-subtle">Engine: </dt><dd className="inline">{sim.engine ?? 'unknown'}</dd></div>
-                <div><dt className="inline text-ink-subtle">Verdict: </dt><dd className="inline">{verdict ?? 'Not evaluated'}</dd></div>
+                <div><dt className="inline text-ink-subtle">Verdict: </dt><dd className="inline">{!verdict || verdict === 'NOT_EVALUATED' ? 'Free practice — no automatic grading' : verdict}</dd></div>
                 <div><dt className="inline text-ink-subtle">Duration: </dt><dd className="inline">{sim.duration_s !== undefined ? `${sim.duration_s}s` : '—'}</dd></div>
                 <div><dt className="inline text-ink-subtle">Max tracking error: </dt><dd className="inline">{sim.maxTrackingErrorDeg !== undefined ? `${sim.maxTrackingErrorDeg}°` : '—'}</dd></div>
                 <div className="sm:col-span-2"><dt className="inline text-ink-subtle">Program SHA-256: </dt><dd className="inline font-mono" title={job.sourceSha256}>{(job.sourceSha256 ?? '').slice(0, 12)}…{(job.sourceSha256 ?? '').slice(-6)}</dd></div>

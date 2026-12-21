@@ -28,9 +28,10 @@ describe('role-based course navigation', () => {
     for (const route of ['/lab', '/ai-registry', '/teacher/vla-prompt', '/teacher/ai-models']) expect(matchesRoute(route)).toBe(true);
   });
 
-  it('gives School Admins a Quizzes entry under Learning, so classroom quiz delivery is reachable without typing a URL', () => {
+  it('keeps School Admin Learning to Courses and Offerings, while Instructors keep Quizzes', () => {
     const learning = navigationByRole.school_admin.find(section => section.title === 'Learning');
-    expect(learning?.items.find(entry => entry.label === 'Quizzes')?.to).toBe('/school/quizzes');
+    expect(learning?.items.map(entry => entry.to)).toEqual(['/school/courses', '/school/offerings']);
+    expect(navigationByRole.teacher.flatMap(section => section.items.map(entry => entry.to))).toContain('/teacher/quizzes');
   });
 });
 

@@ -57,7 +57,7 @@ class StagedExtensionTests(unittest.TestCase):
 
     def test_other_scopes_have_no_extension(self):
         scopes = json.loads((ROOT / "database/release-scopes.json").read_text())["scopes"]
-        self.assertEqual([n for n, d in scopes.items() if "acceptedStagedExtensions" in d], ["AD"])
+        self.assertEqual([n for n, d in scopes.items() if "acceptedStagedExtensions" in d], ["AD", "AE"])
 
 
 if __name__ == "__main__":
