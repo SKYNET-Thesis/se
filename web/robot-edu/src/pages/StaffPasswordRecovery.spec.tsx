@@ -20,7 +20,7 @@ let container: HTMLDivElement; let root: Root;
 const mount = async (path: string) => {
   await act(async () => { root.render(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/reset-password" element={<ResetPassword />} />
-    <Route path="/login" element={<p>login page</p>} /><Route path="/account" element={<AccountSettings />} /></Routes></MemoryRouter>); });
+    <Route path="/login" element={<p>login page</p>} /><Route path="/account" element={<AccountSettings />} /><Route path="/settings" element={<p data-testid="settings-page">Settings</p>} /></Routes></MemoryRouter>); });
 };
 const type = async (selector: string, value: string) => {
   const input = container.querySelector(selector) as HTMLInputElement;
@@ -83,25 +83,10 @@ describe('reset password page', () => {
   });
 });
 
-describe('account settings password change (staff)', () => {
-  it('verifies the current password before changing it and signs out other sessions', async () => {
-    await mount('/account');
-    const fields = container.querySelectorAll('form[aria-label="Change password"] input');
-    const set = async (index: number, value: string) => act(async () => { const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; setter.call(fields[index], value); fields[index].dispatchEvent(new Event('input', { bubbles: true })); });
-    auth.signInWithPassword.mockResolvedValueOnce({ error: { message: 'Invalid login credentials' } });
-    await set(0, 'wrong-current-password'); await set(1, 'a-valid-new-passphrase'); await set(2, 'a-valid-new-passphrase'); await submit();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Your current password is incorrect.');
-    expect(auth.updateUser).not.toHaveBeenCalled();
-    await set(0, 'the-right-current-password'); await submit();
-    expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: 'teacher@school.edu', password: 'the-right-current-password' });
-    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'a-valid-new-passphrase' });
-    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'others' });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Password changed');
-  });
-  it('shows students the Recovery Code route instead of a password form', async () => {
-    session.value = { ...session.value, session: { user: { email: 'abc@students.vista.invalid' }, access_token: 't' } };
+describe('legacy account settings route', () => {
+  it('redirects to the unified Settings page', async () => {
     await mount('/account');
     expect(container.querySelector('form')).toBeNull();
-    expect(container.textContent).toContain('Recovery Code');
+    expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
   });
 });
