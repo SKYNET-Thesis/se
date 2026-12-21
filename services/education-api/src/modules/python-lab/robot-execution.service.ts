@@ -20,6 +20,8 @@ export interface ExecutionRow {
   id: string; organization_id: string; classroom_id: string; submission_id: string | null; source_type?: string; coding_studio_request_id?: string | null; student_user_id: string; robot_id: string; lab_session_id: string;
   plan: unknown; plan_sha256: string; state: string; start_before: Date; device_id: string | null; stop_requested_at: Date | null; engine: string | null; physical: boolean;
   result_code: string | null; steps_done: number | null; created_at: Date; finished_at: Date | null;
+  /** Migration AE. Undefined (not null) on a database that does not have it yet: the rerun feature is then off. */
+  rerun_of?: string | null; rerun_granted_at?: Date | null; rerun_granted_by_user_id?: string | null; approved_by_user_id?: string;
 }
 
 /** What the server knows about a submission before an Instructor may send it to a robot. Grading is NOT part of it: approving never depends on a grade. */
@@ -52,6 +54,7 @@ export function requestedSources(value?: string): string[] {
 const project = (r: ExecutionRow) => ({
   id: r.id, submissionId: r.submission_id, sourceType: r.source_type ?? "ASSIGNMENT", codingStudioRequestId: r.coding_studio_request_id ?? null, classroomId: r.classroom_id, robotId: r.robot_id, state: r.state, planSha256: r.plan_sha256, startBefore: r.start_before,
   stopRequested: r.stop_requested_at !== null, engine: r.engine, physical: r.physical, resultCode: r.result_code, stepsDone: r.steps_done, createdAt: r.created_at, finishedAt: r.finished_at,
+  ...(r.rerun_of === undefined ? {} : { rerunOf: r.rerun_of, rerunGranted: r.rerun_of === null && r.rerun_granted_at != null }),
 });
 
 /** Result codes a Student may be told about, in words. Anything else (the Edge reports a free-form code) becomes a generic sentence: raw device codes never reach a Student. */
@@ -415,7 +418,7 @@ export class RobotExecutionService {
     const page = rows.slice(0, limit);
     const context = await this.describe(page.map((r) => r.id));
     return { sessions, truncated: rows.length > limit,
-      executions: page.map((r) => ({ ...project(r), plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null })) };
+      executions: await this.withRerun(page, page.map((r) => ({ ...project(r), plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null }))) };
   }
 
   /**
@@ -443,7 +446,103 @@ export class RobotExecutionService {
     const page = rows.slice(0, limit);
     const context = await this.describe(page.map((r) => r.id));
     return { truncated: rows.length > limit,
-      executions: page.map((r) => ({ ...project(r), started: r.device_id !== null, plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null })) };
+      executions: await this.withRerun(page, page.map((r) => ({ ...project(r), started: r.device_id !== null, plan: r.plan, source: typeof r.source === "string" ? r.source.slice(0, 20000) : null, context: context.get(r.id) ?? null }))) };
+  }
+
+  // ---------------------------------------------------------------- Running an approved program again
+  // An approval is for ONE run. Only an explicit, separate Instructor decision (rerun_granted_at on the original approval) lets the Operator run it again,
+  // and only inside the Lab Session it was approved in. Every run is its own execution row; earlier rows are never changed.
+
+  private async assertRerunSchema() {
+    const [row] = await this.prisma.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.ux_python_robot_executions_one_open_rerun') IS NOT NULL AS ok`;
+    if (!row?.ok) throw new ServiceUnavailableException({ code: "RERUN_NOT_AVAILABLE", message: "Running a program again is not enabled on this server yet." });
+  }
+
+  /** The original approval, only while the permission holds: granted, not withdrawn, and no Instructor stop on any run of it since the grant. */
+  private async grantedRoot(rootId: string): Promise<ExecutionRow | null> {
+    const [root] = await this.prisma.$queryRaw<ExecutionRow[]>`
+      SELECT r.* FROM public.python_robot_executions r WHERE r.id=${rootId}::uuid AND r.rerun_of IS NULL AND r.rerun_granted_at IS NOT NULL AND r.state<>'CANCELLED'
+        AND NOT EXISTS (SELECT 1 FROM public.python_robot_executions x WHERE (x.id=r.id OR x.rerun_of=r.id) AND x.stop_requested_at >= r.rerun_granted_at)`;
+    return root ?? null;
+  }
+
+  /** Instructor only: allow (or withdraw) running this approval again during its Lab Session. */
+  async setRerunGrant(user: AuthenticatedUser, executionId: string, allowed: boolean) {
+    await this.ready();
+    await this.assertRerunSchema();
+    const [row] = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE id=${executionId}::uuid`;
+    if (!row) throw new NotFoundException({ code: "EXECUTION_NOT_FOUND", message: "Execution was not found." });
+    await this.instructorOf(user, row.classroom_id);
+    const rootId = row.rerun_of ?? row.id;
+    if (!allowed) {
+      await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code='RERUN_REVOKED', finished_at=now(), updated_at=now() WHERE rerun_of=${rootId}::uuid AND state='APPROVED'`;
+      const [updated] = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET rerun_granted_at=NULL, rerun_granted_by_user_id=NULL WHERE id=${rootId}::uuid RETURNING *`;
+      return project(updated!);
+    }
+    await this.expire();
+    const [root] = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE id=${rootId}::uuid`;
+    if (root!.state === "CANCELLED" || root!.state === "TIMED_OUT") throw new ConflictException({ code: "NOT_RERUNNABLE", message: "A cancelled, rejected or expired approval cannot be run again. Approve the program again." });
+    if ((await this.openSession(root!.classroom_id, root!.robot_id)) !== root!.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this approval has ended." });
+    if (root!.physical && !this.physicalEnabled()) this.blockPhysical();
+    const [updated] = await this.prisma.$queryRaw<ExecutionRow[]>`UPDATE public.python_robot_executions SET rerun_granted_at=now(), rerun_granted_by_user_id=${user.vistaUserId}::uuid WHERE id=${rootId}::uuid RETURNING *`;
+    return project(updated!);
+  }
+
+  /** The Operator at the station queues ONE more run of an approved program that has already run. Nothing moves: the run still needs claim, as any other. */
+  async rerun(device: AuthenticatedDevice, user: AuthenticatedUser, executionId: string) {
+    await this.ready();
+    await this.assertRerunSchema();
+    this.assertOperator(device, user);
+    await this.expire();
+    const source = await this.deviceRow(device, executionId);
+    if (!source.device_id || !["COMPLETED", "FAILED", "STOPPED", "TIMED_OUT"].includes(source.state)) throw new ConflictException({ code: "NOT_RERUNNABLE", message: "Only a program that has already run at a station can be run again." });
+    const root = await this.grantedRoot(source.rerun_of ?? source.id);
+    if (!root) throw new ConflictException({ code: "RERUN_NOT_GRANTED", message: "The Instructor has not allowed this program to be run again." });
+    if ((await this.openSession(root.classroom_id, root.robot_id)) !== root.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this approval has ended." });
+    if (root.physical && !this.physicalEnabled()) this.blockPhysical();
+    await this.assertStillApproved(root);   // same submission, same frozen plan, not superseded, student still in the class
+    const openRows = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE robot_id=${root.robot_id}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING')`;
+    if (openRows.some((r) => r.state !== "APPROVED")) throw new ConflictException({ code: "ROBOT_BUSY", message: "This robot is running a program. Wait for it to finish." });
+    const waiting = openRows.find((r) => r.rerun_of === root.id);
+    if (waiting) return { ...project(waiting), alreadyQueued: true };
+    const sameProgram = openRows.some((r) => (root.submission_id && r.submission_id === root.submission_id) || (root.coding_studio_request_id && r.coding_studio_request_id === root.coding_studio_request_id));
+    if (sameProgram) throw new ConflictException({ code: "ALREADY_APPROVED", message: "This program already has an approval waiting." });
+    try {
+      // copied inside the database from the original row, so the plan and its hash are exactly what was approved
+      const [created] = await this.prisma.$queryRaw<ExecutionRow[]>`
+        INSERT INTO public.python_robot_executions(organization_id,classroom_id,source_type,submission_id,coding_studio_request_id,student_user_id,robot_id,lab_session_id,approved_by_user_id,plan,plan_sha256,start_before,physical,rerun_of)
+        SELECT organization_id,classroom_id,source_type,submission_id,coding_studio_request_id,student_user_id,robot_id,lab_session_id,rerun_granted_by_user_id,plan,plan_sha256,start_before,physical,id
+        FROM public.python_robot_executions WHERE id=${root.id}::uuid AND rerun_granted_at IS NOT NULL
+        RETURNING *`;
+      if (!created) throw new ConflictException({ code: "RERUN_NOT_GRANTED", message: "The permission to run this program again has been withdrawn." });
+      return { ...project(created), alreadyQueued: false };
+    } catch (error) {
+      if (!/ux_python_robot_executions_one_open|23505/.test(String((error as Error).message))) throw error;
+      const [again] = await this.prisma.$queryRaw<ExecutionRow[]>`SELECT * FROM public.python_robot_executions WHERE rerun_of=${root.id}::uuid AND state IN ('APPROVED','CLAIMED','RUNNING') LIMIT 1`;
+      if (again) return { ...project(again), alreadyQueued: true };
+      throw new ConflictException({ code: "ALREADY_APPROVED", message: "This program already has an approval waiting." });
+    }
+  }
+
+  /** What the station shows beside each run: may it run again (and why not), how often it ran and when last. Left out on a database without migration AE. */
+  private async withRerun<T extends { id: string; state: string }>(rows: ExecutionRow[], views: T[]): Promise<Array<T & { rerunAllowed?: boolean; rerunBlockedReason?: string | null; runCount?: number; lastRunAt?: Date | null }>> {
+    if (!rows.length || rows[0]!.rerun_of === undefined) return views;
+    const roots = [...new Set(rows.map((r) => r.rerun_of ?? r.id))];
+    const facts = await this.prisma.$queryRawUnsafe<Array<{ root: string; runs: number; last: Date | null; granted: boolean; open: boolean; session_open: boolean }>>(
+      `SELECT r.id AS root,
+              (SELECT count(*)::int FROM public.python_robot_executions x WHERE (x.id=r.id OR x.rerun_of=r.id) AND x.device_id IS NOT NULL) AS runs,
+              (SELECT max(COALESCE(x.finished_at,x.updated_at)) FROM public.python_robot_executions x WHERE (x.id=r.id OR x.rerun_of=r.id) AND x.device_id IS NOT NULL) AS last,
+              (r.rerun_granted_at IS NOT NULL AND r.state<>'CANCELLED' AND NOT EXISTS (SELECT 1 FROM public.python_robot_executions x WHERE (x.id=r.id OR x.rerun_of=r.id) AND x.stop_requested_at >= r.rerun_granted_at)) AS granted,
+              EXISTS (SELECT 1 FROM public.python_robot_executions x WHERE (x.id=r.id OR x.rerun_of=r.id) AND x.state IN ('APPROVED','CLAIMED','RUNNING')) AS open,
+              EXISTS (SELECT 1 FROM public.classroom_lab_sessions s WHERE s.id=r.lab_session_id AND s.state='active' AND s.expires_at>now()) AS session_open
+         FROM public.python_robot_executions r WHERE r.id = ANY($1::uuid[])`, roots);
+    const byRoot = new Map(facts.map((f) => [f.root, f]));
+    return views.map((view, i) => {
+      const f = byRoot.get(rows[i]!.rerun_of ?? rows[i]!.id);
+      if (!f) return view;
+      const reason = !rows[i]!.device_id ? "NOT_RERUNNABLE" : !f.session_open ? "LAB_SESSION_REQUIRED" : !f.granted ? "RERUN_NOT_GRANTED" : f.open ? "ALREADY_APPROVED" : null;
+      return { ...view, rerunAllowed: reason === null, rerunBlockedReason: reason, runCount: f.runs, lastRunAt: f.last };
+    });
   }
 
   private assertOperator(device: AuthenticatedDevice, user: AuthenticatedUser) {
@@ -495,6 +594,11 @@ export class RobotExecutionService {
     if (row.state === "CLAIMED" && row.device_id === device.id) return { ...project(row), plan: row.plan };   // retry after a lost response: nothing has run yet
     if (row.physical && !this.physicalEnabled()) this.blockPhysical();
     if (row.state !== "APPROVED") throw new ConflictException({ code: "NOT_CLAIMABLE", message: "This execution is no longer waiting." });
+    // a queued rerun is only as good as the permission behind it, checked again at the moment of running
+    if (row.rerun_of && !(await this.grantedRoot(row.rerun_of))) {
+      await this.prisma.$executeRaw`UPDATE public.python_robot_executions SET state='CANCELLED', result_code='RERUN_REVOKED', finished_at=now(), updated_at=now() WHERE id=${executionId}::uuid AND state='APPROVED'`;
+      throw new ConflictException({ code: "RERUN_NOT_GRANTED", message: "The permission to run this program again has been withdrawn." });
+    }
     if ((await this.openSession(row.classroom_id, row.robot_id)) !== row.lab_session_id) throw new ConflictException({ code: "LAB_SESSION_REQUIRED", message: "The Lab Session of this execution has ended." });
     await this.assertStillApproved(row);
     let rows: ExecutionRow[];

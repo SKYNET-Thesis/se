@@ -123,8 +123,9 @@ export function RobotExecutionPanel({ submissionId, classroomId, token, summary,
               <ul className="mt-2 space-y-2">
                 {executions.data.map((e) => (
                   <li key={e.id} className="flex items-center justify-between gap-3 text-xs">
-                    <span><span className="font-mono">{e.id.slice(0, 8)}</span> · {executionText(e)}{robotName(e.robotId) ? ` · ${robotName(e.robotId)}` : ''}</span>
+                    <span><span className="font-mono">{e.id.slice(0, 8)}</span> · {executionText(e)}{e.rerunOf ? ' · re-run' : ''}{e.rerunGranted ? ' · re-runs allowed' : ''}{robotName(e.robotId) ? ` · ${robotName(e.robotId)}` : ''}</span>
                     {OPEN.has(e.state) ? <Button variant="danger" size="sm" disabled={act.isPending} onClick={() => { if (inflight.current) return; inflight.current = true; act.mutate(() => robotExecutionApi.stop(token, e.id)); }}>Stop</Button> : null}
+                    {e.rerunOf === null && e.state !== 'CANCELLED' && e.state !== 'TIMED_OUT' ? <Button variant="secondary" size="sm" disabled={act.isPending} onClick={() => { if (inflight.current) return; inflight.current = true; act.mutate(() => robotExecutionApi.rerunGrant(token, e.id, !e.rerunGranted)); }}>{e.rerunGranted ? 'Withdraw re-run permission' : 'Allow re-runs this Lab Session'}</Button> : null}
                   </li>
                 ))}
               </ul>
