@@ -429,3 +429,40 @@ test('Blockly: the generated Python is read-only, with no copy or continue actio
   await expect(page.getByRole('button', { name: 'Continue in Python' })).toHaveCount(0);
   await shot(page, '10-blockly-generated-python-read-only');
 });
+
+test('Angle criterion on the real MuJoCo Edge: 30 degrees fails a 20 degree assignment and cannot be submitted; 20 degrees then Home passes', async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await loadFixture();
+  const classroomId = String(f.classroomId);
+  await page.goto('/');
+  const student = await signIn(page, f, 'student');
+  const list = (await call(page, student, 'GET', '/me/python-assignments')).body as Array<{ classroomAssignmentId: string; title: string }>;
+  const known = list.find((a) => a.title.startsWith('Python 1'))!.classroomAssignmentId;
+  const teacher = await signIn(page, f, 'instructor');
+  const lessonId = (await call(page, teacher, 'GET', `/classroom-assignments/${known}`)).body.lesson_id as string;
+  const created = await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments`, { lessonId, title: `Turn 20 degrees ${Date.now().toString(36)}`, instructions: 'Turn shoulder_pan to 20 degrees, then return Home.', language: 'python', simulationCriteria: { version: 1, reachedPose: { shoulder_pan: { target: 20, tolerance: 3 } }, endsAtHome: true } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  expect((await call(page, teacher, 'PUT', `/classrooms/${classroomId}/assignments/${created.body.assignment_id}/rubric`, { criteria: [{ title: 'Angle', description: 'Reaches 20 degrees', maxPoints: 10 }] })).status).toBeLessThan(300);
+  expect((await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments/${created.body.assignment_id}/publish`)).status).toBeLessThan(300);
+
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, f, 'student');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/python-lab?assignment=${created.body.id}`);
+  await expect(page.locator('[data-testid="python-editor"] .cm-content')).toContainText('robot.', { timeout: 30_000 });
+  const card = page.getByTestId('evaluation-card');
+
+  await setCode(page, "robot.move_joint('shoulder_pan', 30, 2)\nrobot.home()\n");
+  await run(page); await completed(page);
+  await expect(card).toHaveAttribute('data-verdict', 'FAIL', { timeout: 30_000 });
+  await expect(card).toContainText('Failed: shoulder_pan was moved to 30° at the closest, but the target is 20° ± 3°.');
+  await expect(page.getByTestId('submit-panel').getByRole('button', { name: 'Submit to assignment' })).toBeDisabled();
+  await shot(page, '11a-angle-30-fails');
+
+  await setCode(page, "robot.move_joint('shoulder_pan', 20, 2)\nrobot.home()\n");
+  await run(page); await completed(page);
+  await expect(card).toHaveAttribute('data-verdict', 'PASS', { timeout: 30_000 });
+  await expect(card).toContainText('Passed: shoulder_pan was moved to 20° (target 20° ± 3°).');
+  await expect(page.getByTestId('submit-panel').getByRole('button', { name: 'Submit to assignment' })).toBeEnabled();
+  await shot(page, '11b-angle-20-passes');
+});
