@@ -105,6 +105,7 @@ describe('Courses role routing defense', () => {
 
     expect(container.querySelector('h1')?.textContent).toBe('Welcome back, student.');
     expect(container.textContent).not.toContain('My learning');
+    expect(container.querySelector('a[href="/catalog"]')?.textContent).toContain('Find a course to join');
   });
 
   it('course cards state their progress honestly: ready, in progress, completed', async () => {
