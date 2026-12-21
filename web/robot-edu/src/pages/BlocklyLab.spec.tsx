@@ -229,4 +229,49 @@ describe('BlocklyLab', () => {
     expect(el('generated-python-panel')?.className).toContain('flex-1'); // the editor fills the side panel and scrolls inside it
     expect(text('generated-python-editor')).toContain('robot.home()');
   });
+
+  it('the instructions list what a passing run must show; with no criteria there is no such list', async () => {
+    await open();
+    expect(el('run-criteria')).toBeNull();
+    await act(async () => { root.render(null); });
+    mocks.detail.mockResolvedValue({ constraints: { language: 'blockly', simulationCriteria: { version: 1, minCounts: { gripper: 2 }, sequence: ['home', 'wait'] } }, learning_objectives: [] });
+    await open();
+    expect(text('run-criteria')).toContain('Uses Gripper at least 2 times');
+    expect(text('run-criteria')).toContain('Home → Wait');
+  });
+
+  describe('resizing the blocks and the results panel', () => {
+    const divider = () => container.querySelector('[role="separator"][aria-label="Resize blocks and results"]') as HTMLElement | null;
+    const narrow = (on: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: !on, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('side by side with the panel open: the divider is there and the canvas has no fixed minimum height that would hold it back', async () => {
+      narrow(false); await open();
+      await act(async () => { button('Show panel')?.click(); });
+      expect(button('Hide panel')).toBeDefined();
+      expect(divider()).not.toBeNull();
+      expect(el('blocks-canvas')!.className).not.toMatch(/min-h-\[/);
+      expect(el('blocks-canvas')!.className).toContain('min-h-0');
+      // the keyboard still moves it, within the SplitPane range
+      const before = Number(divider()!.getAttribute('aria-valuenow'));
+      await act(async () => { divider()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
+      expect(Number(divider()!.getAttribute('aria-valuenow'))).toBe(before - 2);
+      await act(async () => { divider()!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+      expect(divider()!.getAttribute('aria-valuenow')).toBe('74');
+    });
+
+    it('with the panel hidden there is no divider to drag', async () => {
+      narrow(false); await open();
+      if (button('Hide panel')) await act(async () => { button('Hide panel')!.click(); });
+      expect(button('Show panel')).toBeDefined();
+      expect(divider()).toBeNull();
+    });
+
+    it('on a narrow screen the views are tabs, nothing to drag, and the canvas keeps its minimum height', async () => {
+      narrow(true); await open();
+      expect(container.querySelector('[role="tablist"][aria-label="Lab view"]')).not.toBeNull();
+      expect(divider()).toBeNull();
+      expect(el('blocks-canvas')!.className).toContain('min-h-[22rem]');
+    });
+  });
 });

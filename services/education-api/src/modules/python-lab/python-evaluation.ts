@@ -1,4 +1,4 @@
-import { JOINT_LIMITS_DEG, MAX_TOTAL_S } from "./python-plan";
+import { JOINT_LIMITS_DEG, MAX_STEPS, MAX_TOTAL_S } from "./python-plan";
 
 /**
  * Honest evaluation of one simulated Python/Blockly run.
@@ -30,10 +30,31 @@ export const CRITERIA_VERSION = 1;
 export const HOME_TOLERANCE_DEG = 3;
 /** gripperFinal: a commanded opening of at least this percent is "open". */
 export const GRIPPER_OPEN_PERCENT = 50;
+/** sequence: at most this many steps. */
+export const MAX_SEQUENCE_STEPS = 50;
 const OPS = ["home", "move_joint", "gripper", "wait"] as const;
 type Op = (typeof OPS)[number];
-const KEYS = new Set(["version", "finalPose", "gripperFinal", "endsAtHome", "requiredOps", "maxDurationS"]);
+const KEYS = new Set(["version", "finalPose", "gripperFinal", "endsAtHome", "requiredOps", "minCounts", "sequence", "maxDurationS"]);
 const JOINTS = Object.keys(JOINT_LIMITS_DEG);
+/** The one rule for "open" and "closed", shared by gripperFinal and the gripper:open / gripper:close sequence steps. */
+const gripperState = (percent: number): "open" | "closed" => (percent >= GRIPPER_OPEN_PERCENT ? "open" : "closed");
+
+/** One step of `sequence`: an operation, optionally narrowed to one joint (move_joint:<joint>) or one gripper state (gripper:open / gripper:close). */
+interface SequenceStep { token: string; op: Op; joint?: string; gripper?: "open" | "closed" }
+function parseSequenceStep(token: unknown, index: number): SequenceStep {
+  const fail = () => new CriteriaError(`sequence step ${index + 1} must be home, wait, move_joint, move_joint:<joint>, gripper, gripper:open or gripper:close (joints: ${JOINTS.join(", ")})`);
+  if (typeof token !== "string") throw fail();
+  const [op, detail, extra] = token.split(":");
+  if (extra !== undefined || !OPS.includes(op as Op)) throw fail();
+  if (detail === undefined) return { token, op: op as Op };
+  if (op === "move_joint" && JOINTS.includes(detail)) return { token, op, joint: detail };
+  if (op === "gripper" && (detail === "open" || detail === "close")) return { token, op, gripper: detail === "open" ? "open" : "closed" };
+  throw fail();
+}
+const stepMatches = (want: SequenceStep, step: Record<string, unknown>): boolean =>
+  step.op === want.op
+  && (want.joint === undefined || step.joint === want.joint)
+  && (want.gripper === undefined || (isNum(step.percent) && gripperState(step.percent) === want.gripper));
 const STATE_REASON: Record<string, string> = { FAILED: "JOB_FAILED", TIMED_OUT: "JOB_TIMED_OUT", CANCELLED: "JOB_CANCELLED" };
 
 interface Criteria {
@@ -41,6 +62,8 @@ interface Criteria {
   gripperFinal?: "open" | "closed";
   endsAtHome?: boolean;
   requiredOps?: Op[];
+  minCounts?: Array<{ op: Op; count: number }>;
+  sequence?: SequenceStep[];
   maxDurationS?: number;
 }
 class CriteriaError extends Error {}
@@ -77,6 +100,21 @@ function parseCriteria(raw: unknown): Criteria {
     const ops = raw.requiredOps;
     if (!Array.isArray(ops) || ops.length === 0 || ops.some((o) => !OPS.includes(o as Op)) || new Set(ops).size !== ops.length) throw new CriteriaError("requiredOps must be a non-empty list of unique operations (home, move_joint, gripper, wait)");
     out.requiredOps = ops as Op[];
+  }
+  if (raw.minCounts !== undefined) {
+    const counts = raw.minCounts;
+    const problem = `minCounts must map operations (home, move_joint, gripper, wait) to a whole number from 1 to ${MAX_STEPS}`;
+    if (!isObject(counts) || Object.keys(counts).length === 0) throw new CriteriaError(problem);
+    out.minCounts = Object.entries(counts).map(([op, count]) => {
+      if (!OPS.includes(op as Op)) throw new CriteriaError(`minCounts: unknown operation ${op}`);
+      if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > MAX_STEPS) throw new CriteriaError(`${problem} (minCounts.${op})`);
+      return { op: op as Op, count: count as number };
+    });
+  }
+  if (raw.sequence !== undefined) {
+    const seq = raw.sequence;
+    if (!Array.isArray(seq) || seq.length === 0 || seq.length > MAX_SEQUENCE_STEPS) throw new CriteriaError(`sequence must be a list of 1 to ${MAX_SEQUENCE_STEPS} steps`);
+    out.sequence = seq.map(parseSequenceStep);
   }
   if (raw.maxDurationS !== undefined) {
     if (!isNum(raw.maxDurationS) || raw.maxDurationS <= 0 || raw.maxDurationS > MAX_TOTAL_S) throw new CriteriaError(`maxDurationS must be in (0, ${MAX_TOTAL_S}] seconds`);
@@ -121,6 +159,26 @@ export function evaluatePythonRun(input: EvaluationInput): Evaluation {
       add(`requiredOps.${op}`, used ? "pass" : "fail", true, used, used ? `The program uses ${op}.` : `The program never uses ${op}.`);
     }
   }
+  for (const { op, count } of criteria.minCounts ?? []) {
+    if (!steps) { add(`minCounts.${op}`, "unknown", count, null, "The validated plan is missing from the report."); continue; }
+    const found = steps.filter((s) => s.op === op).length;
+    const times = `${count} time${count === 1 ? "" : "s"}`;
+    add(`minCounts.${op}`, found >= count ? "pass" : "fail", count, found, found >= count ? `The program uses ${op} at least ${times} (found ${found}).` : `The program must use ${op} at least ${times} (found ${found}).`);
+  }
+  if (criteria.sequence) {
+    const want = criteria.sequence;
+    if (!steps) add("sequence", "unknown", want.map((s) => s.token), null, "The validated plan is missing from the report.");
+    else {
+      // In order, other commands allowed in between: each step is looked for after the one matched before it (earliest match, which is optimal).
+      let matched = 0;
+      for (const step of steps) if (matched < want.length && stepMatches(want[matched], step)) matched += 1;
+      const total = want.length;
+      add("sequence", matched === total ? "pass" : "fail", want.map((s) => s.token), matched,
+        matched === total ? `The program performs all ${total} required steps in order.`
+          : matched === 0 ? `Step 1 of ${total} (${want[0].token}) was not found.`
+            : `Step ${matched + 1} of ${total} (${want[matched].token}) was not found after step ${matched}.`);
+    }
+  }
   for (const { joint, target, tolerance } of criteria.finalPose ?? []) {
     const actual = measured(joint);
     if (actual === null) { add(`finalPose.${joint}`, "unknown", { target, tolerance }, null, `MuJoCo did not report the final ${joint}.`); continue; }
@@ -132,7 +190,7 @@ export function evaluatePythonRun(input: EvaluationInput): Evaluation {
     else {
       const last = [...steps].reverse().find((s) => s.op === "gripper");
       const percent = last && isNum(last.percent) ? last.percent : 0; // the engine starts with the gripper closed
-      const state = percent >= GRIPPER_OPEN_PERCENT ? "open" : "closed";
+      const state = gripperState(percent);
       add("gripperFinal", state === criteria.gripperFinal ? "pass" : "fail", criteria.gripperFinal, state, `The gripper ends ${state} (last command ${percent}%).`);
     }
   }

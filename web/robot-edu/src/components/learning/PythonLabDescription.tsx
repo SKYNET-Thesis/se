@@ -5,6 +5,7 @@ import { practicalLabPath, type PythonAssignment } from '../../lib/pythonLabMode
 import { Tabs } from '../ui/Tabs';
 import { PythonLabHints } from './PythonLabHints';
 import { RobotApiReference } from './RobotApiReference';
+import { RunCriteria } from './RunCriteria';
 
 type SideTab = 'description' | 'robot-api' | 'hints' | 'submissions';
 
@@ -75,6 +76,7 @@ export function AssignmentPanel({ summary, detail, attempts }: { summary: Python
             <section aria-label="Task" className="space-y-1"><Heading>Task</Heading><p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink">{summary.instructions || 'Your instructor did not write task instructions for this assignment.'}</p></section>
             {objectives.length > 0 && <section aria-label="Learning objectives" className="space-y-1"><Heading>Learning objectives</Heading><ul className="list-disc pl-5 text-sm text-ink-muted">{objectives.map((o) => <li key={o}>{o}</li>)}</ul></section>}
             {rubric.length > 0 && <section aria-label="Grading rubric" className="space-y-1"><Heading>How your instructor grades it</Heading><ul className="divide-y divide-line rounded-md border border-line">{rubric.map((c) => <li key={c.id ?? c.title} className="flex justify-between gap-3 px-3 py-2 text-xs"><span><span className="font-medium text-ink">{c.title}</span>{c.description && <span className="block text-ink-muted">{c.description}</span>}</span><span className="shrink-0 text-ink-muted">{c.maxPoints} pts</span></li>)}</ul></section>}
+            <RunCriteria constraints={detail?.constraints} />
             {CHECKS}
             <section aria-label="How to submit" className="space-y-1"><Heading>Submission</Heading><p className="text-xs text-ink-muted">Run the program until it passes, then press Submit to assignment. Submitting hands in the code of that run and uses one attempt. Your instructor releases the grade.</p></section>
           </div>

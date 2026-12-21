@@ -1,7 +1,8 @@
-import { BlocksIcon, CodeXmlIcon, FlagIcon } from 'lucide-react';
-import { Suspense, lazy, useRef, type ReactNode } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, BlocksIcon, CodeXmlIcon, FlagIcon, PlusIcon, XIcon } from 'lucide-react';
+import { Suspense, lazy, useEffect, useRef, type ReactNode } from 'react';
 import { BLOCKLY_JOINT_LIMITS, BLOCKLY_MAX_TOTAL_S, blocklyToPython, type BlocklyState } from '../../lib/blocklyToPython';
-import { CRITERIA_JOINTS, CRITERIA_OPS, JOINT_LABEL, OP_LABEL, buildCriteria, describeCriteria, type CriteriaForm } from '../../lib/simulationCriteria';
+import { CRITERIA_JOINTS, CRITERIA_OPS, JOINT_LABEL, MAX_MIN_COUNT, MAX_SEQUENCE_STEPS, OP_LABEL, SEQUENCE_STEPS, buildCriteria, describeCriteria, type CriteriaForm } from '../../lib/simulationCriteria';
+import { Button } from '../ui/Button';
 import { isLabKind, type PracticalDraft, type PracticalKind } from '../../queries/practicalAuthoring';
 import { Field, inputClasses } from '../ui/Field';
 
@@ -95,6 +96,50 @@ export function ProgrammingContent({ kind, draft, onChange, errors, disabled, bl
 
 const numberInput = `${inputClasses} tabular-nums`;
 
+/** "The steps must happen in this order": a reorderable list of steps, each chosen from what the evaluator can recognise. */
+function SequenceEditor({ steps, onChange, error, disabled }: { steps: string[]; onChange: (steps: string[]) => void; error?: string; disabled: boolean }) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  // After add / move / remove the row under the keyboard changes: put focus where the user expects it, once React has drawn the new list.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    (box.current?.querySelector(`[data-focus="${focusNext.current}"]`) as HTMLElement | null)?.focus();
+    focusNext.current = null;
+  }, [steps]);
+  const move = (from: number, to: number) => {
+    const next = [...steps]; const [step] = next.splice(from, 1); next.splice(to, 0, step);
+    focusNext.current = to === 0 ? `${to}-down` : to === next.length - 1 ? `${to}-up` : `${to}-${to < from ? 'up' : 'down'}`;
+    onChange(next);
+  };
+  const remove = (index: number) => { focusNext.current = steps.length > 1 ? `${Math.min(index, steps.length - 2)}-select` : 'add'; onChange(steps.filter((_, i) => i !== index)); };
+  const add = () => { focusNext.current = `${steps.length}-select`; onChange([...steps, steps.length === 0 ? 'home' : 'move_joint']); };
+  const full = steps.length >= MAX_SEQUENCE_STEPS;
+  return (
+    <fieldset ref={box} className="space-y-2" aria-describedby="sequence-hint">
+      <legend className="text-[13px] font-medium text-ink">Required order of steps</legend>
+      <p id="sequence-hint" className="text-xs text-ink-subtle">The run passes only if these steps happen in this order. Other commands may come in between.</p>
+      <ol className="space-y-1.5" data-testid="sequence-steps">
+        {steps.map((token, index) => (
+          <li key={index} className="flex items-center gap-2">
+            <span className="w-6 shrink-0 text-right text-xs tabular-nums text-ink-muted" aria-hidden>{index + 1}.</span>
+            <select aria-label={`Step ${index + 1}`} data-focus={`${index}-select`} disabled={disabled} className={`${inputClasses} max-w-xs`} value={token} onChange={(event) => onChange(steps.map((t, i) => (i === index ? event.target.value : t)))}>
+              {SEQUENCE_STEPS.map((s) => <option key={s.token} value={s.token}>{s.label}</option>)}
+            </select>
+            <Button size="sm" variant="ghost" className="w-8 px-0" aria-label={`Move step ${index + 1} up`} data-focus={`${index}-up`} disabled={disabled || index === 0} onClick={() => move(index, index - 1)} icon={<ArrowUpIcon className="h-4 w-4" aria-hidden />} />
+            <Button size="sm" variant="ghost" className="w-8 px-0" aria-label={`Move step ${index + 1} down`} data-focus={`${index}-down`} disabled={disabled || index === steps.length - 1} onClick={() => move(index, index + 1)} icon={<ArrowDownIcon className="h-4 w-4" aria-hidden />} />
+            <Button size="sm" variant="ghost" className="w-8 px-0" aria-label={`Remove step ${index + 1}`} disabled={disabled} onClick={() => remove(index)} icon={<XIcon className="h-4 w-4" aria-hidden />} />
+          </li>))}
+      </ol>
+      {steps.length === 0 && <p className="text-xs text-ink-muted">No required order: the steps may happen in any order.</p>}
+      <div className="flex items-center gap-3">
+        <Button size="sm" variant="secondary" data-focus="add" disabled={disabled || full} onClick={add} icon={<PlusIcon className="h-4 w-4" aria-hidden />}>Add step</Button>
+        {full && <span className="text-xs text-ink-subtle">At most {MAX_SEQUENCE_STEPS} steps.</span>}
+      </div>
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+    </fieldset>
+  );
+}
+
 /** Step 4: what the simulation must show for a run to PASS. Every field is optional; with none, runs are simply "not evaluated". */
 export function CriteriaEditor({ form, onChange, errors, disabled }: { form: CriteriaForm; onChange: (form: CriteriaForm) => void; errors: Record<string, string>; disabled: boolean }) {
   const built = buildCriteria(form).criteria;
@@ -129,6 +174,18 @@ export function CriteriaEditor({ form, onChange, errors, disabled }: { form: Cri
         <legend className="text-[13px] font-medium text-ink">The program must use</legend>
         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">{CRITERIA_OPS.map((op) => <label key={op} className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={form.requiredOps.includes(op)} disabled={disabled} onChange={() => toggleOp(op)} />{OP_LABEL[op]}</label>)}</div>
       </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="text-[13px] font-medium text-ink">Minimum number of uses</legend>
+        <p className="text-xs text-ink-subtle">The least number of times each command must appear, from 1 to {MAX_MIN_COUNT}. Leave a box empty for no minimum.</p>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {CRITERIA_OPS.map((op) => (
+            <Field key={op} label={OP_LABEL[op]} error={errors[`criteria.minCounts.${op}`]}>{(props) => (
+              <input {...props} name={`minCounts.${op}`} inputMode="numeric" autoComplete="off" disabled={disabled} className={numberInput} value={form.minCounts[op]} placeholder="No minimum"
+                onChange={(event) => onChange({ ...form, minCounts: { ...form.minCounts, [op]: event.target.value } })} />)}
+            </Field>))}
+        </div>
+      </fieldset>
+      <SequenceEditor steps={form.sequence} disabled={disabled} error={errors['criteria.sequence']} onChange={(sequence) => onChange({ ...form, sequence })} />
       <p className="rounded-md bg-sunken/60 px-3 py-2 text-[13px] text-ink-muted" data-testid="criteria-summary">
         {summary.length ? <>A run passes when: {summary.join(' · ')}.</> : 'No criteria: runs are shown as “not evaluated” and you grade them with the rubric. The simulation must still complete on MuJoCo.'}
       </p>
