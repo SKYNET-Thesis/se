@@ -33,6 +33,7 @@ import { DigitalTwinPanel } from '../components/digital-twin/DigitalTwinPanel';
 import { useAttemptViewerScope } from '../components/digital-twin/useAttemptViewerScope';
 import { useActivityProgress } from '../components/learning/useActivityProgress';
 import { PracticeStatus } from '../components/learning/PracticeStatus';
+import { rememberModuleOrigin } from '../lib/moduleReturn';
 import { practiceState, scopeLessonToActivity } from '../lib/practiceState';
 import { firstActivityPath, nextModuleOf } from '../lib/nextModule';
 
@@ -759,6 +760,8 @@ export function ActivityReader() {
     queryKey: studentLearningKeys.lessonDetail(lessonId, session?.user?.id, sessionRevision),
     queryFn: () => catalogApi.lessonDetail(lessonId, session?.access_token ?? ''),
     enabled: Boolean(session?.access_token && lessonId),
+    // Coming back from a lab or a submission page must show the server's current status, not the cached one.
+    refetchOnMount: 'always',
   });
 
   // Same key as the course shell, so this reads its cache instead of asking again.
@@ -831,6 +834,10 @@ export function ActivityReader() {
   const activity = activities[index] ?? activities[0];
   // From here on `lesson` is the module as THIS activity sees it: its own assignment and attempts.
   const { lesson, delivery } = scopeLessonToActivity(moduleLesson, activity.id);
+  // Remember which activity this assignment was opened from, so its page and lab can come back here.
+  if (lesson.assignment?.classroomAssignmentId && (activity.action === 'practice' || activity.action === 'knowledge_check')) {
+    rememberModuleOrigin(lesson.assignment.classroomAssignmentId, { lessonId, activityId: activity.id });
+  }
   const labDelivery = delivery && (delivery.language === 'python' || delivery.language === 'blockly') && lesson.assignment?.classroomAssignmentId === delivery.classroomAssignmentId ? delivery : null;
   const practiceStatus = labDelivery && practiceState(labDelivery) !== 'not_submitted'
     ? <PracticeStatus delivery={labDelivery} onPractice={() => void openPracticeWorkspace()} />

@@ -34,7 +34,7 @@ export function evaluationOf(job: Pick<PythonJob, 'state' | 'result'> | null): P
 /** Why a run could not be evaluated, in words a learner can act on. */
 export const NOT_EVALUATED_TEXT: Record<string, string> = {
   ENGINE_NOT_MUJOCO: 'This run used a test engine, not the MuJoCo simulator, so it cannot be evaluated.',
-  NO_CRITERIA: 'This practice has no automatic check, so the run was simulated but not evaluated.',
+  NO_CRITERIA: 'Mô phỏng hoàn thành — không có đánh giá tự động',
   CRITERIA_INVALID: 'The check for this assignment is not set up correctly. Tell your instructor.',
   EVIDENCE_MISSING: 'The simulator did not report everything needed to check this run.',
   NO_EVALUATION: 'This run was made before automatic evaluation existed, so it was not evaluated.',
