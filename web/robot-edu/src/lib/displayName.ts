@@ -29,8 +29,10 @@ export function useDisplayName(fallback = "Learner"): string {
   useEffect(() => {
     if (!session?.access_token) return;
     let cancelled = false;
+    const refresh = () => { void identityApi.me(session.access_token).then((me) => { if (!cancelled && me.fullName?.trim()) setProfileName(me.fullName.trim()); }).catch(() => undefined); };
+    window.addEventListener('vista:profile-updated', refresh);
     identityApi.me(session.access_token).then((me) => { if (!cancelled && me.fullName?.trim()) setProfileName(me.fullName.trim()); }).catch(() => undefined);
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.removeEventListener('vista:profile-updated', refresh); };
   }, [session?.access_token]);
   return profileName ?? initial;
 }

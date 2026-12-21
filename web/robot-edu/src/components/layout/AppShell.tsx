@@ -1,8 +1,9 @@
 import { isInternalAlias, initialsOf, useDisplayName } from '../../lib/displayName';
+import { safeAvatarDataUrl } from '../../lib/avatar';
 import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { LogOutIcon, MenuIcon, SettingsIcon, UserIcon, XIcon } from 'lucide-react';
+import { LogOutIcon, MenuIcon, SettingsIcon, XIcon } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
 import { NotificationToasts } from './NotificationToasts';
 import { SidebarNav } from './SidebarNav';
@@ -36,7 +37,7 @@ export function AppShell() {
     return () => { window.removeEventListener('keydown', onKeyDown); document.removeEventListener('mousedown', onPointerDown); document.removeEventListener('focusin', onFocusIn); };
   }, [accountOpen]);
   useEffect(() => setAccountOpen(false), [location.pathname]);
-  const email=isInternalAlias(session?.user.email)?'':(session?.user.email??''); const label=useDisplayName(email||'Account'); const initials=initialsOf(String(label));
+  const email=isInternalAlias(session?.user.email)?'':(session?.user.email??''); const label=useDisplayName(email||'Account'); const initials=initialsOf(String(label)); const avatar=safeAvatarDataUrl(session?.user.user_metadata?.avatar_url);
   const logout=async()=>{await client?.auth.signOut();navigate('/login',{replace:true});};
   // Mobile navigation drawer: focus moves into it when it opens and returns to the menu button when it is dismissed (Escape, close, backdrop).
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -86,7 +87,7 @@ export function AppShell() {
       </aside>
 
       <div ref={workspaceRef} className="flex min-w-0 flex-1 flex-col">
-        {!hideChrome && <header className={cn(topBarEdge, 'hidden h-14 shrink-0 items-center justify-end gap-2 px-5 lg:flex')}><NotificationBell /><Link to="/settings" className="rounded-md p-2 text-ink-muted hover:bg-sunken hover:text-ink" aria-label="Web settings"><SettingsIcon className="h-5 w-5" /></Link><div className="relative" ref={accountWrapRef}><button ref={accountButtonRef} type="button" onClick={()=>setAccountOpen((open)=>!open)} className="grid h-9 w-9 place-items-center rounded-full bg-accent text-xs font-semibold text-white transition-colors duration-150 hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" aria-label="Account menu" aria-haspopup="true" aria-expanded={accountOpen}>{initials||'V'}</button>{accountOpen&&<div className="absolute right-0 top-11 z-30 w-64 border border-line bg-surface p-3 shadow-pop"><p className="truncate text-sm font-semibold text-ink">{String(label)}</p><p className="mt-1 truncate text-xs text-ink-muted">{email}</p><p className="mt-2 text-xs capitalize text-ink-muted">{role?.replace('_',' ')}</p><Link to="/account" onClick={()=>setAccountOpen(false)} className="mt-3 block rounded px-2 py-2 text-sm hover:bg-sunken">Account Settings</Link><button type="button" onClick={()=>void logout()} className="mt-1 flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-sunken"><LogOutIcon className="h-4 w-4" />Logout</button></div>}</div></header>}
+        {!hideChrome && <header className={cn(topBarEdge, 'hidden h-14 shrink-0 items-center justify-end gap-2 px-5 lg:flex')}><NotificationBell /><Link to="/settings" className="rounded-md p-2 text-ink-muted hover:bg-sunken hover:text-ink" aria-label="Web settings"><SettingsIcon className="h-5 w-5" /></Link><div className="relative" ref={accountWrapRef}><button ref={accountButtonRef} type="button" onClick={()=>setAccountOpen((open)=>!open)} className="grid h-9 w-9 place-items-center rounded-full bg-accent text-xs font-semibold text-white transition-colors duration-150 hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" aria-label="Account menu" aria-haspopup="true" aria-expanded={accountOpen}>{avatar ? <img src={avatar} alt="" className="h-full w-full rounded-full object-cover" /> : initials||'V'}</button>{accountOpen&&<div className="absolute right-0 top-11 z-30 w-64 border border-line bg-surface p-3 shadow-pop"><p className="truncate text-sm font-semibold text-ink">{String(label)}</p><p className="mt-1 truncate text-xs text-ink-muted">{email}</p><p className="mt-2 text-xs capitalize text-ink-muted">{role?.replace('_',' ')}</p><Link to="/settings" onClick={()=>setAccountOpen(false)} className="mt-3 block rounded px-2 py-2 text-sm hover:bg-sunken">Settings</Link><button type="button" onClick={()=>void logout()} className="mt-1 flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-sunken"><LogOutIcon className="h-4 w-4" />Logout</button></div>}</div></header>}
         {!isIde && <header className={cn(topBarEdge, 'flex h-14 shrink-0 items-center justify-between px-4', !isFocusedLearning && 'lg:hidden')}>
           <Link to="/" aria-label="VISTA home">
             <VistaMark />
@@ -151,7 +152,6 @@ export function AppShell() {
                   {email && <p className="mt-0.5 truncate text-xs text-on-ink/60">{email}</p>}
                   <p className="mt-0.5 text-xs capitalize text-on-ink/60">{role?.replace('_', ' ')}</p>
                 </div>
-                <Link to="/account" onClick={() => setDrawerOpen(false)} className={cn(navRow(false), 'px-2.5')}><UserIcon className="h-4 w-4" aria-hidden />Account Settings</Link>
                 <Link to="/settings" onClick={() => setDrawerOpen(false)} className={cn(navRow(false), 'px-2.5')}><SettingsIcon className="h-4 w-4" aria-hidden />Settings</Link>
                 <button type="button" onClick={() => { setDrawerOpen(false); void logout(); }} className={cn(navRow(false), 'px-2.5')}><LogOutIcon className="h-4 w-4" aria-hidden />Logout</button>
               </section>

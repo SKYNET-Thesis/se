@@ -31,8 +31,9 @@ test('Change robot: one step, confirms the new code, refuses while the robot is 
   // the station is registered for robot A and a simulation device stays unbound
   const station = `Change ${run}`; const sim = `Sim ${run}`;
   const select = page.getByLabel('Robot served by this device');
+  await expect(select.locator(`option[value="${robotA}"]`)).toHaveCount(1);
+  await expect(select.locator(`option[value="${robotB}"]`)).toHaveCount(1);
   const options = await select.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value).filter(Boolean));
-  expect(options).toEqual(expect.arrayContaining([robotA, robotB]));
   await page.getByLabel('Device name').fill(station);
   await select.selectOption(robotA);
   await page.getByRole('button', { name: 'Generate enrollment code' }).click();

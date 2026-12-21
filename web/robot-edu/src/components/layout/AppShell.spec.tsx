@@ -145,7 +145,7 @@ describe('AppShell focused learning navigation', () => {
   it('A07: the account menu closes with Escape (focus back on the avatar), with an outside click and when focus leaves it', async () => {
     await renderAt('/courses/course-1');
     const avatar = () => container.querySelector('button[aria-label="Account menu"]') as HTMLButtonElement;
-    const menuOpen = () => container.textContent?.includes('Account Settings');
+    const menuOpen = () => container.textContent?.includes('Settings');
     expect(avatar().getAttribute('aria-haspopup')).toBe('true');
     expect(menuOpen()).toBe(false);
 
@@ -160,7 +160,7 @@ describe('AppShell focused learning navigation', () => {
     expect(menuOpen()).toBe(false);
 
     await act(async () => { avatar().click(); });
-    await act(async () => { (container.querySelector('a[href="/account"]') as HTMLAnchorElement).focus(); });
+    await act(async () => { (container.querySelector('div.absolute a[href="/settings"]') as HTMLAnchorElement).focus(); });
     expect(menuOpen()).toBe(true);                                   // moving inside the menu keeps it open
     const outside = document.createElement('button'); document.body.appendChild(outside);
     await act(async () => { outside.focus(); });
