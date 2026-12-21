@@ -52,14 +52,16 @@ describe('TeacherAssignmentEditor: Blockly and Python practicals', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ''; });
   const fillBasics = async (title: string) => { await setValue(byLabel('Module')!, 'lesson-1'); await setValue(byLabel('Assignment title')!, title); };
 
-  it('offers the three types with a short description each, and no Desktop wording', async () => {
+  it('offers only Blockly and Python for new assignments, and no Desktop wording', async () => {
     await mount('/teacher/assignments/new?classroomId=room-1');
     const group = container.querySelector('[role="radiogroup"][aria-label="Assignment type"]')!;
     expect(group.textContent).toContain('Blockly Programming'); expect(group.textContent).toContain('Level 1');
     expect(group.textContent).toContain('Python Programming'); expect(group.textContent).toContain('Level 2');
+    expect(group.querySelectorAll('input[type="radio"]')).toHaveLength(2);
+    expect(group.querySelector('input[aria-label="Classic Blockly challenge"]')).toBeNull();
     expect(group.textContent).toContain('MuJoCo');
     expect(container.textContent).not.toMatch(/VISTA Desktop|vista-lab/);
-    expect(container.textContent).not.toContain('Starter blocks'); // nothing practical-specific until a type is chosen
+    expect(container.textContent).toContain('Starter blocks'); // Blockly is the safe default for a new practical.
   });
 
   it('creates a Blockly assignment: language=blockly, the starter workspace, and criteria', async () => {

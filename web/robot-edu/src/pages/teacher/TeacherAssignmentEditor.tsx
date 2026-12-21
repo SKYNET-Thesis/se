@@ -62,7 +62,7 @@ export function TeacherAssignmentEditor() {
   const [classroomId, setClassroomId] = useState(routeClassroomId ?? searchParams.get('classroomId') ?? '');
   const [lessonId, setLessonId] = useState('');
   const [challengeId, setChallengeId] = useState('');
-  const [kind, setKind] = useState<PracticalKind>('classic');
+  const [kind, setKind] = useState<PracticalKind>('blockly');
   const [content, setContent] = useState<PracticalDraft>(emptyPracticalDraft);
   const [workspaceKey, setWorkspaceKey] = useState(0);
   const pythonLab = kind === 'python';

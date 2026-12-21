@@ -8,17 +8,20 @@ import { Field, inputClasses } from '../ui/Field';
 const PythonEditor = lazy(() => import('../learning/PythonEditor').then((m) => ({ default: m.PythonEditor })));
 const StarterBlocks = lazy(() => import('./StarterBlocks'));
 
-const TYPES: Array<{ kind: PracticalKind; title: string; level: string; desc: string; icon: ReactNode; label?: string }> = [
+type PracticalType = { kind: PracticalKind; title: string; level: string; desc: string; icon: ReactNode; label?: string };
+
+const TYPES: PracticalType[] = [
   { kind: 'blockly', title: 'Blockly Programming', level: 'Level 1', desc: 'Students snap blocks together. The blocks become Python, run in the MuJoCo simulation and the Digital Twin replays them.', icon: <BlocksIcon className="h-5 w-5" aria-hidden /> },
   { kind: 'python', title: 'Python Programming', level: 'Level 2', desc: 'Students write Python with the robot.* commands. Same simulation, same Digital Twin, same evaluation.', icon: <CodeXmlIcon className="h-5 w-5" aria-hidden />, label: 'Python Lab assignment' },
-  { kind: 'classic', title: 'Classic Blockly challenge', level: 'Existing', desc: 'The challenge-based Blockly assignment with symbolic checks. Keep it for courses already built on it.', icon: <FlagIcon className="h-5 w-5" aria-hidden /> },
 ];
+const LEGACY_CLASSIC_TYPE: PracticalType = { kind: 'classic', title: 'Classic Blockly challenge', level: 'Existing', desc: 'Existing challenge-based assignment. Its type cannot be changed.', icon: <FlagIcon className="h-5 w-5" aria-hidden /> };
 
 /** Choosing what kind of practical this is. A radio group: one tab stop, arrow keys move, the choice is announced with its description. */
 export function PracticalTypePicker({ value, onChange, disabled }: { value: PracticalKind; onChange: (kind: PracticalKind) => void; disabled?: boolean }) {
+  const types = value === 'classic' ? [...TYPES, LEGACY_CLASSIC_TYPE] : TYPES;
   return (
-    <div role="radiogroup" aria-label="Assignment type" className="grid gap-3 md:grid-cols-3">
-      {TYPES.map((type) => {
+    <div role="radiogroup" aria-label="Assignment type" className="grid gap-3 md:grid-cols-2">
+      {types.map((type) => {
         const on = value === type.kind;
         return (
           <label key={type.kind} className={`relative flex cursor-pointer flex-col gap-2 rounded-md border p-4 text-left transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${on ? 'border-accent bg-accent-soft/50' : 'border-line bg-surface hover:border-line-strong'} ${disabled ? 'cursor-not-allowed opacity-70' : ''}`}>
