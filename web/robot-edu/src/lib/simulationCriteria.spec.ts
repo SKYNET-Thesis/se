@@ -70,3 +70,17 @@ describe('simulation criteria form', () => {
     expect(describeCriteria(null)).toEqual([]);
   });
 });
+
+describe('reachedPose (an angle reached at some step)', () => {
+  it('round-trips through the form and is described to students', () => {
+    const criteria = { version: 1, reachedPose: { shoulder_pan: { target: 20, tolerance: 3 } }, endsAtHome: true };
+    expect(buildCriteria(formFromCriteria(criteria))).toEqual({ criteria, errors: {} });
+    expect(describeCriteria(criteria)).toContain('shoulder pan is moved to 20° ± 3° during the run');
+  });
+
+  it('refuses a target outside the joint limit under its own field', () => {
+    const form = emptyCriteriaForm();
+    form.reached.shoulder_pan = { enabled: true, target: '200', tolerance: '3' };
+    expect(buildCriteria(form).errors['reached.shoulder_pan.target']).toMatch(/between/);
+  });
+});

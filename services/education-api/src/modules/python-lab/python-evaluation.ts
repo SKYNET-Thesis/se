@@ -34,7 +34,7 @@ export const GRIPPER_OPEN_PERCENT = 50;
 export const MAX_SEQUENCE_STEPS = 50;
 const OPS = ["home", "move_joint", "gripper", "wait"] as const;
 type Op = (typeof OPS)[number];
-const KEYS = new Set(["version", "finalPose", "gripperFinal", "endsAtHome", "requiredOps", "minCounts", "sequence", "maxDurationS"]);
+const KEYS = new Set(["version", "finalPose", "reachedPose", "gripperFinal", "endsAtHome", "requiredOps", "minCounts", "sequence", "maxDurationS"]);
 const JOINTS = Object.keys(JOINT_LIMITS_DEG);
 /** The one rule for "open" and "closed", shared by gripperFinal and the gripper:open / gripper:close sequence steps. */
 const gripperState = (percent: number): "open" | "closed" => (percent >= GRIPPER_OPEN_PERCENT ? "open" : "closed");
@@ -57,8 +57,11 @@ const stepMatches = (want: SequenceStep, step: Record<string, unknown>): boolean
   && (want.gripper === undefined || (isNum(step.percent) && gripperState(step.percent) === want.gripper));
 const STATE_REASON: Record<string, string> = { FAILED: "JOB_FAILED", TIMED_OUT: "JOB_TIMED_OUT", CANCELLED: "JOB_CANCELLED" };
 
+interface PoseTarget { joint: string; target: number; tolerance: number }
 interface Criteria {
-  finalPose?: Array<{ joint: string; target: number; tolerance: number }>;
+  finalPose?: PoseTarget[];
+  /** Angles the program has to command at some step, wherever it ends afterwards. */
+  reachedPose?: PoseTarget[];
   gripperFinal?: "open" | "closed";
   endsAtHome?: boolean;
   requiredOps?: Op[];
@@ -77,14 +80,16 @@ function parseCriteria(raw: unknown): Criteria {
   if (unknownKey) throw new CriteriaError(`unknown criteria field: ${unknownKey}`);
   if (raw.version !== CRITERIA_VERSION) throw new CriteriaError(`unsupported criteria version (expected ${CRITERIA_VERSION})`);
   const out: Criteria = {};
-  if (raw.finalPose !== undefined) {
-    if (!isObject(raw.finalPose) || Object.keys(raw.finalPose).length === 0) throw new CriteriaError("finalPose must be a non-empty object");
-    out.finalPose = Object.entries(raw.finalPose).map(([joint, spec]) => {
-      if (!JOINTS.includes(joint)) throw new CriteriaError(`finalPose: unknown joint ${joint}`);
-      if (!isObject(spec) || Object.keys(spec).some((k) => k !== "target" && k !== "tolerance")) throw new CriteriaError(`finalPose.${joint} must be {target, tolerance}`);
+  for (const field of ["finalPose", "reachedPose"] as const) {
+    const pose = raw[field];
+    if (pose === undefined) continue;
+    if (!isObject(pose) || Object.keys(pose).length === 0) throw new CriteriaError(`${field} must be a non-empty object`);
+    out[field] = Object.entries(pose).map(([joint, spec]) => {
+      if (!JOINTS.includes(joint)) throw new CriteriaError(`${field}: unknown joint ${joint}`);
+      if (!isObject(spec) || Object.keys(spec).some((k) => k !== "target" && k !== "tolerance")) throw new CriteriaError(`${field}.${joint} must be {target, tolerance}`);
       const [lo, hi] = JOINT_LIMITS_DEG[joint];
-      if (!isNum(spec.target) || spec.target < lo || spec.target > hi) throw new CriteriaError(`finalPose.${joint}.target must be within [${lo}, ${hi}] degrees`);
-      if (!isNum(spec.tolerance) || spec.tolerance <= 0 || spec.tolerance > 90) throw new CriteriaError(`finalPose.${joint}.tolerance must be in (0, 90] degrees`);
+      if (!isNum(spec.target) || spec.target < lo || spec.target > hi) throw new CriteriaError(`${field}.${joint}.target must be within [${lo}, ${hi}] degrees`);
+      if (!isNum(spec.tolerance) || spec.tolerance <= 0 || spec.tolerance > 90) throw new CriteriaError(`${field}.${joint}.tolerance must be in (0, 90] degrees`);
       return { joint, target: spec.target, tolerance: spec.tolerance };
     });
   }
@@ -178,6 +183,15 @@ export function evaluatePythonRun(input: EvaluationInput): Evaluation {
           : matched === 0 ? `Step 1 of ${total} (${want[0].token}) was not found.`
             : `Step ${matched + 1} of ${total} (${want[matched].token}) was not found after step ${matched}.`);
     }
+  }
+  for (const { joint, target, tolerance } of criteria.reachedPose ?? []) {
+    const id = `reachedPose.${joint}`;
+    if (!steps) { add(id, "unknown", { target, tolerance }, null, "The validated plan is missing from the report."); continue; }
+    const angles = steps.filter((s) => s.op === "move_joint" && s.joint === joint && isNum(s.degrees)).map((s) => s.degrees as number);
+    if (angles.length === 0) { add(id, "fail", { target, tolerance }, null, `The program never moves ${joint} (target ${target}° ± ${tolerance}°).`); continue; }
+    const closest = angles.reduce((best, a) => (Math.abs(a - target) < Math.abs(best - target) ? a : best));
+    const ok = Math.abs(closest - target) <= tolerance;
+    add(id, ok ? "pass" : "fail", { target, tolerance }, closest, ok ? `${joint} was moved to ${closest}° (target ${target}° ± ${tolerance}°).` : `${joint} was moved to ${closest}° at the closest, but the target is ${target}° ± ${tolerance}°.`);
   }
   for (const { joint, target, tolerance } of criteria.finalPose ?? []) {
     const actual = measured(joint);

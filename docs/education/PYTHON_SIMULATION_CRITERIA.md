@@ -25,6 +25,7 @@ Whether the student *solved the task* is decided by the server in `PythonLabServ
 | Field | Meaning | Evidence used |
 |---|---|---|
 | `version` | must be `1` | |
+| `reachedPose.<joint>` | `target` ± `tolerance` degrees that the program must command for this joint at **some** step; where it ends afterwards (for example Home) does not matter. One target per joint | `move_joint` steps of the validated plan (the plan MuJoCo ran) |
 | `finalPose.<joint>` | `target` ± `tolerance` degrees. Joints: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`. `target` must be inside the joint limit (`python-plan.ts`), `tolerance` in (0, 90] | **measured** `simulation.finalPose` from MuJoCo |
 | `gripperFinal` | `open` (last commanded opening ≥ 50 %) or `closed`. The gripper starts closed | last `gripper` step of the validated plan |
 | `endsAtHome` | every measured joint within 3° of zero (`true`), or not (`false`) | measured `simulation.finalPose` |
@@ -32,6 +33,8 @@ Whether the student *solved the task* is decided by the server in `PythonLabServ
 | `minCounts.<op>` | the program uses `<op>` at least this many times: a whole number from 1 to 200 (the plan step limit). One check `minCounts.<op>` per operation, `actual` = number found | validated plan |
 | `sequence` | 1 to 50 steps that must appear **in this order**, other commands allowed in between (an ordered subsequence of the plan). Steps: `home`, `wait`, `move_joint`, `move_joint:<joint>` (that joint only), `gripper`, `gripper:open`, `gripper:close`. `gripper:open`/`gripper:close` use the `gripperFinal` rule (≥ 50 % is open; `open_gripper()` is 100 %, `close_gripper()` 0 %). One check `sequence`; on failure the message names the first step not found, e.g. `Step 4 of 7 (gripper:close) was not found after step 3.` `actual` = number of steps matched | validated plan |
 | `maxDurationS` | simulated duration limit, in (0, 120] | `simulation.duration_s` |
+
+`requiredOps`, `minCounts` and `sequence` never look at angles. An assignment whose instructions name an angle needs `reachedPose` or `finalPose`; without one, a run with any angle can PASS. Existing assignments are not changed automatically: the Instructor adds the criterion on a draft.
 
 Unknown fields are rejected (`CRITERIA_INVALID`) so that a typo can never silently weaken a check. A criteria object with only `version` has nothing to check (`NO_CRITERIA`).
 

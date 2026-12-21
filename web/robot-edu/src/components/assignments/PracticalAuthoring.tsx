@@ -140,6 +140,31 @@ function SequenceEditor({ steps, onChange, error, disabled }: { steps: string[];
   );
 }
 
+/** One angle check per joint: either at some step of the run, or where the arm ends. */
+function PoseFieldset({ field, title, hint, form, onChange, errors, disabled }: { field: 'reached' | 'pose'; title: string; hint: string; form: CriteriaForm; onChange: (form: CriteriaForm) => void; errors: Record<string, string>; disabled: boolean }) {
+  const suffix = field === 'reached' ? 'reached ' : '';
+  return (
+      <fieldset className="space-y-2">
+        <legend className="text-[13px] font-medium text-ink">{title}</legend>
+        <p className="text-xs text-ink-subtle">{hint}</p>
+        <div className="divide-y divide-line rounded-md border border-line">
+          {CRITERIA_JOINTS.map((joint) => {
+            const row = form[field][joint]; const [lo, hi] = BLOCKLY_JOINT_LIMITS[joint];
+            const target = errors[`criteria.${field}.${joint}.target`]; const tolerance = errors[`criteria.${field}.${joint}.tolerance`];
+            return (
+              <div key={joint} className="grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] items-start gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,12rem)_7rem_7rem_1fr]">
+                <label className="col-span-3 flex items-center gap-2 text-sm text-ink sm:col-span-1"><input type="checkbox" checked={row.enabled} disabled={disabled} onChange={(event) => onChange({ ...form, [field]: { ...form[field], [joint]: { ...row, enabled: event.target.checked } } })} /><span className="capitalize">{JOINT_LABEL(joint)}</span></label>
+                <label className="text-xs text-ink-muted">Target °<input aria-label={`${JOINT_LABEL(joint)} ${suffix}target in degrees`} aria-invalid={Boolean(target)} inputMode="decimal" disabled={disabled || !row.enabled} className={`${numberInput} mt-0.5`} value={row.target} onChange={(event) => onChange({ ...form, [field]: { ...form[field], [joint]: { ...row, target: event.target.value } } })} placeholder={`${lo}…${hi}`} /></label>
+                <label className="text-xs text-ink-muted">± °<input aria-label={`${JOINT_LABEL(joint)} ${suffix}tolerance in degrees`} aria-invalid={Boolean(tolerance)} inputMode="decimal" disabled={disabled || !row.enabled} className={`${numberInput} mt-0.5`} value={row.tolerance} onChange={(event) => onChange({ ...form, [field]: { ...form[field], [joint]: { ...row, tolerance: event.target.value } } })} /></label>
+                {(target || tolerance) && <p role="alert" className="col-span-3 text-xs text-danger sm:col-span-1">{target ?? tolerance}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
+  );
+}
+
 /** Step 4: what the simulation must show for a run to PASS. Every field is optional; with none, runs are simply "not evaluated". */
 export function CriteriaEditor({ form, onChange, errors, disabled }: { form: CriteriaForm; onChange: (form: CriteriaForm) => void; errors: Record<string, string>; disabled: boolean }) {
   const built = buildCriteria(form).criteria;
@@ -147,24 +172,8 @@ export function CriteriaEditor({ form, onChange, errors, disabled }: { form: Cri
   const toggleOp = (op: typeof CRITERIA_OPS[number]) => onChange({ ...form, requiredOps: form.requiredOps.includes(op) ? form.requiredOps.filter((o) => o !== op) : [...form.requiredOps, op] });
   return (
     <div className="space-y-5">
-      <fieldset className="space-y-2">
-        <legend className="text-[13px] font-medium text-ink">Final pose</legend>
-        <p className="text-xs text-ink-subtle">Tick a joint to require it to end near a target angle.</p>
-        <div className="divide-y divide-line rounded-md border border-line">
-          {CRITERIA_JOINTS.map((joint) => {
-            const row = form.pose[joint]; const [lo, hi] = BLOCKLY_JOINT_LIMITS[joint];
-            const target = errors[`criteria.pose.${joint}.target`]; const tolerance = errors[`criteria.pose.${joint}.tolerance`];
-            return (
-              <div key={joint} className="grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] items-start gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,12rem)_7rem_7rem_1fr]">
-                <label className="col-span-3 flex items-center gap-2 text-sm text-ink sm:col-span-1"><input type="checkbox" checked={row.enabled} disabled={disabled} onChange={(event) => onChange({ ...form, pose: { ...form.pose, [joint]: { ...row, enabled: event.target.checked } } })} /><span className="capitalize">{JOINT_LABEL(joint)}</span></label>
-                <label className="text-xs text-ink-muted">Target °<input aria-label={`${JOINT_LABEL(joint)} target in degrees`} aria-invalid={Boolean(target)} inputMode="decimal" disabled={disabled || !row.enabled} className={`${numberInput} mt-0.5`} value={row.target} onChange={(event) => onChange({ ...form, pose: { ...form.pose, [joint]: { ...row, target: event.target.value } } })} placeholder={`${lo}…${hi}`} /></label>
-                <label className="text-xs text-ink-muted">± °<input aria-label={`${JOINT_LABEL(joint)} tolerance in degrees`} aria-invalid={Boolean(tolerance)} inputMode="decimal" disabled={disabled || !row.enabled} className={`${numberInput} mt-0.5`} value={row.tolerance} onChange={(event) => onChange({ ...form, pose: { ...form.pose, [joint]: { ...row, tolerance: event.target.value } } })} /></label>
-                {(target || tolerance) && <p role="alert" className="col-span-3 text-xs text-danger sm:col-span-1">{target ?? tolerance}</p>}
-              </div>
-            );
-          })}
-        </div>
-      </fieldset>
+      <PoseFieldset field="pose" title="Final pose" hint="Tick a joint to require it to end near a target angle." form={form} onChange={onChange} errors={errors} disabled={disabled} />
+      <PoseFieldset field="reached" title="Angle reached during the run" hint="Tick a joint the program must move to a target angle. It may move on afterwards, for example back Home." form={form} onChange={onChange} errors={errors} disabled={disabled} />
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Gripper at the end">{(props) => <select {...props} disabled={disabled} className={inputClasses} value={form.gripper} onChange={(event) => onChange({ ...form, gripper: event.target.value as CriteriaForm['gripper'] })}><option value="">Any</option><option value="open">Open</option><option value="closed">Closed</option></select>}</Field>
         <Field label="Arm at the end">{(props) => <select {...props} disabled={disabled} className={inputClasses} value={form.endsAtHome} onChange={(event) => onChange({ ...form, endsAtHome: event.target.value as CriteriaForm['endsAtHome'] })}><option value="any">Anywhere</option><option value="yes">Back at Home</option><option value="no">Not at Home</option></select>}</Field>
@@ -186,6 +195,7 @@ export function CriteriaEditor({ form, onChange, errors, disabled }: { form: Cri
         </div>
       </fieldset>
       <SequenceEditor steps={form.sequence} disabled={disabled} error={errors['criteria.sequence']} onChange={(sequence) => onChange({ ...form, sequence })} />
+      {summary.length > 0 && !built?.reachedPose && !built?.finalPose && <p role="status" className="rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn" data-testid="no-angle-check">No joint angle is checked: a program that moves to any angle can pass. If the instructions name an angle, add it above.</p>}
       <p className="rounded-md bg-sunken/60 px-3 py-2 text-[13px] text-ink-muted" data-testid="criteria-summary">
         {summary.length ? <>A run passes when: {summary.join(' · ')}.</> : 'No criteria: runs are shown as “not evaluated” and you grade them with the rubric. The simulation must still complete on MuJoCo.'}
       </p>

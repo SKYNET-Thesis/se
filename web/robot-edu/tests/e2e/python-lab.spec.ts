@@ -246,7 +246,7 @@ test('Long lines wrap inside the editor, reflow when the panels are resized, and
 
   await run(page);
   await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 60_000 });
-  await expect(page.getByTestId('sim-status')).toHaveText('NOT EVALUATED');   // this practical has no simulation criteria: never an invented PASS
+  await expect(page.getByTestId('sim-status')).toHaveText('COMPLETED');   // this practical has no simulation criteria: never an invented PASS
   const jobs = await call(page, student, 'GET', '/me/python-jobs');
   const list = (Array.isArray(jobs.body) ? jobs.body : jobs.body.items) as Array<{ source?: string }>;
   expect(list.some((j) => j.source === source)).toBe(true);

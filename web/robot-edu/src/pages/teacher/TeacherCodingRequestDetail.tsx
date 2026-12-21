@@ -72,7 +72,7 @@ export function TeacherCodingRequestDetail() {
         {item.simulationEvidence
           ? <PythonSimulationEvidence evidence={item.simulationEvidence as never} language={item.language} />
           : <p className="mt-2 text-sm text-warn">The simulation report is not available. Do not approve this program for a robot.</p>}
-        <p className="mt-2 text-xs text-ink-muted">Verdict: {item.simulation.verdict ?? 'Not evaluated'} · {item.simulation.steps ?? '—'} steps</p>
+        <p className="mt-2 text-xs text-ink-muted">{!item.simulation.verdict || item.simulation.verdict === 'NOT_EVALUATED' ? 'Free practice — no automatic grading' : `Verdict: ${item.simulation.verdict}`} · {item.simulation.steps ?? '—'} steps</p>
       </section>
 
       <section aria-label="Assessment" className="space-y-3 rounded-lg border border-line bg-surface p-4">

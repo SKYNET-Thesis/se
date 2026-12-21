@@ -56,10 +56,12 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await page.setViewportSize({ width: 1440, height: 900 });
   // Back to the assignment and return: the draft is still there.
   await setCode(page, '# my draft\nrobot.home()\n');
-  await page.getByRole('link', { name: '← Back to the assignment' }).click();
-  await expect(page).toHaveURL(new RegExp(`/my-learning/${assignment.classroomAssignmentId}`));
+  const labUrl = page.url();
+  await page.getByRole('link', { name: '← Back to the module' }).click();
+  await expect(page).toHaveURL(/\/courses\/[^/]+\/lessons\//);
   await expect(page.getByRole('link', { name: 'Courses' })).toBeVisible();
-  await page.goBack();
+  // The Back link replaced the lab in history (the browser's Back does not reopen it), so the lab is opened again.
+  await page.goto(labUrl);
   await expect(editor.locator('.cm-content')).toContainText('# my draft', { timeout: 30_000 });
   await expect(page.getByTestId('save-state')).toContainText('Draft saved');
   await page.reload();
@@ -147,7 +149,7 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await shot(page, '02-python-after-run');
 
   // Evaluation, console, history.
-  await expect(page.getByTestId('evaluation-card')).toBeVisible();
+  await expect(page.getByTestId('run-summary')).toBeVisible();
   await expect(page.getByTestId('sim-result')).toContainText('MuJoCo simulation finished');
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.getByTestId('console')).toContainText('done');
@@ -409,45 +411,58 @@ test('Blockly: a flyout that really scrolls shows one scrollbar, which scrolls i
   await shot(page, '09b-blockly-scrollbar-gone-after-10-cycles');
 });
 
-test('Blockly: Copy Python and Continue in Python keep the blocks and never overwrite saved Python unasked', async ({ page, context }) => {
+test('Blockly: the generated Python is read-only, with no copy or continue actions', async ({ page }) => {
   test.setTimeout(240_000);
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await loadFixture();
-  const token = await signIn(page, f, 'student');
-  const list = (await call(page, token, 'GET', '/me/python-assignments')).body as Array<{ classroomAssignmentId: string; title: string }>;
-  const python2 = list.find((a) => a.title.startsWith('Python 2'))!.classroomAssignmentId;
+  await signIn(page, f, 'student');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.evaluate((id) => {
-    localStorage.setItem(`vista.pythonLab.draft.v1.${id}`, '# my own work\n');
+  await page.evaluate(() => {
     localStorage.setItem('vista.blocklyLab.workspace.v1', JSON.stringify({ blocks: { languageVersion: 0, blocks: [{ type: 'so101_start', x: 40, y: 40, next: { block: { type: 'so101_home', next: { block: { type: 'so101_gripper_open', disabledReasons: ['MANUALLY_DISABLED'], next: { block: { type: 'so101_wait', fields: { SECONDS: 1 } } } } } } } }] } }));
-  }, python2);
+  });
   await page.goto('/blockly-lab');
   const generated = page.getByTestId('generated-python-editor');
   await expect(generated).toContainText('robot.wait(1)', { timeout: 30_000 });
   await expect(generated).not.toContainText('open_gripper');
-  await page.getByRole('button', { name: 'Copy Python' }).click();
-  await expect(page.getByTestId('copy-note')).toHaveText('Copied.');
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toContain('robot.home()\nrobot.wait(1)');
+  await expect(generated.locator('.cm-content')).toHaveAttribute('aria-readonly', 'true');
+  await expect(page.getByRole('button', { name: 'Copy Python' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue in Python' })).toHaveCount(0);
+  await shot(page, '10-blockly-generated-python-read-only');
+});
 
-  await page.getByRole('button', { name: 'Continue in Python' }).click();
-  await page.getByTestId('continue-target').selectOption(python2);
-  await page.getByRole('button', { name: 'Open in Python Lab' }).click();
-  await expect(page.getByTestId('continue-conflict')).toBeVisible();
-  await shot(page, '10-continue-in-python-conflict');
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  expect(await page.evaluate((id) => localStorage.getItem(`vista.pythonLab.draft.v1.${id}`), python2)).toBe('# my own work\n');
+test('Angle criterion on the real MuJoCo Edge: 30 degrees fails a 20 degree assignment and cannot be submitted; 20 degrees then Home passes', async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await loadFixture();
+  const classroomId = String(f.classroomId);
+  await page.goto('/');
+  const student = await signIn(page, f, 'student');
+  const list = (await call(page, student, 'GET', '/me/python-assignments')).body as Array<{ classroomAssignmentId: string; title: string }>;
+  const known = list.find((a) => a.title.startsWith('Python 1'))!.classroomAssignmentId;
+  const teacher = await signIn(page, f, 'instructor');
+  const lessonId = (await call(page, teacher, 'GET', `/classroom-assignments/${known}`)).body.lesson_id as string;
+  const created = await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments`, { lessonId, title: `Turn 20 degrees ${Date.now().toString(36)}`, instructions: 'Turn shoulder_pan to 20 degrees, then return Home.', language: 'python', simulationCriteria: { version: 1, reachedPose: { shoulder_pan: { target: 20, tolerance: 3 } }, endsAtHome: true } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  expect((await call(page, teacher, 'PUT', `/classrooms/${classroomId}/assignments/${created.body.assignment_id}/rubric`, { criteria: [{ title: 'Angle', description: 'Reaches 20 degrees', maxPoints: 10 }] })).status).toBeLessThan(300);
+  expect((await call(page, teacher, 'POST', `/classrooms/${classroomId}/assignments/${created.body.assignment_id}/publish`)).status).toBeLessThan(300);
 
-  await page.getByRole('button', { name: 'Continue in Python' }).click();
-  await page.getByTestId('continue-target').selectOption('');
-  await page.evaluate(() => localStorage.removeItem('vista.pythonLab.draft.v1'));
-  await page.getByRole('button', { name: 'Open in Python Lab' }).click();
-  await expect(page).toHaveURL(/\/python-lab$/);
-  await expect(page.getByTestId('from-blocks-note')).toBeVisible();
-  await expect(page.locator('[data-testid="python-editor"] .cm-content')).toContainText('robot.wait(1)', { timeout: 30_000 });
-  await shot(page, '10b-continue-in-python-lab');
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, f, 'student');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/python-lab?assignment=${created.body.id}`);
+  await expect(page.locator('[data-testid="python-editor"] .cm-content')).toContainText('robot.', { timeout: 30_000 });
+  const card = page.getByTestId('evaluation-card');
+
+  await setCode(page, "robot.move_joint('shoulder_pan', 30, 2)\nrobot.home()\n");
   await run(page); await completed(page);
-  await page.goto('/blockly-lab');
-  await expect(page.getByTestId('generated-python-editor')).toContainText('robot.wait(1)', { timeout: 30_000 });
+  await expect(card).toHaveAttribute('data-verdict', 'FAIL', { timeout: 30_000 });
+  await expect(card).toContainText('Failed: shoulder_pan was moved to 30° at the closest, but the target is 20° ± 3°.');
+  await expect(page.getByTestId('submit-panel').getByRole('button', { name: 'Submit to assignment' })).toBeDisabled();
+  await shot(page, '11a-angle-30-fails');
+
+  await setCode(page, "robot.move_joint('shoulder_pan', 20, 2)\nrobot.home()\n");
+  await run(page); await completed(page);
+  await expect(card).toHaveAttribute('data-verdict', 'PASS', { timeout: 30_000 });
+  await expect(card).toContainText('Passed: shoulder_pan was moved to 20° (target 20° ± 3°).');
+  await expect(page.getByTestId('submit-panel').getByRole('button', { name: 'Submit to assignment' })).toBeEnabled();
+  await shot(page, '11b-angle-20-passes');
 });

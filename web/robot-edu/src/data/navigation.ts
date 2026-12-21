@@ -135,8 +135,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     title: 'Learning',
     items: [
     { to: '/school/courses', label: 'Courses', icon: BookOpenIcon },
-    { to: '/school/offerings', label: 'Offerings', icon: LayersIcon },
-    { to: '/school/quizzes', label: 'Quizzes', icon: FileQuestionIcon }]
+    { to: '/school/offerings', label: 'Offerings', icon: LayersIcon }]
   }]
 
 };

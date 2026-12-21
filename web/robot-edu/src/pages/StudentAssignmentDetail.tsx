@@ -1,7 +1,8 @@
 import { prefetchPracticeWorkspace } from '../lib/routePrefetch';
 import { useRef, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { BackToModule } from '../components/learning/BackToModule';
 import { AttemptHistory } from '../components/submission/AttemptHistory';
 import { assignmentKind, kindLabel, nextAction, windowLabel, windowState, type WindowState } from '../components/submission/submissionState';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -76,7 +77,7 @@ export function StudentAssignmentDetail() {
   const label = (kind === 'python' || kind === 'blockly') && action.kind !== 'blocked' ? 'Open Coding Studio' : action.kind === 'continue' ? 'Continue attempt' : action.kind === 'start' ? (attempts.length ? 'Start a new attempt' : 'Start attempt') : action.reason;
 
   return <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
-    <Link to="/my-learning" className="text-sm text-ink-muted hover:text-ink">← My Learning</Link>
+    <BackToModule classroomAssignmentId={classroomAssignmentId} fallback={{ to: '/my-learning', label: '← My Learning' }} className="text-sm text-ink-muted hover:text-ink" />
     <p className="mt-6 text-[13px] text-ink-muted">{kindLabel[kind]}</p>
     <h1 className="mt-1.5 text-balance break-words text-page-title text-ink">{item.title}</h1>
     <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge status={WINDOW_STATUS[win]}>{windowLabel[win]}</StatusBadge></div>

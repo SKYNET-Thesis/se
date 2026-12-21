@@ -242,3 +242,48 @@ describe("evaluatePythonRun: criteria", () => {
     expect(JSON.parse(JSON.stringify(e))).toEqual(e);
   });
 });
+
+describe("reachedPose: an angle the program has to reach at some step", () => {
+  // The assignment: "turn shoulder_pan to 20 degrees, then return Home".
+  const home = { shoulder_pan: 0, shoulder_lift: 0, elbow_flex: 0, wrist_flex: 0, wrist_roll: 0 };
+  const criteria = { version: 1, reachedPose: { shoulder_pan: { target: 20, tolerance: 3 } }, endsAtHome: true };
+  const grade = (steps: Array<Record<string, unknown>>) => evaluatePythonRun({ state: "COMPLETED", plan: plan(steps), simulation: mujoco({ finalPose: home }), criteria });
+
+  it("requirements on commands alone accept any angle (why an angle has to be a criterion of its own)", () => {
+    const vague = { version: 1, requiredOps: ["move_joint"], endsAtHome: true };
+    expect(evaluatePythonRun({ state: "COMPLETED", plan: plan([joint("shoulder_pan", 30), { op: "home" }]), simulation: mujoco({ finalPose: home }), criteria: vague }).verdict).toBe("PASS");
+  });
+
+  it("20 degrees passes, with a valid Home afterwards, and reports expected and actual", () => {
+    const e = grade([{ op: "home" }, joint("shoulder_pan", 20), { op: "home" }]);
+    expect(e.verdict).toBe("PASS");
+    expect(e.checks.find((c) => c.id === "reachedPose.shoulder_pan")).toMatchObject({ status: "pass", expected: { target: 20, tolerance: 3 }, actual: 20 });
+  });
+
+  it.each([23, 17])("%s degrees is inside the tolerance", (degrees) => expect(grade([joint("shoulder_pan", degrees), { op: "home" }]).verdict).toBe("PASS"));
+
+  it("30 degrees fails a 20 degree assignment", () => {
+    const e = grade([joint("shoulder_pan", 30), { op: "home" }]);
+    expect(e.verdict).toBe("FAIL");
+    expect(e.checks.find((c) => c.id === "reachedPose.shoulder_pan")).toMatchObject({ status: "fail", actual: 30 });
+  });
+
+  it("the wrong joint fails", () => expect(grade([joint("shoulder_lift", 20), { op: "home" }]).verdict).toBe("FAIL"));
+
+  it("a program with no move fails", () => {
+    const e = grade([{ op: "home" }]);
+    expect(e.verdict).toBe("FAIL");
+    expect(e.checks.find((c) => c.id === "reachedPose.shoulder_pan")).toMatchObject({ status: "fail", actual: null });
+  });
+
+  it("the right angle in the wrong order fails when an order is required", () => {
+    const e = evaluatePythonRun({ state: "COMPLETED", plan: plan([{ op: "gripper", percent: 100, duration_s: 1 }, joint("shoulder_pan", 20)]), simulation: mujoco(), criteria: { ...criteria, endsAtHome: undefined, sequence: ["move_joint:shoulder_pan", "gripper:open"] } });
+    expect(e.checks.filter((c) => c.status === "fail").map((c) => c.id)).toEqual(["sequence"]);
+    expect(e.verdict).toBe("FAIL");
+  });
+
+  it("a mock engine is never PASS, and a malformed target is refused", () => {
+    expect(evaluatePythonRun({ state: "COMPLETED", plan: plan([joint("shoulder_pan", 20)]), simulation: mujoco({ engine: "mock" }), criteria }).verdict).toBe("NOT_EVALUATED");
+    expect(evaluatePythonRun({ state: "COMPLETED", plan: basePlan, simulation: mujoco(), criteria: { version: 1, reachedPose: { shoulder_pan: { target: 200, tolerance: 3 } } } })).toMatchObject({ verdict: "NOT_EVALUATED", reason: "CRITERIA_INVALID" });
+  });
+});
