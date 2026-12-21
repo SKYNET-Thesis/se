@@ -125,7 +125,7 @@ test('Robotics Fundamentals: import, learn, practise with hints, submit and revi
   await page.keyboard.insertText("robot.home()\nrobot.move_joint('wrist_flex', 20, 2)\nrobot.open_gripper(1)\nrobot.close_gripper(1)\nrobot.home()\nprint('done')\n");
   await page.getByRole('button', { name: 'Run & Evaluate' }).click();
   await expect(page.getByTestId('run-phase')).toHaveText('Completed', { timeout: 90_000 });
-  await expect(page.getByTestId('sim-status')).toHaveText('NOT EVALUATED');   // this practical has no simulation criteria: never an invented PASS
+  await expect(page.getByTestId('sim-status')).toHaveText('COMPLETED');   // this practical has no simulation criteria: never an invented PASS
   await page.getByRole('button', { name: 'Submit to assignment' }).click();
   await expect(page.getByTestId('submitted-note')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('tab', { name: 'Submissions' }).click();

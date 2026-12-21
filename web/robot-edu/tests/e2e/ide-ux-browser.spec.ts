@@ -149,7 +149,7 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await shot(page, '02-python-after-run');
 
   // Evaluation, console, history.
-  await expect(page.getByTestId('evaluation-card')).toBeVisible();
+  await expect(page.getByTestId('run-summary')).toBeVisible();
   await expect(page.getByTestId('sim-result')).toContainText('MuJoCo simulation finished');
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.getByTestId('console')).toContainText('done');
