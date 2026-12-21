@@ -90,6 +90,9 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
     columns = dict(COLUMNS)
     if "source_type" in cols:
         columns.update({"submission_id": ("uuid", "YES"), "source_type": ("text", "NO"), "coding_studio_request_id": ("uuid", "YES")})
+    # Migration AE (rerun) later adds three nullable columns and two foreign keys.
+    if "rerun_of" in cols:
+        columns.update({"rerun_of": ("uuid", "YES"), "rerun_granted_at": ("timestamp with time zone", "YES"), "rerun_granted_by_user_id": ("uuid", "YES")})
     check(f"{TABLE} has exactly the pinned columns", set(cols) == set(columns), f"found {sorted(cols)}")
     for name, (dtype, nullable) in columns.items():
         got = cols.get(name)
@@ -105,7 +108,12 @@ def verify(url: str, pre: dict, root: Path | None = None) -> list[tuple[str, boo
 
     fks = base.query(url, f"""SELECT COALESCE(json_agg(json_build_object('t',c.relname,'d',k.confdeltype::text) ORDER BY c.relname),'[]'::json)::text
         FROM pg_constraint k JOIN pg_class c ON c.oid=k.confrelid WHERE k.conrelid='public.{TABLE}'::regclass AND k.contype='f'""")
-    check("foreign keys reference exactly the expected tables, none with ON DELETE action", [f["t"] for f in fks] in (REFERENCES, sorted(REFERENCES + ["coding_studio_requests"])) and all(f["d"] == "a" for f in fks), json.dumps(fks))
+    references = list(REFERENCES)
+    if "source_type" in cols:
+        references.append("coding_studio_requests")
+    if "rerun_of" in cols:
+        references += [TABLE, "users"]
+    check("foreign keys reference exactly the expected tables, none with ON DELETE action", [f["t"] for f in fks] == sorted(references) and all(f["d"] == "a" for f in fks), json.dumps(fks))
     checks = base.query(url, f"SELECT COALESCE(json_agg(pg_get_constraintdef(oid) ORDER BY conname),'[]'::json)::text FROM pg_constraint WHERE conrelid='public.{TABLE}'::regclass AND contype='c'")
     check("CHECKs: the reporting engine must match the approved kind, states and plan fingerprint are constrained",
           all(s in str(checks) for s in ("so101-follower", "fake-follower", "TIMED_OUT", "[0-9a-f]{64}")), str(checks)[:200])
