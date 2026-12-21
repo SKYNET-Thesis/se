@@ -45,7 +45,9 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   expect(bar.y + bar.height).toBeGreaterThan(880);
   expect((await editor.boundingBox())!.width).toBeGreaterThan(900);
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await expect(page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Course Catalog' })).toBeVisible();
+  const coursesLink = page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: 'Courses' });
+  await expect(coursesLink).toBeVisible();
+  await expect(coursesLink).toHaveAttribute('href', '/courses');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Enter full screen' }).click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
@@ -56,7 +58,7 @@ test('Python IDE: theme, autocomplete, Format Code, twin beside the editor, resi
   await setCode(page, '# my draft\nrobot.home()\n');
   await page.getByRole('link', { name: '← Back to the assignment' }).click();
   await expect(page).toHaveURL(new RegExp(`/my-learning/${assignment.classroomAssignmentId}`));
-  await expect(page.getByRole('link', { name: 'Course Catalog' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Courses' })).toBeVisible();
   await page.goBack();
   await expect(editor.locator('.cm-content')).toContainText('# my draft', { timeout: 30_000 });
   await expect(page.getByTestId('save-state')).toContainText('Draft saved');
