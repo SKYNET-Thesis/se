@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { createDb, createStudent, createWorld, describeDb, joinClassroom, type Db } from '../learning/db-test-support';
 import { LearningScopeService } from '../learning/learning-scope.service';
 import { planSha256, RobotExecutionService } from './robot-execution.service';
@@ -17,11 +15,6 @@ describeDb('real PostgreSQL: running an approved program again (migration AE)', 
     await db.$connect();
     present = (await db.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.python_robot_executions') IS NOT NULL AS ok`)[0]!.ok;
     if (process.env.CI && !present) throw new Error('CI must bootstrap migration AA (python_robot_executions): these tests may not pass by doing nothing');
-    // AE is not registered in the release manifest yet, so the bootstrap does not apply it: apply its (additive, idempotent) statements to this disposable database
-    if (present) {
-      const sql = readFileSync(join(__dirname, '../../../../../database/migrations/20261222_ae_robot_execution_rerun.sql'), 'utf8');
-      for (const statement of sql.split('\n').filter((line) => /^(ALTER TABLE|CREATE( UNIQUE)? INDEX) /.test(line))) await db.$executeRawUnsafe(statement);
-    }
     service = new RobotExecutionService(db as never, new LearningScopeService(db as never));
     process.env.ROBOT_EXECUTION_ENABLED = 'true';
   });
