@@ -4,7 +4,6 @@ import {
   BuildingIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
-  CompassIcon,
   DatabaseIcon,
   FileQuestionIcon,
   Cpu,
@@ -51,7 +50,6 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/courses', label: 'Courses', icon: BookOpenIcon, end: true },
     // Course paths, lessons and practice need an active enrollment: for a student they are part of My Learning.
     { to: '/my-learning', label: 'My Learning', icon: ClipboardListIcon, activePattern: /^\/(courses\/[^/]+|practice\/)/ },
-    { to: '/catalog', label: 'Course Catalog', icon: CompassIcon },
     { to: '/learning-path', label: 'Learning Path', icon: RouteIcon },
     { to: '/assignments', label: 'Assignments', icon: ClipboardCheckIcon }]
 
@@ -88,8 +86,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     { to: '/studio', label: 'Programming Studio', icon: PuzzleIcon },
     { to: '/teacher/python-jobs', label: 'Python Lab runs', icon: InboxIcon },
     { to: '/teacher/questions', label: 'Student questions', icon: InboxIcon },
-    { to: '/teacher/ai-models', label: 'AI Models', icon: DatabaseIcon },
-    { to: '/courses', label: 'Student catalogue', icon: BookOpenIcon }]
+    { to: '/teacher/ai-models', label: 'AI Models', icon: DatabaseIcon }]
 
   }],
 
@@ -114,10 +111,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
 
   },
   {
-    title: 'Platform',
     items: [
-    { to: '/lab', label: 'Robot Control & Practice', icon: Cpu },
-    { to: '/ai-registry', label: 'AI models & data', icon: DatabaseIcon },
     { to: '/admin/courses', label: 'Course catalogue', icon: BookOpenIcon }]
 
   }],
@@ -142,8 +136,7 @@ export const navigationByRole: Record<Role, NavSection[]> = {
     items: [
     { to: '/school/courses', label: 'Courses', icon: BookOpenIcon },
     { to: '/school/offerings', label: 'Offerings', icon: LayersIcon },
-    { to: '/school/quizzes', label: 'Quizzes', icon: FileQuestionIcon },
-    { to: '/lab', label: 'Robot Control & Practice', icon: Cpu }]
+    { to: '/school/quizzes', label: 'Quizzes', icon: FileQuestionIcon }]
   }]
 
 };

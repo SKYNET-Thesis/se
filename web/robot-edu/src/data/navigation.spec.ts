@@ -19,16 +19,13 @@ describe('role-based course navigation', () => {
     expect(items.find(entry => entry.label === 'Quizzes')?.to).toBe('/teacher/quizzes');
   });
 
-  it('keeps the robot and registry pages out of the Student and Instructor menus, while their routes stay for existing links', () => {
+  it('removes non-learning Student and Instructor destinations while retaining the read-only model catalogue', () => {
     const targets = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items).map(entry => entry.to);
+    expect(targets('student')).not.toContain('/catalog');
     for (const role of ['student', 'teacher', 'teaching_assistant'] as const) for (const to of ['/lab', '/ai-registry', '/teacher/vla-prompt']) expect(targets(role)).not.toContain(to);
-    for (const route of ['/lab', '/ai-registry', '/teacher/vla-prompt']) expect(matchesRoute(route)).toBe(true);
-    for (const role of ['admin', 'school_admin'] as const) expect(targets(role)).toContain('/lab');
-  });
-
-  it('gives the Instructor a read-only Model Catalogue named AI Models', () => {
-    expect(navigationByRole.teacher.flatMap(section => section.items).find(entry => entry.label === 'AI Models')?.to).toBe('/teacher/ai-models');
-    expect(matchesRoute('/teacher/ai-models')).toBe(true);
+    for (const role of ['admin', 'school_admin'] as const) expect(targets(role)).not.toContain('/lab');
+    expect(targets('teacher')).toContain('/teacher/ai-models');
+    for (const route of ['/lab', '/ai-registry', '/teacher/vla-prompt', '/teacher/ai-models']) expect(matchesRoute(route)).toBe(true);
   });
 
   it('gives School Admins a Quizzes entry under Learning, so classroom quiz delivery is reachable without typing a URL', () => {
@@ -56,10 +53,9 @@ describe('navigation integrity', () => {
     expect(matchesRoute(route)).toBe(true);
   });
 
-  it('offers the read-only AI models & data registry menu to the System Admin only', () => {
+  it('does not expose the legacy AI registry in role menus', () => {
     const has = (role: keyof typeof navigationByRole) => navigationByRole[role].flatMap(section => section.items).some(item => item.to === '/ai-registry');
-    expect(has('admin')).toBe(true);
-    expect(['student', 'teacher', 'school_admin', 'teaching_assistant'].map(role => has(role as keyof typeof navigationByRole))).toEqual([false, false, false, false]);
+    expect([has('admin'), has('student'), has('teacher'), has('school_admin'), has('teaching_assistant')]).toEqual([false, false, false, false, false]);
     expect(matchesRoute('/ai-registry')).toBe(true);
   });
 });

@@ -75,11 +75,11 @@ describe('SidebarNav role-based navigation', () => {
     expect(courseLinks[0].getAttribute('aria-current')).toBe('page');
   });
 
-  it('preserves Teacher navigation with Student catalogue pointing to /courses', async () => {
+  it('removes the Student catalogue from Teacher navigation', async () => {
     await renderNav('teacher');
     const links = Array.from(container.querySelectorAll('a'));
     const courseLink = links.find((l) => l.textContent?.includes('Student catalogue'));
-    expect(courseLink?.getAttribute('href')).toBe('/courses');
+    expect(courseLink).toBeUndefined();
   });
 
   const current = () => Array.from(container.querySelectorAll('a[aria-current="page"]')).map((a) => a.textContent?.trim());
@@ -116,12 +116,12 @@ describe('SidebarNav role-based navigation', () => {
     expect(other?.className).not.toContain('before:bg-ocean');
   });
 
-  it('labels both student groups and gives the catalogue its own icon', async () => {
+  it('labels both student groups and omits the standalone catalogue icon', async () => {
     await renderNav('student');
     expect([...container.querySelectorAll('nav p')].map((p) => p.textContent)).toEqual(['Learning', 'Build']);
     const icon = (href: string) => container.querySelector(`a[href="${href}"] svg`)?.innerHTML;
-    expect(icon('/catalog')).toBeTruthy();
-    expect(icon('/catalog')).not.toBe(icon('/courses'));
+    expect(icon('/catalog')).toBeUndefined();
+    expect(icon('/courses')).toBeTruthy();
   });
 
   it('names every icon-only row, and shows that name on keyboard focus until Escape', async () => {
