@@ -76,11 +76,12 @@ export function EvaluationCard({ job }: { job: PythonJob }) {
         <Badge tone={verdict === 'PASS' ? 'ok' : verdict === 'FAIL' ? 'danger' : 'neutral'} dot>{verdict === 'NOT_EVALUATED' ? 'NOT EVALUATED' : verdict}</Badge>
       </div>
       <p className="text-sm text-ink">{headline}</p>
+      {verdict === 'PASS' && !evaluation.checks.some((c) => /^(finalPose|reachedPose)\./.test(c.id)) && <p className="text-xs text-warn" data-testid="angles-not-checked">The automatic checks of this assignment do not look at joint angles. Compare your angles with the instructions.</p>}
       {evaluation.checks.length > 0 && (
         <ul className="space-y-0.5 text-xs">
           {evaluation.checks.map((c) => (
             <li key={c.id} data-status={c.status} className={c.status === 'fail' ? 'text-danger' : c.status === 'pass' ? 'text-ok' : 'text-ink-muted'}>
-              <span aria-hidden>{c.status === 'pass' ? '✓' : c.status === 'fail' ? '✗' : '?'} </span>{c.message}
+              <span aria-hidden>{c.status === 'pass' ? '✓' : c.status === 'fail' ? '✗' : '?'} </span><strong className="font-medium">{c.status === 'pass' ? 'Passed' : c.status === 'fail' ? 'Failed' : 'Unknown'}:</strong> {c.message}
             </li>))}
         </ul>
       )}

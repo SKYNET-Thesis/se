@@ -96,7 +96,7 @@ export const SHEET_DEFS = {
     col('Language', 12, 'Required. blockly or python.', { required: true, list: ['blockly', 'python'] }),
     col('Starter Code', 50, 'Python only. The code the learner starts with. It is stored, never run.'),
     col('Starter Workspace', 50, 'Blockly only. A Blockly workspace as JSON (see the README for a valid example). It is stored, never run.'),
-    col('Simulation Criteria', 44, 'Optional JSON, e.g. {"version":1,"requiredOps":["home"],"endsAtHome":true,"maxDurationS":30}. To check the steps too, add "minCounts":{"move_joint":2} (at least that many times) and "sequence":["home","gripper:open","move_joint:shoulder_pan","gripper:close"] (in this order; other commands may come in between).'),
+    col('Simulation Criteria', 44, 'Optional JSON, e.g. {"version":1,"requiredOps":["home"],"endsAtHome":true,"maxDurationS":30}. To check an angle reached at any step add "reachedPose":{"shoulder_pan":{"target":20,"tolerance":3}} ("finalPose" checks where the arm ends). To check the steps too, add "minCounts":{"move_joint":2} (at least that many times) and "sequence":["home","gripper:open","move_joint:shoulder_pan","gripper:close"] (in this order; other commands may come in between).'),
     col('Hints', 40, 'Optional. Up to 10 hints, one per line.'),
     col('Hints Enabled', 12, 'Optional. TRUE or FALSE.', { list: BOOL }),
   ] },
