@@ -33,11 +33,11 @@ beforeEach(() => { signOut.mockReset().mockResolvedValue({ error: null }); conta
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 describe('mobile navigation drawer: account and sign-out', () => {
-  it('offers identity, Account Settings, Settings and Logout inside the drawer, which is the only account surface below the desktop breakpoint', async () => {
+  it('offers identity, one Settings destination and Logout inside the drawer', async () => {
     await render(); await openDrawer();
     const account = drawer()!.querySelector('section[aria-label="Account"]') as HTMLElement;
     expect(account.textContent).toContain('Ada Lovelace'); expect(account.textContent).toContain('ada@school.edu'); expect(account.textContent).toContain('school admin');
-    expect([...account.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Account Settings', '/account'], ['Settings', '/settings']]);
+    expect([...account.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Settings', '/settings']]);
     expect([...account.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Logout']);
   });
   it('signs out, closes the drawer and sends the user to the sign-in page', async () => {
@@ -48,10 +48,10 @@ describe('mobile navigation drawer: account and sign-out', () => {
     expect(document.querySelector('[data-testid="where"]')?.textContent).toBe('/login');
     expect(drawer()).toBeNull();
   });
-  it('Account Settings navigates and closes the drawer without signing out', async () => {
+  it('Settings navigates and closes the drawer without signing out', async () => {
     await render(); await openDrawer();
-    await act(async () => { (drawer()!.querySelector('a[href="/account"]') as HTMLAnchorElement).click(); }); await gone();
-    expect(document.querySelector('[data-testid="where"]')?.textContent).toBe('/account');
+    await act(async () => { (drawer()!.querySelector('a[href="/settings"]') as HTMLAnchorElement).click(); }); await gone();
+    expect(document.querySelector('[data-testid="where"]')?.textContent).toBe('/settings');
     expect(drawer()).toBeNull(); expect(signOut).not.toHaveBeenCalled();
   });
   it('moves focus into the drawer when it opens and back to the menu button when Escape, the close button or the backdrop dismisses it', async () => {

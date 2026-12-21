@@ -61,7 +61,6 @@ import { RequireSession } from './components/auth/RequireSession';
 import { RequireRole } from './components/auth/RequireRole';
 import { PublicEntry } from './components/auth/PublicEntry';
 import { RoutedErrorBoundary } from './components/ui/AppErrorBoundary';
-import { AccountSettings } from './pages/AccountSettings';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { AcceptInvitation } from './pages/AcceptInvitation';
@@ -99,7 +98,7 @@ export function App() {
                 <Route path="admin/courses/:courseId" element={<RequireSession><RequireRole roles={['admin', 'teacher', 'school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
                 <Route path="school/courses/:courseId" element={<RequireSession><RequireRole roles={['school_admin']}><Suspense fallback={<RouteFallback />}><CourseBuilder /></Suspense></RequireRole></RequireSession>} />
                 <Route element={<RequireSession><AppShell /></RequireSession>}>
-                  <Route path="account" element={<AccountSettings />} />
+                  <Route path="account" element={<Navigate to="/settings" replace />} />
                   <Route path="settings" element={<WebSettings />} />
                   <Route path="courses" element={<Courses />} />
                   <Route path="catalog" element={<RequireRole roles={['student']}><CourseCatalog /></RequireRole>} />
